@@ -32,7 +32,14 @@ import org.fossify.musicplayer.dialogs.SleepTimerCustomDialog
 import org.fossify.musicplayer.extensions.*
 import org.fossify.musicplayer.helpers.*
 import org.fossify.musicplayer.helpers.M3uImporter.ImportResult
+import org.fossify.musicplayer.models.Album
+import org.fossify.musicplayer.models.Artist
 import org.fossify.musicplayer.models.Events
+import org.fossify.musicplayer.models.Genre
+import org.fossify.musicplayer.models.Playlist
+import org.fossify.musicplayer.views.AlbumsPageView
+import org.fossify.musicplayer.views.SubPageView
+import org.fossify.musicplayer.views.TracksPageView
 import org.fossify.musicplayer.playback.CustomCommands
 import org.greenrobot.eventbus.EventBus
 import org.greenrobot.eventbus.Subscribe
@@ -49,6 +56,7 @@ class MainActivity : SimpleMusicActivity() {
     private var contentTopInset = 0
     private var contentBottomInset = 0
     private var lastBarsHeight = -1
+    private val subPages = ArrayList<SubPageView>()
 
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
@@ -90,6 +98,7 @@ class MainActivity : SimpleMusicActivity() {
 
         updateTextColors(binding.mainHolder)
         updateBarStyle()
+        subPages.forEach { it.refresh() }
         val properTextColor = getProperTextColor()
         val properPrimaryColor = getProperPrimaryColor()
         binding.sleepTimerHolder.background = ColorDrawable(getProperBackgroundColor())
@@ -124,6 +133,10 @@ class MainActivity : SimpleMusicActivity() {
     }
 
     override fun onBackPressedCompat(): Boolean {
+        if (handleSubPageBack()) {
+            return true
+        }
+
         return if (currentNav == NAV_SEARCH) {
             showNav(NAV_LIBRARY)
             true
@@ -134,15 +147,40 @@ class MainActivity : SimpleMusicActivity() {
 
     private fun setupBottomBars() {
         binding.bottomBars.apply {
-            barBack.setOnClickListener { goBackOnePage() }
-            barMore.setOnClickListener { showMoreMenu(it) }
-            navHome.setOnClickListener { showNav(NAV_HOME) }
-            navLibrary.setOnClickListener { showNav(NAV_LIBRARY) }
+            barBack.setOnClickListener {
+                if (!handleSubPageBack()) {
+                    goBackOnePage()
+                }
+            }
+            barMore.setOnClickListener {
+                val page = subPages.lastOrNull()
+                if (page != null) {
+                    page.showMore(it)
+                } else {
+                    showMoreMenu(it)
+                }
+            }
+            navHome.setOnClickListener {
+                clearSubPages()
+                showNav(NAV_HOME)
+            }
+            navLibrary.setOnClickListener {
+                clearSubPages()
+                showNav(NAV_LIBRARY)
+            }
             navLibrary.setOnLongClickListener {
                 showLibraryViewMenu(it)
                 true
             }
-            navSearch.setOnClickListener { showNav(NAV_SEARCH) }
+            navSearch.setOnClickListener {
+                val page = subPages.lastOrNull()
+                if (page != null && page.handlesSearch) {
+                    page.toggleSearch()
+                } else {
+                    clearSubPages()
+                    showNav(NAV_SEARCH)
+                }
+            }
             currentTrackBar.root.setNextClickListener {
                 withPlayer {
                     seekToNext()
@@ -184,7 +222,14 @@ class MainActivity : SimpleMusicActivity() {
 
     private fun updateBarStyle() {
         val style = BarStyle.from(this)
-        binding.bottomBars.applyBarStyle(style, currentNav)
+        val topPage = subPages.lastOrNull()
+        val selectedNav = when {
+            topPage == null -> currentNav
+            topPage.isSearchActive -> NAV_SEARCH
+            else -> NAV_LIBRARY
+        }
+        binding.bottomBars.applyBarStyle(style, selectedNav)
+        subPages.forEach { it.applyStyle(style) }
 
         val textColor = getProperTextColor()
         binding.searchField.apply {
@@ -229,6 +274,7 @@ class MainActivity : SimpleMusicActivity() {
         contentBottomInset = binding.bottomBars.root.height + (barsParams?.bottomMargin ?: 0)
         contentTopInset = if (currentNav == NAV_SEARCH) (64 * density).toInt() else 0
         getAllFragments().forEach { applyContentInsets(it) }
+        subPages.forEach { it.setBottomInset(contentBottomInset) }
     }
 
     private fun applyContentInsets(root: View) {
@@ -261,6 +307,7 @@ class MainActivity : SimpleMusicActivity() {
     private fun showLibraryViewMenu(anchor: View) {
         val items = getVisibleTabs().mapIndexed { index, tab ->
             getTabLabel(tab) to {
+                clearSubPages()
                 showNav(NAV_LIBRARY)
                 binding.viewPager.currentItem = index
             }
@@ -418,6 +465,71 @@ class MainActivity : SimpleMusicActivity() {
         if (requestCode == PICK_IMPORT_SOURCE_INTENT && resultCode == RESULT_OK && resultData?.data != null) {
             tryImportPlaylistFromFile(resultData.data!!)
         }
+
+        subPages.lastOrNull()?.onActivityResult(requestCode, resultCode, resultData)
+    }
+
+    fun openTracksPage(
+        playlist: Playlist? = null,
+        album: Album? = null,
+        genre: Genre? = null,
+        folder: String? = null,
+    ) {
+        pushSubPage(TracksPageView(this, playlist, album, genre, folder))
+    }
+
+    fun openAlbumsPage(artist: Artist) {
+        pushSubPage(AlbumsPageView(this, artist))
+    }
+
+    /** Called by a page when its state changes in a way the bars should show (for example search). */
+    fun onSubPageStateChanged() {
+        updateBarStyle()
+    }
+
+    private fun pushSubPage(page: SubPageView) {
+        hideKeyboard()
+        subPages.lastOrNull()?.beGone()
+        subPages.add(page)
+        binding.subPageContainer.addView(
+            page,
+            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        )
+        binding.subPageContainer.beVisible()
+        binding.searchField.beGone()
+        updateBarStyle()
+        updateContentInsets()
+        binding.bottomBars.root.post { updateContentInsets() }
+    }
+
+    private fun popSubPage() {
+        if (subPages.isEmpty()) {
+            return
+        }
+
+        hideKeyboard()
+        val page = subPages.removeAt(subPages.lastIndex)
+        binding.subPageContainer.removeView(page)
+        subPages.lastOrNull()?.beVisible()
+        if (subPages.isEmpty()) {
+            binding.subPageContainer.beGone()
+            binding.searchField.beVisibleIf(currentNav == NAV_SEARCH)
+        }
+        updateBarStyle()
+    }
+
+    private fun clearSubPages() {
+        while (subPages.isNotEmpty()) {
+            popSubPage()
+        }
+    }
+
+    private fun handleSubPageBack(): Boolean {
+        val page = subPages.lastOrNull() ?: return false
+        if (!page.consumeBack()) {
+            popSubPage()
+        }
+        return true
     }
 
     private fun tryImportPlaylistFromFile(uri: Uri) {
@@ -631,6 +743,7 @@ class MainActivity : SimpleMusicActivity() {
             binding.viewPager.currentItem = tab
         }
 
+        clearSubPages()
         showNav(nav)
     }
 

@@ -9,7 +9,7 @@ import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.musicplayer.R
 import org.fossify.musicplayer.activities.ExcludedFoldersActivity
 import org.fossify.musicplayer.activities.SimpleActivity
-import org.fossify.musicplayer.activities.TracksActivity
+import org.fossify.musicplayer.activities.MainActivity
 import org.fossify.musicplayer.adapters.FoldersAdapter
 import org.fossify.musicplayer.databinding.FragmentFoldersBinding
 import org.fossify.musicplayer.dialogs.ChangeSortingDialog
@@ -52,10 +52,7 @@ class FoldersFragment(context: Context, attributeSet: AttributeSet) : MyViewPage
                 if (adapter == null) {
                     FoldersAdapter(activity, folders, binding.foldersList) {
                         activity.hideKeyboard()
-                        Intent(activity, TracksActivity::class.java).apply {
-                            putExtra(FOLDER, (it as Folder).title)
-                            activity.startActivity(this)
-                        }
+                        (activity as MainActivity).openTracksPage(folder = (it as Folder).title)
                     }.apply {
                         binding.foldersList.adapter = this
                     }

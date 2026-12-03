@@ -12,7 +12,7 @@ import org.fossify.commons.extensions.hideKeyboard
 import org.fossify.commons.extensions.normalizeString
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.musicplayer.R
-import org.fossify.musicplayer.activities.AlbumsActivity
+import org.fossify.musicplayer.activities.MainActivity
 import org.fossify.musicplayer.activities.SimpleActivity
 import org.fossify.musicplayer.adapters.ArtistsAdapter
 import org.fossify.musicplayer.databinding.FragmentArtistsBinding
@@ -55,10 +55,7 @@ class ArtistsFragment(context: Context, attributeSet: AttributeSet) : MyViewPage
             if (adapter == null) {
                 ArtistsAdapter(activity, artists, binding.artistsList) {
                     activity.hideKeyboard()
-                    Intent(activity, AlbumsActivity::class.java).apply {
-                        putExtra(ARTIST, Gson().toJson(it as Artist))
-                        activity.startActivity(this)
-                    }
+                    (activity as MainActivity).openAlbumsPage(it as Artist)
                 }.apply {
                     binding.artistsList.adapter = this
                 }

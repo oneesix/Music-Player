@@ -1,35 +1,27 @@
-package org.fossify.musicplayer.activities
+package org.fossify.musicplayer.views
 
 import android.app.Activity
-import android.app.SearchManager
 import android.content.ActivityNotFoundException
-import android.content.Context
 import android.content.Intent
-import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
 import android.view.inputmethod.InputMethodManager
-import android.view.Menu
-import android.view.MenuItem
 import android.widget.Toast
-import androidx.appcompat.widget.SearchView
-import androidx.core.view.MenuItemCompat
 import androidx.core.widget.doAfterTextChanged
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import org.fossify.commons.dialogs.FilePickerDialog
 import org.fossify.commons.dialogs.PermissionRequiredDialog
 import org.fossify.commons.extensions.*
-import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isQPlus
 import org.fossify.musicplayer.R
+import org.fossify.musicplayer.activities.MainActivity
 import org.fossify.musicplayer.adapters.TracksAdapter
 import org.fossify.musicplayer.adapters.TracksAdapter.Companion.TYPE_ALBUM
 import org.fossify.musicplayer.adapters.TracksAdapter.Companion.TYPE_FOLDER
 import org.fossify.musicplayer.adapters.TracksAdapter.Companion.TYPE_PLAYLIST
 import org.fossify.musicplayer.adapters.TracksAdapter.Companion.TYPE_TRACKS
 import org.fossify.musicplayer.adapters.TracksHeaderAdapter
-import org.fossify.musicplayer.databinding.ActivityTracksBinding
+import org.fossify.musicplayer.databinding.ViewTracksPageBinding
 import org.fossify.musicplayer.dialogs.ChangeSortingDialog
 import org.fossify.musicplayer.dialogs.ExportPlaylistDialog
 import org.fossify.musicplayer.extensions.audioHelper
@@ -42,64 +34,64 @@ import org.fossify.musicplayer.models.*
 import org.greenrobot.eventbus.EventBus
 import java.io.OutputStream
 
-// this activity is used for displaying Playlist and Folder tracks, also Album tracks with a possible album header at the top
-// Artists -> Albums -> Tracks
-class TracksActivity : SimpleMusicActivity() {
-    private val PICK_EXPORT_FILE_INTENT = 2
+// Shows Playlist, Folder, Genre tracks, also Album tracks with an album header at the top.
+class TracksPageView(
+    private val host: MainActivity,
+    private val playlist: Playlist?,
+    private val album: Album?,
+    private val genre: Genre?,
+    private val folder: String?,
+) : SubPageView(host) {
 
-    private var isSearchOpen = false
-    private var searchMenuItem: MenuItem? = null
+    companion object {
+        const val PICK_EXPORT_FILE_INTENT = 2
+    }
+
+    private val binding = ViewTracksPageBinding.inflate(LayoutInflater.from(host), this)
+    private val sourceType = when {
+        playlist != null -> TYPE_PLAYLIST
+        album != null -> TYPE_ALBUM
+        genre != null -> TYPE_TRACKS
+        else -> TYPE_FOLDER
+    }
+
+    private var searchOpen = false
     private var tracksIgnoringSearch = ArrayList<Track>()
-    private var playlist: Playlist? = null
-    private var folder: String? = null
-    private var sourceType = 0
     private var lastFilePickerPath = ""
-    private lateinit var subBars: SubPageBars
+    private var topInset = 0
+    private var bottomInset = 0
 
-    private val binding by viewBinding(ActivityTracksBinding::inflate)
+    override val handlesSearch: Boolean
+        get() = sourceType != TYPE_ALBUM
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContentView(binding.root)
-        setupOptionsMenu()
+    override val isSearchActive: Boolean
+        get() = searchOpen
+
+    init {
+        setBackgroundColor(host.getProperBackgroundColor())
         refreshMenuItems()
 
-        setupEdgeToEdge(
-            padTopSystem = listOf(binding.tracksHolder),
-            padBottomSystem = listOf(binding.bottomBars.root)
-        )
-        setupMaterialScrollListener(binding.tracksList, binding.tracksAppbar)
-
-        val properPrimaryColor = getProperPrimaryColor()
-        binding.tracksFastscroller.updateColors(properPrimaryColor)
-        binding.tracksPlaceholder.setTextColor(getProperTextColor())
-        binding.tracksPlaceholder2.setTextColor(properPrimaryColor)
+        binding.tracksFastscroller.updateColors(host.getProperPrimaryColor())
+        binding.tracksPlaceholder.setTextColor(host.getProperTextColor())
+        binding.tracksPlaceholder2.setTextColor(host.getProperPrimaryColor())
         binding.tracksPlaceholder2.underlineText()
         binding.tracksPlaceholder2.setOnClickListener {
             addFolderToPlaylist()
         }
 
-        setupCurrentTrackBar(binding.bottomBars.currentTrackBar.root)
-
-        subBars = SubPageBars(
-            activity = this,
-            bars = binding.bottomBars,
-            list = binding.tracksList,
-            onBack = { if (isSearchOpen) closeSearchField() else finish() },
-            onMore = ::showMoreMenu,
-            onSearch = ::toggleSearch
-        )
-        subBars.setup()
-
         binding.searchField.doAfterTextChanged { text ->
-            if (isSearchOpen) {
+            if (searchOpen) {
                 onSearchQueryChanged(text?.toString().orEmpty())
             }
         }
+
+        refreshTracks()
     }
 
-    override fun onBackPressedCompat(): Boolean {
-        return if (isSearchOpen) {
+    override fun refresh() = refreshTracks()
+
+    override fun consumeBack(): Boolean {
+        return if (searchOpen) {
             closeSearchField()
             true
         } else {
@@ -107,12 +99,8 @@ class TracksActivity : SimpleMusicActivity() {
         }
     }
 
-    private fun updateBars() {
-        subBars.applyStyle(if (isSearchOpen) NAV_SEARCH else null, binding.searchField)
-    }
-
-    private fun toggleSearch() {
-        if (isSearchOpen) {
+    override fun toggleSearch() {
+        if (searchOpen) {
             closeSearchField()
         } else {
             openSearchField()
@@ -121,38 +109,59 @@ class TracksActivity : SimpleMusicActivity() {
 
     private fun openSearchField() {
         if (sourceType == TYPE_ALBUM) {
-            openMainNav(NAV_SEARCH)
             return
         }
 
         onSearchOpened()
-        isSearchOpen = true
+        searchOpen = true
         binding.searchField.visibility = View.VISIBLE
         binding.searchField.requestFocus()
-        getSystemService(InputMethodManager::class.java)
+        host.getSystemService(InputMethodManager::class.java)
             ?.showSoftInput(binding.searchField, InputMethodManager.SHOW_IMPLICIT)
-        subBars.setTopInset((64 * resources.displayMetrics.density).toInt())
-        updateBars()
+        topInset = (64 * resources.displayMetrics.density).toInt()
+        applyListPadding()
+        host.onSubPageStateChanged()
     }
 
     private fun closeSearchField() {
-        hideKeyboard()
-        isSearchOpen = false
+        host.hideKeyboard()
+        searchOpen = false
         binding.searchField.setText("")
         binding.searchField.visibility = View.GONE
         onSearchClosed()
-        subBars.setTopInset(0)
-        updateBars()
+        topInset = 0
+        applyListPadding()
+        host.onSubPageStateChanged()
     }
 
-    private fun showMoreMenu(anchor: View) {
+    private fun applyListPadding() {
+        binding.tracksList.clipToPadding = false
+        binding.tracksList.setPadding(binding.tracksList.paddingLeft, topInset, binding.tracksList.paddingRight, bottomInset)
+    }
+
+    override fun setBottomInset(px: Int) {
+        bottomInset = px
+        applyListPadding()
+    }
+
+    override fun applyStyle(style: BarStyle) {
+        setBackgroundColor(host.getProperBackgroundColor())
+        val textColor = host.getProperTextColor()
+        binding.searchField.setTextColor(textColor)
+        binding.searchField.setHintTextColor(textColor.adjustAlpha(0.6f))
+        binding.searchField.background = style.backgroundDrawable(host)
+        binding.tracksPlaceholder.setTextColor(textColor)
+        binding.tracksFastscroller.updateColors(host.getProperPrimaryColor())
+    }
+
+    override fun showMore(anchor: View) {
         val menu = binding.tracksToolbar.menu
         val items = (0 until menu.size())
             .map { menu.getItem(it) }
             .filter { it.isVisible && it.itemId != R.id.search }
             .map { item -> item.title.toString() to { onMoreMenuItem(item.itemId) } }
 
-        showBarMenu(anchor, items + commonBarMenuItems())
+        host.showBarMenu(anchor, items + host.commonBarMenuItems())
     }
 
     private fun onMoreMenuItem(itemId: Int) {
@@ -164,118 +173,39 @@ class TracksActivity : SimpleMusicActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        setupTopAppBar(binding.tracksAppbar, NavigationIcon.Arrow, searchMenuItem = searchMenuItem)
-        updateBars()
-        refreshTracks()
-    }
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, resultData: Intent?) {
-        super.onActivityResult(requestCode, resultCode, resultData)
-        if (requestCode == PICK_EXPORT_FILE_INTENT && resultCode == Activity.RESULT_OK && resultData != null && resultData.data != null) {
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == PICK_EXPORT_FILE_INTENT && resultCode == Activity.RESULT_OK && data != null && data.data != null) {
             try {
-                val outputStream = contentResolver.openOutputStream(resultData.data!!)
+                val outputStream = host.contentResolver.openOutputStream(data.data!!)
                 exportPlaylistTo(outputStream)
             } catch (e: Exception) {
-                showErrorToast(e)
+                host.showErrorToast(e)
             }
         }
     }
 
     private fun refreshMenuItems() {
         binding.tracksToolbar.menu.apply {
-            findItem(R.id.search).isVisible = sourceType != TYPE_ALBUM
-            findItem(R.id.sort).isVisible = sourceType != TYPE_ALBUM
-            findItem(R.id.add_file_to_playlist).isVisible = sourceType == TYPE_PLAYLIST
-            findItem(R.id.add_folder_to_playlist).isVisible = sourceType == TYPE_PLAYLIST
-            findItem(R.id.export_playlist).isVisible = sourceType == TYPE_PLAYLIST
+            findItem(R.id.search)?.isVisible = sourceType != TYPE_ALBUM
+            findItem(R.id.sort)?.isVisible = sourceType != TYPE_ALBUM
+            findItem(R.id.add_file_to_playlist)?.isVisible = sourceType == TYPE_PLAYLIST
+            findItem(R.id.add_folder_to_playlist)?.isVisible = sourceType == TYPE_PLAYLIST
+            findItem(R.id.export_playlist)?.isVisible = sourceType == TYPE_PLAYLIST
         }
-    }
-
-    private fun setupOptionsMenu() {
-        setupSearch(binding.tracksToolbar.menu)
-        binding.tracksToolbar.setOnMenuItemClickListener { menuItem ->
-            when (menuItem.itemId) {
-                R.id.sort -> showSortingDialog()
-                R.id.add_file_to_playlist -> addFileToPlaylist()
-                R.id.add_folder_to_playlist -> addFolderToPlaylist()
-                R.id.export_playlist -> tryExportPlaylist()
-                else -> return@setOnMenuItemClickListener false
-            }
-            return@setOnMenuItemClickListener true
-        }
-    }
-
-    private fun setupSearch(menu: Menu) {
-        val searchManager = getSystemService(Context.SEARCH_SERVICE) as SearchManager
-        searchMenuItem = menu.findItem(R.id.search)
-        (searchMenuItem!!.actionView as SearchView).apply {
-            setSearchableInfo(searchManager.getSearchableInfo(componentName))
-            isSubmitButtonEnabled = false
-            setOnQueryTextListener(object : SearchView.OnQueryTextListener {
-                override fun onQueryTextSubmit(query: String) = false
-
-                override fun onQueryTextChange(newText: String): Boolean {
-                    if (isSearchOpen) {
-                        onSearchQueryChanged(newText)
-                    }
-                    return true
-                }
-            })
-        }
-
-        MenuItemCompat.setOnActionExpandListener(searchMenuItem, object : MenuItemCompat.OnActionExpandListener {
-            override fun onMenuItemActionExpand(item: MenuItem?): Boolean {
-                onSearchOpened()
-                isSearchOpen = true
-                return true
-            }
-
-            override fun onMenuItemActionCollapse(item: MenuItem?): Boolean {
-                onSearchClosed()
-                isSearchOpen = false
-                return true
-            }
-        })
     }
 
     private fun refreshTracks() {
-        val playlistType = object : TypeToken<Playlist>() {}.type
-        playlist = Gson().fromJson<Playlist>(intent.getStringExtra(PLAYLIST), playlistType)
-        if (playlist != null) {
-            sourceType = TYPE_PLAYLIST
-        }
-
-        val albumType = object : TypeToken<Album>() {}.type
-        val album = Gson().fromJson<Album>(intent.getStringExtra(ALBUM), albumType)
-        if (album != null) {
-            sourceType = TYPE_ALBUM
-        }
-
-        val genreType = object : TypeToken<Genre>() {}.type
-        val genre = Gson().fromJson<Genre>(intent.getStringExtra(GENRE), genreType)
-        if (genre != null) {
-            sourceType = TYPE_TRACKS
-        }
-
-        folder = intent.getStringExtra(FOLDER)
         if (folder != null) {
-            sourceType = TYPE_FOLDER
             binding.tracksPlaceholder2.beGone()
         }
-
-        val titleToUse = playlist?.title ?: album?.title ?: genre?.title ?: folder ?: ""
-        binding.tracksToolbar.title = titleToUse
-        refreshMenuItems()
 
         ensureBackgroundThread {
             val tracks = ArrayList<Track>()
             val listItems = ArrayList<ListItem>()
             when (sourceType) {
                 TYPE_PLAYLIST -> {
-                    val playlistTracks = audioHelper.getPlaylistTracks(playlist!!.id)
-                    runOnUiThread {
+                    val playlistTracks = host.audioHelper.getPlaylistTracks(playlist!!.id)
+                    host.runOnUiThread {
                         binding.tracksPlaceholder.beVisibleIf(playlistTracks.isEmpty())
                         binding.tracksPlaceholder2.beVisibleIf(playlistTracks.isEmpty())
                     }
@@ -285,7 +215,7 @@ class TracksActivity : SimpleMusicActivity() {
                 }
 
                 TYPE_ALBUM -> {
-                    val albumTracks = audioHelper.getAlbumTracks(album.id)
+                    val albumTracks = host.audioHelper.getAlbumTracks(album!!.id)
                     tracks.addAll(albumTracks)
 
                     val header = AlbumHeader(album.id, album.title, album.coverArt, album.year, tracks.size, tracks.sumOf { it.duration }, album.artist)
@@ -294,13 +224,13 @@ class TracksActivity : SimpleMusicActivity() {
                 }
 
                 TYPE_TRACKS -> {
-                    val genreTracks = audioHelper.getGenreTracks(genre.id)
+                    val genreTracks = host.audioHelper.getGenreTracks(genre!!.id)
                     tracks.addAll(genreTracks)
                 }
 
                 else -> {
-                    val folderTracks = audioHelper.getFolderTracks(folder.orEmpty())
-                    runOnUiThread {
+                    val folderTracks = host.audioHelper.getFolderTracks(folder.orEmpty())
+                    host.runOnUiThread {
                         binding.tracksPlaceholder.beVisibleIf(folderTracks.isEmpty())
                     }
 
@@ -309,17 +239,17 @@ class TracksActivity : SimpleMusicActivity() {
                 }
             }
 
-            runOnUiThread {
+            host.runOnUiThread {
                 if (sourceType == TYPE_ALBUM) {
                     val currAdapter = binding.tracksList.adapter
                     if (currAdapter == null) {
-                        TracksHeaderAdapter(this, listItems, binding.tracksList) {
+                        TracksHeaderAdapter(host, listItems, binding.tracksList) {
                             itemClicked(it as Track)
                         }.apply {
                             binding.tracksList.adapter = this
                         }
 
-                        if (areSystemAnimationsEnabled) {
+                        if (host.areSystemAnimationsEnabled) {
                             binding.tracksList.scheduleLayoutAnimation()
                         }
                     } else {
@@ -329,7 +259,7 @@ class TracksActivity : SimpleMusicActivity() {
                     val currAdapter = binding.tracksList.adapter
                     if (currAdapter == null) {
                         TracksAdapter(
-                            activity = this,
+                            activity = host,
                             recyclerView = binding.tracksList,
                             sourceType = sourceType,
                             folder = folder,
@@ -341,7 +271,7 @@ class TracksActivity : SimpleMusicActivity() {
                             binding.tracksList.adapter = this
                         }
 
-                        if (areSystemAnimationsEnabled) {
+                        if (host.areSystemAnimationsEnabled) {
                             binding.tracksList.scheduleLayoutAnimation()
                         }
                     } else {
@@ -355,13 +285,13 @@ class TracksActivity : SimpleMusicActivity() {
     private fun getTracksAdapter() = binding.tracksList.adapter as? TracksAdapter
 
     private fun showSortingDialog() {
-        ChangeSortingDialog(this, ACTIVITY_PLAYLIST_FOLDER, playlist, folder) {
+        ChangeSortingDialog(host, ACTIVITY_PLAYLIST_FOLDER, playlist, folder) {
             val adapter = getTracksAdapter() ?: return@ChangeSortingDialog
             val tracks = adapter.items
             val sorting = when (sourceType) {
-                TYPE_PLAYLIST -> config.getProperPlaylistSorting(playlist?.id ?: -1)
-                TYPE_TRACKS -> config.trackSorting
-                else -> config.getProperFolderSorting(folder ?: "")
+                TYPE_PLAYLIST -> host.config.getProperPlaylistSorting(playlist?.id ?: -1)
+                TYPE_TRACKS -> host.config.trackSorting
+                else -> host.config.getProperFolderSorting(folder ?: "")
             }
 
             tracks.sortSafely(sorting)
@@ -374,52 +304,52 @@ class TracksActivity : SimpleMusicActivity() {
     }
 
     private fun addFileToPlaylist() {
-        FilePickerDialog(this, lastFilePickerPath, enforceStorageRestrictions = false) { path ->
+        FilePickerDialog(host, lastFilePickerPath, enforceStorageRestrictions = false) { path ->
             ensureBackgroundThread {
                 lastFilePickerPath = path
                 if (path.isAudioFast()) {
                     addTrackFromPath(path, true)
                 } else {
-                    toast(org.fossify.commons.R.string.invalid_file_format)
+                    host.toast(org.fossify.commons.R.string.invalid_file_format)
                 }
             }
         }
     }
 
     private fun addTrackFromPath(path: String, rescanWrongPath: Boolean) {
-        val mediaStoreId = getMediaStoreIdFromPath(path)
+        val mediaStoreId = host.getMediaStoreIdFromPath(path)
         if (mediaStoreId == 0L) {
             if (rescanWrongPath) {
-                rescanPaths(arrayListOf(path)) {
+                host.rescanPaths(arrayListOf(path)) {
                     addTrackFromPath(path, false)
                 }
             } else {
-                toast(org.fossify.commons.R.string.unknown_error_occurred)
+                host.toast(org.fossify.commons.R.string.unknown_error_occurred)
             }
         } else {
-            var track = audioHelper.getTrack(mediaStoreId)
+            var track = host.audioHelper.getTrack(mediaStoreId)
             if (track == null) {
-                track = RoomHelper(this).getTrackFromPath(path)
+                track = RoomHelper(host).getTrackFromPath(path)
             }
 
             if (track != null) {
                 track.id = 0
                 track.playListId = playlist!!.id
-                audioHelper.insertTracks(listOf(track))
+                host.audioHelper.insertTracks(listOf(track))
                 refreshPlaylist()
             }
         }
     }
 
     private fun addFolderToPlaylist() {
-        FilePickerDialog(this, pickFile = false, enforceStorageRestrictions = false) {
+        FilePickerDialog(host, pickFile = false, enforceStorageRestrictions = false) {
             ensureBackgroundThread {
-                getFolderTracks(it, true) { tracks ->
-                    tracks.forEach {
-                        it.playListId = playlist!!.id
+                host.getFolderTracks(it, true) { tracks ->
+                    tracks.forEach { track ->
+                        track.playListId = playlist!!.id
                     }
 
-                    audioHelper.insertTracks(tracks)
+                    host.audioHelper.insertTracks(tracks)
                     refreshPlaylist()
                 }
             }
@@ -448,8 +378,8 @@ class TracksActivity : SimpleMusicActivity() {
     private fun refreshPlaylist() {
         EventBus.getDefault().post(Events.PlaylistsUpdated())
 
-        val newTracks = audioHelper.getPlaylistTracks(playlist!!.id)
-        runOnUiThread {
+        val newTracks = host.audioHelper.getPlaylistTracks(playlist!!.id)
+        host.runOnUiThread {
             getTracksAdapter()?.updateItems(newTracks)
             binding.tracksPlaceholder.beVisibleIf(newTracks.isEmpty())
             binding.tracksPlaceholder2.beVisibleIf(newTracks.isEmpty())
@@ -462,38 +392,38 @@ class TracksActivity : SimpleMusicActivity() {
             else -> getTracksAdapter()?.items
         } ?: ArrayList()
 
-        handleNotificationPermission { granted ->
+        host.handleNotificationPermission { granted ->
             if (granted) {
                 val startIndex = tracks.indexOf(track)
-                prepareAndPlay(tracks, startIndex)
+                host.prepareAndPlay(tracks, startIndex)
             } else {
-                PermissionRequiredDialog(this, org.fossify.commons.R.string.allow_notifications_music_player, { openNotificationSettings() })
+                PermissionRequiredDialog(host, org.fossify.commons.R.string.allow_notifications_music_player, { host.openNotificationSettings() })
             }
         }
     }
 
     private fun tryExportPlaylist() {
         if (isQPlus()) {
-            ExportPlaylistDialog(this, config.lastExportPath, true) { file ->
-                Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            ExportPlaylistDialog(host, host.config.lastExportPath, true) { file ->
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
                     type = MIME_TYPE_M3U
                     putExtra(Intent.EXTRA_TITLE, file.name)
                     addCategory(Intent.CATEGORY_OPENABLE)
+                }
 
-                    try {
-                        startActivityForResult(this, PICK_EXPORT_FILE_INTENT)
-                    } catch (e: ActivityNotFoundException) {
-                        toast(org.fossify.commons.R.string.system_service_disabled, Toast.LENGTH_LONG)
-                    } catch (e: Exception) {
-                        showErrorToast(e)
-                    }
+                try {
+                    host.startActivityForResult(intent, PICK_EXPORT_FILE_INTENT)
+                } catch (e: ActivityNotFoundException) {
+                    host.toast(org.fossify.commons.R.string.system_service_disabled, Toast.LENGTH_LONG)
+                } catch (e: Exception) {
+                    host.showErrorToast(e)
                 }
             }
         } else {
-            handlePermission(getPermissionToRequest()) { granted ->
+            host.handlePermission(getPermissionToRequest()) { granted ->
                 if (granted) {
-                    ExportPlaylistDialog(this, config.lastExportPath, false) { file ->
-                        getFileOutputStream(file.toFileDirItem(this), true) { outputStream ->
+                    ExportPlaylistDialog(host, host.config.lastExportPath, false) { file ->
+                        host.getFileOutputStream(file.toFileDirItem(host), true) { outputStream ->
                             exportPlaylistTo(outputStream)
                         }
                     }
@@ -505,12 +435,12 @@ class TracksActivity : SimpleMusicActivity() {
     private fun exportPlaylistTo(outputStream: OutputStream?) {
         val tracks = getTracksAdapter()?.items
         if (tracks.isNullOrEmpty()) {
-            toast(org.fossify.commons.R.string.no_entries_for_exporting)
+            host.toast(org.fossify.commons.R.string.no_entries_for_exporting)
             return
         }
 
-        M3uExporter(this).exportPlaylist(outputStream, tracks) { result ->
-            toast(
+        M3uExporter(host).exportPlaylist(outputStream, tracks) { result ->
+            host.toast(
                 when (result) {
                     ExportResult.EXPORT_OK -> org.fossify.commons.R.string.exporting_successful
                     ExportResult.EXPORT_PARTIAL -> org.fossify.commons.R.string.exporting_some_entries_failed

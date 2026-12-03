@@ -9,7 +9,7 @@ import org.fossify.commons.extensions.*
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.musicplayer.R
 import org.fossify.musicplayer.activities.SimpleActivity
-import org.fossify.musicplayer.activities.TracksActivity
+import org.fossify.musicplayer.activities.MainActivity
 import org.fossify.musicplayer.adapters.PlaylistsAdapter
 import org.fossify.musicplayer.databinding.FragmentPlaylistsBinding
 import org.fossify.musicplayer.dialogs.ChangeSortingDialog
@@ -60,10 +60,7 @@ class PlaylistsFragment(context: Context, attributeSet: AttributeSet) : MyViewPa
                 if (adapter == null) {
                     PlaylistsAdapter(activity, playlists, binding.playlistsList) {
                         activity.hideKeyboard()
-                        Intent(activity, TracksActivity::class.java).apply {
-                            putExtra(PLAYLIST, Gson().toJson(it))
-                            activity.startActivity(this)
-                        }
+                        (activity as MainActivity).openTracksPage(playlist = it as Playlist)
                     }.apply {
                         binding.playlistsList.adapter = this
                     }

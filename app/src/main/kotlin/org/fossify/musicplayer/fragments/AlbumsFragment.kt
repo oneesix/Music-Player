@@ -13,7 +13,7 @@ import org.fossify.commons.extensions.normalizeString
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.musicplayer.R
 import org.fossify.musicplayer.activities.SimpleActivity
-import org.fossify.musicplayer.activities.TracksActivity
+import org.fossify.musicplayer.activities.MainActivity
 import org.fossify.musicplayer.adapters.AlbumsAdapter
 import org.fossify.musicplayer.databinding.FragmentAlbumsBinding
 import org.fossify.musicplayer.dialogs.ChangeSortingDialog
@@ -56,10 +56,7 @@ class AlbumsFragment(context: Context, attributeSet: AttributeSet) : MyViewPager
             if (adapter == null) {
                 AlbumsAdapter(activity, albums, binding.albumsList) {
                     activity.hideKeyboard()
-                    Intent(activity, TracksActivity::class.java).apply {
-                        putExtra(ALBUM, Gson().toJson(it))
-                        activity.startActivity(this)
-                    }
+                    (activity as MainActivity).openTracksPage(album = it as Album)
                 }.apply {
                     binding.albumsList.adapter = this
                 }

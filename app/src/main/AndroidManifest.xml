@@ -114,20 +114,6 @@
             android:parentActivityName=".activities.MainActivity" />
 
         <activity
-            android:name="org.fossify.musicplayer.activities.AlbumsActivity"
-            android:configChanges="orientation"
-            android:exported="false"
-            android:label="@string/artist"
-            android:parentActivityName=".activities.MainActivity" />
-
-        <activity
-            android:name=".activities.TracksActivity"
-            android:configChanges="orientation"
-            android:exported="false"
-            android:label="@string/artist"
-            android:parentActivityName="org.fossify.musicplayer.activities.AlbumsActivity" />
-
-        <activity
             android:name=".activities.TrackActivity"
             android:configChanges="orientation"
             android:exported="true"
