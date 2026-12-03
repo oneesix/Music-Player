@@ -1,0 +1,48 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+index e6eee96..7f9e377 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+@@ -268,6 +268,7 @@ class MainActivity : SimpleMusicActivity() {
+ 
+         binding.topBarBorder.setBorder(style.borderWidth, style.borderColor(this), style.contentRadius)
+         listOf(binding.viewPager, binding.homeBlank, binding.subPageContainer).forEach {
++            it.setBackgroundColor(getProperBackgroundColor())
+             roundTopCorners(it, style.contentRadius)
+         }
+ 
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/TopBarStyle.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/TopBarStyle.kt
+index 5e47639..b956a86 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/TopBarStyle.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/TopBarStyle.kt
+@@ -144,10 +144,15 @@ class TopStyle(
+     val barHeight: Int
+         get() = max(circle, if (showPill) pillHeight else circle)
+ 
++    /** The darker color used for the circles and the title pill. */
++    private fun buttonColor(context: Context): Int {
++        return ColorUtils.blendARGB(context.getProperBackgroundColor(), context.getProperTextColor(), 0.07f)
++    }
++
+     fun fillDrawable(context: Context, radius: Float): GradientDrawable {
+         val textColor = context.getProperTextColor()
+         val fill = ColorUtils.setAlphaComponent(
+-            context.getBottomNavigationBackgroundColor(),
++            buttonColor(context),
+             (opacity * 255).roundToInt().coerceIn(0, 255)
+         )
+         return GradientDrawable().apply {
+@@ -172,9 +177,12 @@ class TopStyle(
+         }
+     }
+ 
++    /** The lighter color behind the bar (the color the buttons used to have). */
+     fun stripColor(context: Context): Int {
+-        val base = ColorUtils.blendARGB(context.getProperBackgroundColor(), context.getProperTextColor(), 0.07f)
+-        return ColorUtils.setAlphaComponent(base, (bgOpacity * 255).roundToInt().coerceIn(0, 255))
++        return ColorUtils.setAlphaComponent(
++            context.getBottomNavigationBackgroundColor(),
++            (bgOpacity * 255).roundToInt().coerceIn(0, 255)
++        )
+     }
+ 
+     fun borderColor(context: Context): Int {
