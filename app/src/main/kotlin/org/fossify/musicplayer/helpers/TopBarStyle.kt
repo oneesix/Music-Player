@@ -144,15 +144,10 @@ class TopStyle(
     val barHeight: Int
         get() = max(circle, if (showPill) pillHeight else circle)
 
-    /** The darker color used for the circles and the title pill. */
-    private fun buttonColor(context: Context): Int {
-        return ColorUtils.blendARGB(context.getProperBackgroundColor(), context.getProperTextColor(), 0.07f)
-    }
-
     fun fillDrawable(context: Context, radius: Float): GradientDrawable {
         val textColor = context.getProperTextColor()
         val fill = ColorUtils.setAlphaComponent(
-            buttonColor(context),
+            context.getBottomNavigationBackgroundColor(),
             (opacity * 255).roundToInt().coerceIn(0, 255)
         )
         return GradientDrawable().apply {
@@ -177,12 +172,9 @@ class TopStyle(
         }
     }
 
-    /** The lighter color behind the bar (the color the buttons used to have). */
     fun stripColor(context: Context): Int {
-        return ColorUtils.setAlphaComponent(
-            context.getBottomNavigationBackgroundColor(),
-            (bgOpacity * 255).roundToInt().coerceIn(0, 255)
-        )
+        val base = ColorUtils.blendARGB(context.getProperBackgroundColor(), context.getProperTextColor(), 0.07f)
+        return ColorUtils.setAlphaComponent(base, (bgOpacity * 255).roundToInt().coerceIn(0, 255))
     }
 
     fun borderColor(context: Context): Int {
@@ -283,7 +275,35 @@ fun ViewTopBarBinding.applyTopStyle(style: TopStyle) {
         topTitle.elevation = 0f
     }
 
+    topSearch.layoutParams = FrameLayout.LayoutParams(titleWidth, titleHeight, Gravity.CENTER)
+    topSearch.setTextColor(textColor)
+    topSearch.setHintTextColor(ColorUtils.setAlphaComponent(textColor, 150))
+    topSearch.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.titleSizeSp)
+    topSearch.typeface = if (style.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    val searchPadding = ((if (style.showPill) 16 else 4) * context.resources.displayMetrics.density).roundToInt()
+    topSearch.setPadding(searchPadding, 0, searchPadding, 0)
+    topSearch.gravity = Gravity.CENTER_VERTICAL or when {
+        style.textPosition < 0.34f -> Gravity.START
+        style.textPosition > 0.66f -> Gravity.END
+        else -> Gravity.CENTER_HORIZONTAL
+    }
+    if (style.showPill) {
+        topSearch.background = style.fillDrawable(context, style.pillRadius)
+        style.applyShadow(topSearch)
+    } else {
+        topSearch.background = null
+        topSearch.elevation = 0f
+    }
+
     positionTitle(style)
+}
+
+/**
+ * Shows the search field in the place of the title (search mode) or the title again.
+ */
+fun ViewTopBarBinding.setSearchMode(on: Boolean) {
+    topTitle.visibility = if (on) View.GONE else View.VISIBLE
+    topSearch.visibility = if (on) View.VISIBLE else View.GONE
 }
 
 /**

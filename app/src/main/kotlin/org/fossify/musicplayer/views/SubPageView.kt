@@ -31,6 +31,9 @@ abstract class SubPageView(context: Context) : RelativeLayout(context) {
 
     open fun showSort() {}
 
+    /** Called with the text of the top bar search field while this page is searching. */
+    open fun onSearchQuery(text: String) {}
+
     abstract fun showMore(anchor: View)
 
     open fun toggleSearch() {}

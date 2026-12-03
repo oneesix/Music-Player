@@ -97,12 +97,6 @@ class TracksPageView(
             addFolderToPlaylist()
         }
 
-        binding.searchField.doAfterTextChanged { text ->
-            if (searchOpen) {
-                onSearchQueryChanged(text?.toString().orEmpty())
-            }
-        }
-
         refreshTracks()
     }
 
@@ -132,24 +126,21 @@ class TracksPageView(
 
         onSearchOpened()
         searchOpen = true
-        binding.searchField.visibility = View.VISIBLE
-        binding.searchField.requestFocus()
-        host.getSystemService(InputMethodManager::class.java)
-            ?.showSoftInput(binding.searchField, InputMethodManager.SHOW_IMPLICIT)
-        topInset = (64 * resources.displayMetrics.density).toInt()
-        applyListPadding()
+        host.showTopSearch(true)
         host.onSubPageStateChanged()
     }
 
     private fun closeSearchField() {
-        host.hideKeyboard()
         searchOpen = false
-        binding.searchField.setText("")
-        binding.searchField.visibility = View.GONE
         onSearchClosed()
-        topInset = 0
-        applyListPadding()
+        host.showTopSearch(false)
         host.onSubPageStateChanged()
+    }
+
+    override fun onSearchQuery(text: String) {
+        if (searchOpen) {
+            onSearchQueryChanged(text)
+        }
     }
 
     private fun applyListPadding() {
@@ -165,9 +156,6 @@ class TracksPageView(
     override fun applyStyle(style: BarStyle) {
         setBackgroundColor(host.getProperBackgroundColor())
         val textColor = host.getProperTextColor()
-        binding.searchField.setTextColor(textColor)
-        binding.searchField.setHintTextColor(textColor.adjustAlpha(0.6f))
-        binding.searchField.background = style.backgroundDrawable(host)
         binding.tracksPlaceholder.setTextColor(textColor)
         binding.tracksFastscroller.updateColors(host.getProperPrimaryColor())
     }

@@ -59,6 +59,7 @@ class MainActivity : SimpleMusicActivity() {
     private var contentBottomInset = 0
     private var lastBarsHeight = -1
     private var lastTopInset = -1
+    private var mainQuery = ""
     private val subPages = ArrayList<SubPageView>()
 
     private val binding by viewBinding(ActivityMainBinding::inflate)
@@ -224,11 +225,19 @@ class MainActivity : SimpleMusicActivity() {
             override fun onChildViewRemoved(parent: View?, child: View?) {}
         })
 
-        binding.searchField.doAfterTextChanged { text ->
-            getCurrentFragment()?.onSearchQueryChanged(text?.toString().orEmpty())
+        binding.topBar.topSearch.doAfterTextChanged { text ->
+            val query = text?.toString().orEmpty()
+            val page = subPages.lastOrNull()
+            if (page != null) {
+                if (page.isSearchActive) {
+                    page.onSearchQuery(query)
+                }
+            } else {
+                getCurrentFragment()?.onSearchQueryChanged(query)
+            }
         }
 
-        binding.searchField.setOnEditorActionListener { _, actionId, _ ->
+        binding.topBar.topSearch.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 hideKeyboard()
                 true
@@ -334,14 +343,35 @@ class MainActivity : SimpleMusicActivity() {
         binding.bottomBars.applyBarStyle(style, selectedNav)
         subPages.forEach { it.applyStyle(style) }
 
-        val textColor = getProperTextColor()
-        binding.searchField.apply {
-            setTextColor(textColor)
-            setHintTextColor(textColor.adjustAlpha(0.6f))
-            background = style.backgroundDrawable(this@MainActivity)
-        }
-
+        updateSearchMode()
         binding.bottomBars.root.post { updateContentInsets() }
+    }
+
+    private fun updateSearchMode() {
+        val topPage = subPages.lastOrNull()
+        val active = if (topPage != null) topPage.isSearchActive else currentNav == NAV_SEARCH
+        binding.topBar.setSearchMode(active)
+    }
+
+    /**
+     * Shows or hides the search field that replaces the title in the top bar.
+     * Pages opened from the main screen use it too.
+     */
+    fun showTopSearch(show: Boolean) {
+        val field = binding.topBar.topSearch
+        if (show) {
+            mainQuery = field.text.toString()
+            field.setText("")
+            updateSearchMode()
+            field.requestFocus()
+            getSystemService(InputMethodManager::class.java)
+                ?.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
+        } else {
+            hideKeyboard()
+            field.setText(mainQuery)
+            mainQuery = ""
+            updateSearchMode()
+        }
     }
 
     private fun showNav(nav: Int) {
@@ -350,15 +380,15 @@ class MainActivity : SimpleMusicActivity() {
 
         binding.homeBlank.beVisibleIf(nav == NAV_HOME)
         binding.viewPager.beVisibleIf(nav != NAV_HOME)
-        binding.searchField.beVisibleIf(nav == NAV_SEARCH)
+        updateSearchMode()
 
         if (nav == NAV_SEARCH) {
-            binding.searchField.requestFocus()
+            binding.topBar.topSearch.requestFocus()
             getSystemService(InputMethodManager::class.java)
-                ?.showSoftInput(binding.searchField, InputMethodManager.SHOW_IMPLICIT)
+                ?.showSoftInput(binding.topBar.topSearch, InputMethodManager.SHOW_IMPLICIT)
         } else if (wasSearch) {
             hideKeyboard()
-            binding.searchField.setText("")
+            binding.topBar.topSearch.setText("")
             getAllFragments().forEach {
                 it.onSearchClosed()
             }
@@ -372,10 +402,9 @@ class MainActivity : SimpleMusicActivity() {
      * The lists run behind the floating bars, so give them padding to scroll past the bars.
      */
     private fun updateContentInsets() {
-        val density = resources.displayMetrics.density
         val barsParams = binding.bottomBars.root.layoutParams as? ViewGroup.MarginLayoutParams
         contentBottomInset = binding.bottomBars.root.height + (barsParams?.bottomMargin ?: 0)
-        contentTopInset = if (currentNav == NAV_SEARCH) (64 * density).toInt() else 0
+        contentTopInset = 0
         getAllFragments().forEach { applyContentInsets(it) }
         subPages.forEach { it.setBottomInset(contentBottomInset) }
     }
@@ -600,7 +629,6 @@ class MainActivity : SimpleMusicActivity() {
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
         binding.subPageContainer.beVisible()
-        binding.searchField.beGone()
         updateBarStyle()
         updateContentInsets()
         binding.bottomBars.root.post { updateContentInsets() }
@@ -612,12 +640,16 @@ class MainActivity : SimpleMusicActivity() {
         }
 
         hideKeyboard()
-        val page = subPages.removeAt(subPages.lastIndex)
+        val page = subPages.last()
+        if (page.isSearchActive) {
+            page.consumeBack()
+        }
+
+        subPages.removeAt(subPages.lastIndex)
         binding.subPageContainer.removeView(page)
         subPages.lastOrNull()?.beVisible()
         if (subPages.isEmpty()) {
             binding.subPageContainer.beGone()
-            binding.searchField.beVisibleIf(currentNav == NAV_SEARCH)
         }
         updateBarStyle()
     }
