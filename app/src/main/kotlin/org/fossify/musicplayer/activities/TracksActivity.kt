@@ -6,11 +6,14 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
+import android.view.inputmethod.InputMethodManager
 import android.view.Menu
 import android.view.MenuItem
 import android.widget.Toast
 import androidx.appcompat.widget.SearchView
 import androidx.core.view.MenuItemCompat
+import androidx.core.widget.doAfterTextChanged
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.fossify.commons.dialogs.FilePickerDialog
@@ -51,6 +54,7 @@ class TracksActivity : SimpleMusicActivity() {
     private var folder: String? = null
     private var sourceType = 0
     private var lastFilePickerPath = ""
+    private lateinit var subBars: SubPageBars
 
     private val binding by viewBinding(ActivityTracksBinding::inflate)
 
@@ -61,8 +65,8 @@ class TracksActivity : SimpleMusicActivity() {
         refreshMenuItems()
 
         setupEdgeToEdge(
-            padBottomImeAndSystem = listOf(binding.tracksList),
-            padBottomSystem = listOf(binding.currentTrackBar.root)
+            padTopSystem = listOf(binding.tracksHolder),
+            padBottomSystem = listOf(binding.bottomBars.root)
         )
         setupMaterialScrollListener(binding.tracksList, binding.tracksAppbar)
 
@@ -75,12 +79,95 @@ class TracksActivity : SimpleMusicActivity() {
             addFolderToPlaylist()
         }
 
-        setupCurrentTrackBar(binding.currentTrackBar.root)
+        setupCurrentTrackBar(binding.bottomBars.currentTrackBar.root)
+
+        subBars = SubPageBars(
+            activity = this,
+            bars = binding.bottomBars,
+            list = binding.tracksList,
+            onBack = { if (isSearchOpen) closeSearchField() else finish() },
+            onMore = ::showMoreMenu,
+            onSearch = ::toggleSearch
+        )
+        subBars.setup()
+
+        binding.searchField.doAfterTextChanged { text ->
+            if (isSearchOpen) {
+                onSearchQueryChanged(text?.toString().orEmpty())
+            }
+        }
+    }
+
+    override fun onBackPressedCompat(): Boolean {
+        return if (isSearchOpen) {
+            closeSearchField()
+            true
+        } else {
+            false
+        }
+    }
+
+    private fun updateBars() {
+        subBars.applyStyle(if (isSearchOpen) NAV_SEARCH else null, binding.searchField)
+    }
+
+    private fun toggleSearch() {
+        if (isSearchOpen) {
+            closeSearchField()
+        } else {
+            openSearchField()
+        }
+    }
+
+    private fun openSearchField() {
+        if (sourceType == TYPE_ALBUM) {
+            openMainNav(NAV_SEARCH)
+            return
+        }
+
+        onSearchOpened()
+        isSearchOpen = true
+        binding.searchField.visibility = View.VISIBLE
+        binding.searchField.requestFocus()
+        getSystemService(InputMethodManager::class.java)
+            ?.showSoftInput(binding.searchField, InputMethodManager.SHOW_IMPLICIT)
+        subBars.setTopInset((64 * resources.displayMetrics.density).toInt())
+        updateBars()
+    }
+
+    private fun closeSearchField() {
+        hideKeyboard()
+        isSearchOpen = false
+        binding.searchField.setText("")
+        binding.searchField.visibility = View.GONE
+        onSearchClosed()
+        subBars.setTopInset(0)
+        updateBars()
+    }
+
+    private fun showMoreMenu(anchor: View) {
+        val menu = binding.tracksToolbar.menu
+        val items = (0 until menu.size())
+            .map { menu.getItem(it) }
+            .filter { it.isVisible && it.itemId != R.id.search }
+            .map { item -> item.title.toString() to { onMoreMenuItem(item.itemId) } }
+
+        showBarMenu(anchor, items + commonBarMenuItems())
+    }
+
+    private fun onMoreMenuItem(itemId: Int) {
+        when (itemId) {
+            R.id.sort -> showSortingDialog()
+            R.id.add_file_to_playlist -> addFileToPlaylist()
+            R.id.add_folder_to_playlist -> addFolderToPlaylist()
+            R.id.export_playlist -> tryExportPlaylist()
+        }
     }
 
     override fun onResume() {
         super.onResume()
         setupTopAppBar(binding.tracksAppbar, NavigationIcon.Arrow, searchMenuItem = searchMenuItem)
+        updateBars()
         refreshTracks()
     }
 

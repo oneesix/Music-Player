@@ -58,7 +58,7 @@ class MainActivity : SimpleMusicActivity() {
         appLaunched(BuildConfig.APPLICATION_ID)
         setupEdgeToEdge(
             padTopSystem = listOf(binding.mainHolder),
-            padBottomImeAndSystem = listOf(binding.bottomBars.root)
+            padBottomSystem = listOf(binding.bottomBars.root)
         )
         storeStateVariables()
         setupBottomBars()
@@ -81,6 +81,7 @@ class MainActivity : SimpleMusicActivity() {
     override fun onResume() {
         super.onResume()
         handleNotificationIntent(intent)
+        handleNavIntent(intent)
         if (storedShowTabs != config.showTabs) {
             config.lastUsedViewPagerPage = 0
             System.exit(0)
@@ -617,6 +618,20 @@ class MainActivity : SimpleMusicActivity() {
         arrayListOf<Release>().apply {
             checkWhatsNew(this, BuildConfig.VERSION_CODE)
         }
+    }
+
+    private fun handleNavIntent(intent: Intent) {
+        val nav = intent.getIntExtra(EXTRA_NAV, -1)
+        if (nav < 0) return
+
+        val tab = intent.getIntExtra(EXTRA_TAB, -1)
+        intent.removeExtra(EXTRA_NAV)
+        intent.removeExtra(EXTRA_TAB)
+        if (tab >= 0 && tab < getVisibleTabs().size) {
+            binding.viewPager.currentItem = tab
+        }
+
+        showNav(nav)
     }
 
     private fun handleNotificationIntent(intent: Intent) {

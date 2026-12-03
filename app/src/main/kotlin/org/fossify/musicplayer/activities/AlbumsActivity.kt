@@ -2,6 +2,7 @@ package org.fossify.musicplayer.activities
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import org.fossify.commons.dialogs.PermissionRequiredDialog
@@ -14,18 +15,25 @@ import org.fossify.musicplayer.databinding.ActivityAlbumsBinding
 import org.fossify.musicplayer.extensions.audioHelper
 import org.fossify.musicplayer.helpers.ALBUM
 import org.fossify.musicplayer.helpers.ARTIST
+import org.fossify.musicplayer.helpers.SubPageBars
+import org.fossify.musicplayer.helpers.commonBarMenuItems
+import org.fossify.musicplayer.helpers.showBarMenu
 import org.fossify.musicplayer.models.*
 
 // Artists -> Albums -> Tracks
 class AlbumsActivity : SimpleMusicActivity() {
 
     private val binding by viewBinding(ActivityAlbumsBinding::inflate)
+    private lateinit var subBars: SubPageBars
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
 
-        setupEdgeToEdge(padBottomSystem = listOf(binding.albumsList, binding.currentTrackBar.root))
+        setupEdgeToEdge(
+            padTopSystem = listOf(binding.albumsHolder),
+            padBottomSystem = listOf(binding.bottomBars.root)
+        )
         setupMaterialScrollListener(binding.albumsList, binding.albumsAppbar)
 
         binding.albumsFastscroller.updateColors(getProperPrimaryColor())
@@ -81,11 +89,25 @@ class AlbumsActivity : SimpleMusicActivity() {
             }
         }
 
-        setupCurrentTrackBar(binding.currentTrackBar.root)
+        setupCurrentTrackBar(binding.bottomBars.currentTrackBar.root)
+
+        subBars = SubPageBars(
+            activity = this,
+            bars = binding.bottomBars,
+            list = binding.albumsList,
+            onBack = { finish() },
+            onMore = ::showMoreMenu
+        )
+        subBars.setup()
+    }
+
+    private fun showMoreMenu(anchor: View) {
+        showBarMenu(anchor, commonBarMenuItems())
     }
 
     override fun onResume() {
         super.onResume()
         setupTopAppBar(binding.albumsAppbar, NavigationIcon.Arrow)
+        subBars.applyStyle()
     }
 }
