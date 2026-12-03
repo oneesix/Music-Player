@@ -2,6 +2,7 @@ package org.fossify.musicplayer.activities
 
 import android.os.Bundle
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.Button
 import androidx.activity.result.contract.ActivityResultContracts
 import org.fossify.commons.extensions.getProperPrimaryColor
@@ -105,6 +106,19 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
 
         addSection(R.string.bb_custom_icons)
         val textColor = getProperTextColor()
+        val tintSwitch = Switch(this).apply {
+            setText(R.string.bb_tint_icons)
+            setTextColor(textColor)
+            isChecked = config.tintCustomIcons
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad / 2, pad, pad / 2)
+            setOnCheckedChangeListener { _, checked ->
+                config.tintCustomIcons = checked
+                buildRows()
+                refreshPreview()
+            }
+        }
+        holder.addView(tintSwitch)
         BarIcons.all.forEach { icon ->
             val row = ItemBarIconBinding.inflate(layoutInflater, holder, false)
             row.barIconLabel.setText(icon.label)

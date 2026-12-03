@@ -138,6 +138,10 @@ class Config(context: Context) : BaseConfig(context) {
         excludedFolders = currExcludedFolders
     }
 
+    var tintCustomIcons: Boolean
+        get() = prefs.getBoolean("bottom_bar_tint_custom_icons", true)
+        set(value) = prefs.edit().putBoolean("bottom_bar_tint_custom_icons", value).apply()
+
     fun getBarValue(key: String, default: Int) = prefs.getInt("bottom_bar_$key", default)
 
     fun setBarValue(key: String, value: Int) {

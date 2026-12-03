@@ -98,6 +98,7 @@
     <string name="bb_group_position">Position</string>
     <string name="bb_group_icons">Icons</string>
     <string name="bb_group_text">Mini player text</string>
+    <string name="bb_tint_icons">Tint custom icons with theme color</string>
     <string name="bb_custom_icons">Custom icons (PNG, 1:1)</string>
     <string name="bb_bar_height">Bar height</string>
     <string name="bb_pill_width">Nav pill width</string>

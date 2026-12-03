@@ -134,15 +134,19 @@ object BarIcons {
     private fun file(context: Context, id: String) =
         File(File(context.filesDir, "bottom_bar_icons"), "$id.png")
 
-    fun load(context: Context, id: String): Drawable? {
+    fun load(context: Context, id: String, color: Int = context.getProperTextColor()): Drawable? {
         val file = file(context, id)
         if (!file.exists()) return null
         val bitmap = BitmapFactory.decodeFile(file.path) ?: return null
-        return BitmapDrawable(context.resources, bitmap)
+        val drawable = BitmapDrawable(context.resources, bitmap)
+        if (context.config.tintCustomIcons) {
+            drawable.setTint(color)
+        }
+        return drawable
     }
 
     fun icon(context: Context, id: String, color: Int): Drawable {
-        load(context, id)?.let { return it }
+        load(context, id, color)?.let { return it }
         val res = all.first { it.id == id }.defaultRes
         return context.resources.getColoredDrawableWithColor(res, color)
     }
