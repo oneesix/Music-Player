@@ -144,10 +144,15 @@ class TopStyle(
     val barHeight: Int
         get() = max(circle, if (showPill) pillHeight else circle)
 
+    /** The darker color used for the circles and the title pill. */
+    private fun buttonColor(context: Context): Int {
+        return ColorUtils.blendARGB(context.getProperBackgroundColor(), context.getProperTextColor(), 0.07f)
+    }
+
     fun fillDrawable(context: Context, radius: Float): GradientDrawable {
         val textColor = context.getProperTextColor()
         val fill = ColorUtils.setAlphaComponent(
-            context.getBottomNavigationBackgroundColor(),
+            buttonColor(context),
             (opacity * 255).roundToInt().coerceIn(0, 255)
         )
         return GradientDrawable().apply {
@@ -172,9 +177,12 @@ class TopStyle(
         }
     }
 
+    /** The lighter color behind the bar (the color the buttons used to have). */
     fun stripColor(context: Context): Int {
-        val base = ColorUtils.blendARGB(context.getProperBackgroundColor(), context.getProperTextColor(), 0.07f)
-        return ColorUtils.setAlphaComponent(base, (bgOpacity * 255).roundToInt().coerceIn(0, 255))
+        return ColorUtils.setAlphaComponent(
+            context.getBottomNavigationBackgroundColor(),
+            (bgOpacity * 255).roundToInt().coerceIn(0, 255)
+        )
     }
 
     fun borderColor(context: Context): Int {

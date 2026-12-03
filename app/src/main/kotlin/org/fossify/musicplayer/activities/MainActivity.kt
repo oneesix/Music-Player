@@ -268,6 +268,7 @@ class MainActivity : SimpleMusicActivity() {
 
         binding.topBarBorder.setBorder(style.borderWidth, style.borderColor(this), style.contentRadius)
         listOf(binding.viewPager, binding.homeBlank, binding.subPageContainer).forEach {
+            it.setBackgroundColor(getProperBackgroundColor())
             roundTopCorners(it, style.contentRadius)
         }
 
