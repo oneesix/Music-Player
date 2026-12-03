@@ -1,0 +1,112 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/BottomBarSettingsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/BottomBarSettingsActivity.kt
+index 918dbe8..2b6b1ce 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/BottomBarSettingsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/BottomBarSettingsActivity.kt
+@@ -2,6 +2,7 @@ package org.fossify.musicplayer.activities
+ 
+ import android.os.Bundle
+ import android.widget.SeekBar
++import android.widget.Switch
+ import android.widget.Button
+ import androidx.activity.result.contract.ActivityResultContracts
+ import org.fossify.commons.extensions.getProperPrimaryColor
+@@ -105,6 +106,19 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
+ 
+         addSection(R.string.bb_custom_icons)
+         val textColor = getProperTextColor()
++        val tintSwitch = Switch(this).apply {
++            setText(R.string.bb_tint_icons)
++            setTextColor(textColor)
++            isChecked = config.tintCustomIcons
++            val pad = (16 * resources.displayMetrics.density).toInt()
++            setPadding(pad, pad / 2, pad, pad / 2)
++            setOnCheckedChangeListener { _, checked ->
++                config.tintCustomIcons = checked
++                buildRows()
++                refreshPreview()
++            }
++        }
++        holder.addView(tintSwitch)
+         BarIcons.all.forEach { icon ->
+             val row = ItemBarIconBinding.inflate(layoutInflater, holder, false)
+             row.barIconLabel.setText(icon.label)
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/SimpleControllerActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/SimpleControllerActivity.kt
+index d6fe6a7..278d2f6 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/SimpleControllerActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/SimpleControllerActivity.kt
+@@ -52,7 +52,7 @@ abstract class SimpleControllerActivity : SimpleActivity(), Player.Listener {
+ 
+     fun withPlayer(callback: MediaController.() -> Unit) = controller.withController(callback)
+ 
+-    fun prepareAndPlay(tracks: List<Track>, startIndex: Int = 0, startPositionMs: Long = 0, startActivity: Boolean = true) {
++    fun prepareAndPlay(tracks: List<Track>, startIndex: Int = 0, startPositionMs: Long = 0, startActivity: Boolean = false) {
+         withPlayer {
+             if (startActivity) {
+                 startActivity(
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/fragments/MyViewPagerFragment.kt b/app/src/main/kotlin/org/fossify/musicplayer/fragments/MyViewPagerFragment.kt
+index 8b763fc..80f3845 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/fragments/MyViewPagerFragment.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/fragments/MyViewPagerFragment.kt
+@@ -21,7 +21,7 @@ abstract class MyViewPagerFragment(context: Context, attributeSet: AttributeSet)
+ 
+     abstract fun setupColors(textColor: Int, adjustedPrimaryColor: Int)
+ 
+-    fun prepareAndPlay(tracks: List<Track>, startIndex: Int = 0, startPositionMs: Long = 0, startActivity: Boolean = true) {
++    fun prepareAndPlay(tracks: List<Track>, startIndex: Int = 0, startPositionMs: Long = 0, startActivity: Boolean = false) {
+         (context as SimpleControllerActivity).prepareAndPlay(tracks, startIndex, startPositionMs, startActivity)
+     }
+ }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt
+index 1056339..f43e414 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt
+@@ -134,15 +134,19 @@ object BarIcons {
+     private fun file(context: Context, id: String) =
+         File(File(context.filesDir, "bottom_bar_icons"), "$id.png")
+ 
+-    fun load(context: Context, id: String): Drawable? {
++    fun load(context: Context, id: String, color: Int = context.getProperTextColor()): Drawable? {
+         val file = file(context, id)
+         if (!file.exists()) return null
+         val bitmap = BitmapFactory.decodeFile(file.path) ?: return null
+-        return BitmapDrawable(context.resources, bitmap)
++        val drawable = BitmapDrawable(context.resources, bitmap)
++        if (context.config.tintCustomIcons) {
++            drawable.setTint(color)
++        }
++        return drawable
+     }
+ 
+     fun icon(context: Context, id: String, color: Int): Drawable {
+-        load(context, id)?.let { return it }
++        load(context, id, color)?.let { return it }
+         val res = all.first { it.id == id }.defaultRes
+         return context.resources.getColoredDrawableWithColor(res, color)
+     }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+index f444741..badd68d 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+@@ -138,6 +138,10 @@ class Config(context: Context) : BaseConfig(context) {
+         excludedFolders = currExcludedFolders
+     }
+ 
++    var tintCustomIcons: Boolean
++        get() = prefs.getBoolean("bottom_bar_tint_custom_icons", true)
++        set(value) = prefs.edit().putBoolean("bottom_bar_tint_custom_icons", value).apply()
++
+     fun getBarValue(key: String, default: Int) = prefs.getInt("bottom_bar_$key", default)
+ 
+     fun setBarValue(key: String, value: Int) {
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 45b4cef..046d3e9 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -98,6 +98,7 @@
+     <string name="bb_group_position">Position</string>
+     <string name="bb_group_icons">Icons</string>
+     <string name="bb_group_text">Mini player text</string>
++    <string name="bb_tint_icons">Tint custom icons with theme color</string>
+     <string name="bb_custom_icons">Custom icons (PNG, 1:1)</string>
+     <string name="bb_bar_height">Bar height</string>
+     <string name="bb_pill_width">Nav pill width</string>
