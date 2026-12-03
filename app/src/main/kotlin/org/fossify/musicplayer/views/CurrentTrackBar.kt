@@ -3,8 +3,11 @@ package org.fossify.musicplayer.views
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
+import android.graphics.drawable.Drawable
 import android.provider.MediaStore
 import android.util.AttributeSet
+import android.view.View
+import android.view.ViewGroup
 import android.widget.RelativeLayout
 import androidx.media3.common.MediaItem
 import com.bumptech.glide.Glide
@@ -16,18 +19,82 @@ import org.fossify.musicplayer.R
 import org.fossify.musicplayer.databinding.ViewCurrentTrackBarBinding
 import org.fossify.musicplayer.extensions.*
 import androidx.core.graphics.drawable.toDrawable
+import org.fossify.musicplayer.helpers.BarIcons
+import org.fossify.musicplayer.helpers.BarStyle
+import kotlin.math.max
 
 class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLayout(context, attributeSet) {
     private val binding by viewBinding(ViewCurrentTrackBarBinding::bind)
+
+    private var barStyle: BarStyle? = null
+    private var styledBackground: Drawable? = null
+    private var customPlay: Drawable? = null
+    private var customPause: Drawable? = null
+    private var lastIsPlaying = false
 
     fun initialize(togglePlayback: () -> Unit) {
         binding.currentTrackPlayPause.setOnClickListener {
             togglePlayback()
         }
+
+        binding.currentTrackPlayPauseImg.setOnClickListener {
+            togglePlayback()
+        }
+    }
+
+    fun setNextClickListener(listener: () -> Unit) {
+        binding.currentTrackNext.setOnClickListener {
+            listener()
+        }
+    }
+
+    /**
+     * Switches this bar to the rounded "floating" look with the next button.
+     * Only used on the main screen and in the bottom bar settings preview.
+     */
+    fun applyStyle(style: BarStyle) {
+        barStyle = style
+        styledBackground = style.backgroundDrawable(context)
+        background = styledBackground
+        style.applyShadow(this)
+
+        (layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            it.height = style.miniHeight
+            it.topMargin = style.gap
+            layoutParams = it
+        }
+
+        binding.currentTrackDivider.beGone()
+        binding.currentTrackNext.beVisible()
+        updateStyledIcons()
+        updateTrackState(lastIsPlaying)
+        post { relayoutStyled() }
+    }
+
+    fun showPreview(text: String) {
+        beVisible()
+        alpha = 1f
+        binding.currentTrackLabel.text = text
+        binding.currentTrackLabel.setTextColor(context.getProperTextColor())
+        val placeholder = resources.getColoredDrawableWithColor(R.drawable.ic_headset, context.getProperTextColor())
+        val radius = barStyle?.albumRadius ?: 0
+        Glide.with(this)
+            .load(placeholder)
+            .apply(RequestOptions().transform(CenterCrop(), RoundedCorners(radius)))
+            .into(binding.currentTrackImage)
+        updateTrackState(false)
     }
 
     fun updateColors() {
-        background = context.getProperBackgroundColor().toDrawable()
+        val style = barStyle
+        if (style != null) {
+            styledBackground = style.backgroundDrawable(context)
+            background = styledBackground
+            updateStyledIcons()
+        } else {
+            background = context.getProperBackgroundColor().toDrawable()
+        }
+
         binding.currentTrackLabel.setTextColor(context.getProperTextColor())
     }
 
@@ -48,7 +115,8 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
 
         @SuppressLint("SetTextI18n")
         binding.currentTrackLabel.text = "${track.title}$artist"
-        val cornerRadius = resources.getDimension(org.fossify.commons.R.dimen.rounded_corner_radius_small).toInt()
+        val cornerRadius = barStyle?.albumRadius
+            ?: resources.getDimension(org.fossify.commons.R.dimen.rounded_corner_radius_small).toInt()
         val currentTrackPlaceholder = resources.getColoredDrawableWithColor(R.drawable.ic_headset, context.getProperTextColor())
         val options = RequestOptions()
             .error(currentTrackPlaceholder)
@@ -65,6 +133,87 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
     }
 
     fun updateTrackState(isPlaying: Boolean) {
-        binding.currentTrackPlayPause.updatePlayPauseIcon(isPlaying, context.getProperTextColor())
+        lastIsPlaying = isPlaying
+        val custom = if (barStyle != null) {
+            if (isPlaying) customPause else customPlay
+        } else {
+            null
+        }
+
+        if (custom != null) {
+            binding.currentTrackPlayPause.beGone()
+            binding.currentTrackPlayPauseImg.beVisible()
+            binding.currentTrackPlayPauseImg.setImageDrawable(custom)
+        } else {
+            binding.currentTrackPlayPauseImg.beGone()
+            binding.currentTrackPlayPause.beVisible()
+            binding.currentTrackPlayPause.updatePlayPauseIcon(isPlaying, context.getProperTextColor())
+        }
+    }
+
+    private fun updateStyledIcons() {
+        customPlay = BarIcons.load(context, BarIcons.PLAY)
+        customPause = BarIcons.load(context, BarIcons.PAUSE)
+        binding.currentTrackNext.setImageDrawable(
+            BarIcons.icon(context, BarIcons.NEXT, context.getProperTextColor())
+        )
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (barStyle != null) {
+            post { relayoutStyled() }
+        }
+    }
+
+    private fun relayoutStyled() {
+        val style = barStyle ?: return
+        val barWidth = width
+        if (barWidth <= 0) return
+
+        val density = resources.displayMetrics.density
+        val barHeight = style.miniHeight
+        val pad = style.padding
+        val art = max((24 * density).toInt(), barHeight - 2 * pad)
+        val artLeft = (pad + (barWidth - 2 * pad - art) * style.albumPosition).toInt()
+
+        val touchPad = (8 * density).toInt()
+        val button = style.iconSize + 2 * touchPad
+        val controlsWidth = button * 2
+        val textGap = (10 * density).toInt()
+
+        val controlsStart: Int
+        val textStart: Int
+        val textEnd: Int
+        if (style.albumPosition <= 0.5f) {
+            controlsStart = barWidth - pad - controlsWidth
+            textStart = artLeft + art + textGap
+            textEnd = controlsStart - textGap
+        } else {
+            controlsStart = pad
+            textStart = controlsStart + controlsWidth + textGap
+            textEnd = artLeft - textGap
+        }
+
+        place(binding.currentTrackImage, artLeft, pad, art, art)
+        place(binding.currentTrackLabel, textStart, 0, max(0, textEnd - textStart), barHeight)
+
+        val buttonTop = (barHeight - button) / 2
+        listOf(binding.currentTrackPlayPause, binding.currentTrackPlayPauseImg).forEach {
+            place(it, controlsStart, buttonTop, button, button)
+            it.setPadding(touchPad, touchPad, touchPad, touchPad)
+        }
+
+        place(binding.currentTrackNext, controlsStart + button, buttonTop, button, button)
+        binding.currentTrackNext.setPadding(touchPad, touchPad, touchPad, touchPad)
+    }
+
+    private fun place(view: View, start: Int, top: Int, width: Int, height: Int) {
+        view.layoutParams = RelativeLayout.LayoutParams(width, height).apply {
+            marginStart = start
+            topMargin = top
+            addRule(RelativeLayout.ALIGN_PARENT_START)
+            addRule(RelativeLayout.ALIGN_PARENT_TOP)
+        }
     }
 }

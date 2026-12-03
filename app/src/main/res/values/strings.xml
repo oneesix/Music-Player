@@ -88,6 +88,45 @@
     <!-- FAQ -->
     <string name="faq_1_title">How can I fast-forward songs?</string>
     <string name="faq_1_text">You can click on the current or max duration texts near the seekbar, that will move the song either backward, or forward.</string>
+    <!-- Bottom bar -->
+    <string name="bb_appearance">Appearance</string>
+    <string name="bb_bottom_bar">Bottom bar</string>
+    <string name="bb_group_size">Size</string>
+    <string name="bb_group_spacing">Spacing</string>
+    <string name="bb_group_style">Shape and style</string>
+    <string name="bb_group_album">Album art</string>
+    <string name="bb_group_position">Position</string>
+    <string name="bb_group_icons">Icons</string>
+    <string name="bb_custom_icons">Custom icons (PNG, 1:1)</string>
+    <string name="bb_bar_height">Bar height</string>
+    <string name="bb_pill_width">Nav pill width</string>
+    <string name="bb_mini_height">Mini player height</string>
+    <string name="bb_padding">Padding (mini player + pill)</string>
+    <string name="bb_gap">Gap between bars</string>
+    <string name="bb_side_margin">Side margin</string>
+    <string name="bb_radius">Corner radius</string>
+    <string name="bb_opacity">Opacity</string>
+    <string name="bb_outline_width">Outline width</string>
+    <string name="bb_outline_strength">Outline strength</string>
+    <string name="bb_shadow_size">Shadow size</string>
+    <string name="bb_shadow_strength">Shadow strength</string>
+    <string name="bb_album_position">Album position (left to right)</string>
+    <string name="bb_album_radius">Album art radius</string>
+    <string name="bb_bottom_offset">Bottom offset (raise the bars)</string>
+    <string name="bb_icon_size">Icon size</string>
+    <string name="bb_icon_back">Back</string>
+    <string name="bb_icon_more">More (3 dots)</string>
+    <string name="bb_icon_home">Home</string>
+    <string name="bb_icon_library">Library</string>
+    <string name="bb_icon_search">Search</string>
+    <string name="bb_icon_play">Play</string>
+    <string name="bb_icon_pause">Pause</string>
+    <string name="bb_icon_next">Next</string>
+    <string name="bb_icon_not_square">The image must be square (1:1)</string>
+    <string name="bb_icon_failed">Could not use this image</string>
+    <string name="bb_reset_default">Reset to default</string>
+    <string name="bb_search_hint">Search</string>
+    <string name="bb_sample_track">Song title • Artist</string>
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res

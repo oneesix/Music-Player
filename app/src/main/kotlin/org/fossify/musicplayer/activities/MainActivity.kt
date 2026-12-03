@@ -3,15 +3,17 @@ package org.fossify.musicplayer.activities
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.Drawable
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.PopupMenu
 import android.widget.Toast
+import androidx.core.widget.doAfterTextChanged
 import androidx.viewpager.widget.ViewPager
-import me.grantland.widget.AutofitHelper
 import org.fossify.musicplayer.BuildConfig
-import org.fossify.commons.databinding.BottomTablayoutItemBinding
 import org.fossify.commons.dialogs.FilePickerDialog
 import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.*
@@ -41,8 +43,7 @@ class MainActivity : SimpleMusicActivity() {
     private var bus: EventBus? = null
     private var storedShowTabs = 0
     private var storedExcludedFolders = 0
-
-    override var isSearchBarEnabled = true
+    private var currentNav = NAV_LIBRARY
 
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
@@ -50,19 +51,13 @@ class MainActivity : SimpleMusicActivity() {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
         appLaunched(BuildConfig.APPLICATION_ID)
-        setupOptionsMenu()
-        refreshMenuItems()
         setupEdgeToEdge(
-            padBottomImeAndSystem = buildList {
-                add(binding.mainTabsHolder)
-                if (getVisibleTabs().size == 1) {
-                    add(binding.currentTrackBar.root)
-                }
-            }
+            padTopSystem = listOf(binding.mainHolder),
+            padBottomImeAndSystem = listOf(binding.bottomBars.root)
         )
         storeStateVariables()
-        setupTabs()
-        setupCurrentTrackBar(binding.currentTrackBar.root)
+        setupBottomBars()
+        setupCurrentTrackBar(binding.bottomBars.currentTrackBar.root)
 
         handlePermission(getPermissionToRequest()) {
             if (it) {
@@ -87,9 +82,8 @@ class MainActivity : SimpleMusicActivity() {
             return
         }
 
-        updateMenuColors()
         updateTextColors(binding.mainHolder)
-        setupTabColors()
+        updateBarStyle()
         val properTextColor = getProperTextColor()
         val properPrimaryColor = getProperPrimaryColor()
         binding.sleepTimerHolder.background = ColorDrawable(getProperBackgroundColor())
@@ -124,61 +118,137 @@ class MainActivity : SimpleMusicActivity() {
     }
 
     override fun onBackPressedCompat(): Boolean {
-        return if (binding.mainMenu.isSearchOpen) {
-            binding.mainMenu.closeSearch()
+        return if (currentNav == NAV_SEARCH) {
+            showNav(NAV_LIBRARY)
             true
         } else {
             false
         }
     }
 
-    private fun refreshMenuItems(position: Int = binding.viewPager.currentItem) {
-        binding.mainMenu.requireToolbar().menu.apply {
-            val tab = getVisibleTabs()[position]
-            val isPlaylistFragment = tab == TAB_PLAYLISTS
-            findItem(R.id.create_new_playlist).isVisible = isPlaylistFragment
-            findItem(R.id.create_playlist_from_folder).isVisible = isPlaylistFragment
-            findItem(R.id.import_playlist).isVisible = isPlaylistFragment
-            findItem(R.id.more_apps_from_us).isVisible =
-                resources.getBoolean(org.fossify.commons.R.bool.is_google_play_build)
+    private fun setupBottomBars() {
+        binding.bottomBars.apply {
+            barBack.setOnClickListener { goBackOnePage() }
+            barMore.setOnClickListener { showMoreMenu(it) }
+            navHome.setOnClickListener { showNav(NAV_HOME) }
+            navLibrary.setOnClickListener { showNav(NAV_LIBRARY) }
+            navLibrary.setOnLongClickListener {
+                showLibraryViewMenu(it)
+                true
+            }
+            navSearch.setOnClickListener { showNav(NAV_SEARCH) }
+            currentTrackBar.root.setNextClickListener {
+                withPlayer {
+                    seekToNext()
+                }
+            }
+        }
+
+        binding.searchField.doAfterTextChanged { text ->
+            getCurrentFragment()?.onSearchQueryChanged(text?.toString().orEmpty())
+        }
+
+        binding.searchField.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                hideKeyboard()
+                true
+            } else {
+                false
+            }
+        }
+
+        showNav(NAV_LIBRARY)
+    }
+
+    private fun updateBarStyle() {
+        val style = BarStyle.from(this)
+        binding.bottomBars.applyBarStyle(style, currentNav)
+
+        val textColor = getProperTextColor()
+        binding.searchField.apply {
+            setTextColor(textColor)
+            setHintTextColor(textColor.adjustAlpha(0.6f))
+            background = style.backgroundDrawable(this@MainActivity)
         }
     }
 
-    private fun setupOptionsMenu() {
-        binding.mainMenu.requireToolbar().inflateMenu(R.menu.menu_main)
-        binding.mainMenu.toggleHideOnScroll(false)
-        binding.mainMenu.setupMenu()
+    private fun showNav(nav: Int) {
+        val wasSearch = currentNav == NAV_SEARCH
+        currentNav = nav
 
-        binding.mainMenu.onSearchClosedListener = {
+        binding.homeBlank.beVisibleIf(nav == NAV_HOME)
+        binding.viewPager.beVisibleIf(nav != NAV_HOME)
+        binding.searchField.beVisibleIf(nav == NAV_SEARCH)
+
+        if (nav == NAV_SEARCH) {
+            binding.searchField.requestFocus()
+            getSystemService(InputMethodManager::class.java)
+                ?.showSoftInput(binding.searchField, InputMethodManager.SHOW_IMPLICIT)
+        } else if (wasSearch) {
+            hideKeyboard()
+            binding.searchField.setText("")
             getAllFragments().forEach {
                 it.onSearchClosed()
             }
         }
 
-        binding.mainMenu.onSearchTextChangedListener = { text ->
-            getCurrentFragment()?.onSearchQueryChanged(text)
-        }
+        updateBarStyle()
+    }
 
-        binding.mainMenu.requireToolbar().setOnMenuItemClickListener { menuItem ->
-            when (menuItem.itemId) {
-                R.id.sort -> showSortingDialog()
-                R.id.rescan_media -> refreshAllFragments(showProgress = true)
-                R.id.sleep_timer -> showSleepTimer()
-                R.id.create_new_playlist -> createNewPlaylist()
-                R.id.create_playlist_from_folder -> createPlaylistFromFolder()
-                R.id.import_playlist -> tryImportPlaylist()
-                R.id.equalizer -> launchEqualizer()
-                R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
-                R.id.settings -> launchSettings()
-                R.id.about -> launchAbout()
-                else -> return@setOnMenuItemClickListener false
-            }
-            return@setOnMenuItemClickListener true
+    private fun goBackOnePage() {
+        when (currentNav) {
+            NAV_SEARCH -> showNav(NAV_LIBRARY)
+            NAV_LIBRARY -> showNav(NAV_HOME)
+            else -> Unit
         }
     }
 
-    private fun updateMenuColors() {
-        binding.mainMenu.updateColors()
+    private fun showLibraryViewMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            getVisibleTabs().forEachIndexed { index, tab ->
+                menu.add(0, index, index, getTabLabel(tab))
+            }
+
+            setOnMenuItemClickListener { item ->
+                showNav(NAV_LIBRARY)
+                binding.viewPager.currentItem = item.itemId
+                true
+            }
+
+            show()
+        }
+    }
+
+    private fun showMoreMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menuInflater.inflate(R.menu.menu_main, menu)
+            val tab = getVisibleTabs().getOrNull(binding.viewPager.currentItem)
+            val isPlaylistFragment = tab == TAB_PLAYLISTS
+            menu.findItem(R.id.create_new_playlist).isVisible = isPlaylistFragment
+            menu.findItem(R.id.create_playlist_from_folder).isVisible = isPlaylistFragment
+            menu.findItem(R.id.import_playlist).isVisible = isPlaylistFragment
+            menu.findItem(R.id.more_apps_from_us).isVisible =
+                resources.getBoolean(org.fossify.commons.R.bool.is_google_play_build)
+
+            setOnMenuItemClickListener { menuItem ->
+                when (menuItem.itemId) {
+                    R.id.sort -> showSortingDialog()
+                    R.id.rescan_media -> refreshAllFragments(showProgress = true)
+                    R.id.sleep_timer -> showSleepTimer()
+                    R.id.create_new_playlist -> createNewPlaylist()
+                    R.id.create_playlist_from_folder -> createPlaylistFromFolder()
+                    R.id.import_playlist -> tryImportPlaylist()
+                    R.id.equalizer -> launchEqualizer()
+                    R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
+                    R.id.settings -> launchSettings()
+                    R.id.about -> launchAbout()
+                    else -> return@setOnMenuItemClickListener false
+                }
+                true
+            }
+
+            show()
+        }
     }
 
     private fun storeStateVariables() {
@@ -235,72 +305,12 @@ class MainActivity : SimpleMusicActivity() {
             override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {}
 
             override fun onPageSelected(position: Int) {
-                binding.mainTabsHolder.getTabAt(position)?.select()
                 getAllFragments().forEach {
                     it.finishActMode()
                 }
-                refreshMenuItems(position)
             }
         })
         binding.viewPager.currentItem = config.lastUsedViewPagerPage
-    }
-
-    private fun setupTabs() {
-        binding.mainTabsHolder.removeAllTabs()
-        getVisibleTabs().forEach { value ->
-            binding.mainTabsHolder.newTab().setCustomView(org.fossify.commons.R.layout.bottom_tablayout_item).apply {
-                val tabItemBinding = BottomTablayoutItemBinding.bind(customView!!)
-                tabItemBinding.tabItemIcon.setImageDrawable(getTabIcon(value))
-                tabItemBinding.tabItemLabel.text = getTabLabel(value)
-                AutofitHelper.create(tabItemBinding.tabItemLabel)
-                binding.mainTabsHolder.addTab(this)
-            }
-        }
-
-        binding.mainTabsHolder.onTabSelectionChanged(
-            tabUnselectedAction = {
-                updateBottomTabItemColors(it.customView, false)
-            },
-            tabSelectedAction = {
-                binding.viewPager.currentItem = it.position
-                updateBottomTabItemColors(it.customView, true)
-                binding.viewPager.post {
-                    getAdapter()?.getFragmentAt(it.position)?.onSearchQueryChanged(
-                        text = binding.mainMenu.getCurrentQuery()
-                    )
-                }
-            }
-        )
-
-        binding.mainTabsHolder.beGoneIf(binding.mainTabsHolder.tabCount == 1)
-    }
-
-    private fun setupTabColors() {
-        val activeView = binding.mainTabsHolder.getTabAt(binding.viewPager.currentItem)?.customView
-        updateBottomTabItemColors(activeView, true)
-
-        getInactiveTabIndexes(binding.viewPager.currentItem).forEach { index ->
-            val inactiveView = binding.mainTabsHolder.getTabAt(index)?.customView
-            updateBottomTabItemColors(inactiveView, false)
-        }
-
-        val bottomBarColor = getBottomNavigationBackgroundColor()
-        binding.mainTabsHolder.setBackgroundColor(bottomBarColor)
-    }
-
-    private fun getInactiveTabIndexes(activeIndex: Int) = (0 until tabsList.size).filter { it != activeIndex }
-
-    private fun getTabIcon(position: Int): Drawable {
-        val drawableId = when (position) {
-            TAB_PLAYLISTS -> R.drawable.ic_playlist_vector
-            TAB_FOLDERS -> R.drawable.ic_folders_vector
-            TAB_ARTISTS -> org.fossify.commons.R.drawable.ic_person_vector
-            TAB_ALBUMS -> R.drawable.ic_album_vector
-            TAB_GENRES -> R.drawable.ic_genre_vector
-            else -> R.drawable.ic_music_note_vector
-        }
-
-        return resources.getColoredDrawableWithColor(drawableId, getProperTextColor())
     }
 
     private fun getTabLabel(position: Int): String {

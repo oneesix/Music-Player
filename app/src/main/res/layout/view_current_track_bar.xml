@@ -54,4 +54,22 @@
         app:lottie_loop="false"
         app:lottie_rawRes="@raw/playpause" />
 
+    <ImageView
+        android:id="@+id/current_track_play_pause_img"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/bb_icon_play"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/current_track_next"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/bb_icon_next"
+        android:scaleType="fitCenter"
+        android:visibility="gone" />
+
 </org.fossify.musicplayer.views.CurrentTrackBar>

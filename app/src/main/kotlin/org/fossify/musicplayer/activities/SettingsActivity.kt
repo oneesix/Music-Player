@@ -38,6 +38,7 @@ class SettingsActivity : SimpleControllerActivity() {
 
         setupCustomizeColors()
         setupCustomizeWidgetColors()
+        setupBottomBar()
         setupUseEnglish()
         setupLanguage()
         setupManageExcludedFolders()
@@ -46,7 +47,11 @@ class SettingsActivity : SimpleControllerActivity() {
         setupReplaceTitle()
         updateTextColors(binding.settingsNestedScrollview)
 
-        arrayOf(binding.settingsColorCustomizationSectionLabel, binding.settingsGeneralSettingsLabel).forEach {
+        arrayOf(
+            binding.settingsColorCustomizationSectionLabel,
+            binding.settingsAppearanceLabel,
+            binding.settingsGeneralSettingsLabel
+        ).forEach {
             it.setTextColor(getProperPrimaryColor())
         }
     }
@@ -63,6 +68,12 @@ class SettingsActivity : SimpleControllerActivity() {
                 putExtra(IS_CUSTOMIZING_COLORS, true)
                 startActivity(this)
             }
+        }
+    }
+
+    private fun setupBottomBar() {
+        binding.settingsBottomBarHolder.setOnClickListener {
+            startActivity(Intent(this, BottomBarSettingsActivity::class.java))
         }
     }
 

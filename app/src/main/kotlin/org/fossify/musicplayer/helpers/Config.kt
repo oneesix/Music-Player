@@ -137,4 +137,16 @@ class Config(context: Context) : BaseConfig(context) {
         currExcludedFolders.remove(path)
         excludedFolders = currExcludedFolders
     }
+
+    fun getBarValue(key: String, default: Int) = prefs.getInt("bottom_bar_$key", default)
+
+    fun setBarValue(key: String, value: Int) {
+        prefs.edit().putInt("bottom_bar_$key", value).apply()
+    }
+
+    fun resetBarValues() {
+        val editor = prefs.edit()
+        BottomBarStyle.settings.forEach { editor.remove("bottom_bar_${it.key}") }
+        editor.apply()
+    }
 }
