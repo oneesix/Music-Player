@@ -1,0 +1,523 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/BottomBarSettingsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/BottomBarSettingsActivity.kt
+index 7762080..918dbe8 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/BottomBarSettingsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/BottomBarSettingsActivity.kt
+@@ -59,7 +59,7 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
+ 
+     private fun refreshPreview() {
+         binding.previewBars.applyBarStyle(BarStyle.from(this), NAV_LIBRARY)
+-        binding.previewBars.currentTrackBar.root.showPreview(getString(R.string.bb_sample_track))
++        binding.previewBars.currentTrackBar.root.showPreview(getString(R.string.bb_sample_title), getString(R.string.bb_sample_artist))
+     }
+ 
+     private fun addSection(labelRes: Int) {
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+index 394b0a1..b85c860 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+@@ -7,11 +7,13 @@ import android.media.AudioManager
+ import android.net.Uri
+ import android.os.Bundle
+ import android.view.View
++import android.view.ViewGroup
+ import android.view.inputmethod.EditorInfo
+ import android.view.inputmethod.InputMethodManager
+ import android.widget.PopupMenu
+ import android.widget.Toast
+ import androidx.core.widget.doAfterTextChanged
++import androidx.recyclerview.widget.RecyclerView
+ import androidx.viewpager.widget.ViewPager
+ import org.fossify.musicplayer.BuildConfig
+ import org.fossify.commons.dialogs.FilePickerDialog
+@@ -44,6 +46,9 @@ class MainActivity : SimpleMusicActivity() {
+     private var storedShowTabs = 0
+     private var storedExcludedFolders = 0
+     private var currentNav = NAV_LIBRARY
++    private var contentTopInset = 0
++    private var contentBottomInset = 0
++    private var lastBarsHeight = -1
+ 
+     private val binding by viewBinding(ActivityMainBinding::inflate)
+ 
+@@ -144,6 +149,22 @@ class MainActivity : SimpleMusicActivity() {
+             }
+         }
+ 
++        binding.bottomBars.root.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
++            val height = bottom - top
++            if (height != lastBarsHeight) {
++                lastBarsHeight = height
++                updateContentInsets()
++            }
++        }
++
++        binding.viewPager.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
++            override fun onChildViewAdded(parent: View?, child: View?) {
++                child?.post { applyContentInsets(child) }
++            }
++
++            override fun onChildViewRemoved(parent: View?, child: View?) {}
++        })
++
+         binding.searchField.doAfterTextChanged { text ->
+             getCurrentFragment()?.onSearchQueryChanged(text?.toString().orEmpty())
+         }
+@@ -170,6 +191,8 @@ class MainActivity : SimpleMusicActivity() {
+             setHintTextColor(textColor.adjustAlpha(0.6f))
+             background = style.backgroundDrawable(this@MainActivity)
+         }
++
++        binding.bottomBars.root.post { updateContentInsets() }
+     }
+ 
+     private fun showNav(nav: Int) {
+@@ -193,6 +216,37 @@ class MainActivity : SimpleMusicActivity() {
+         }
+ 
+         updateBarStyle()
++        updateContentInsets()
++    }
++
++    /**
++     * The lists run behind the floating bars, so give them padding to scroll past the bars.
++     */
++    private fun updateContentInsets() {
++        val density = resources.displayMetrics.density
++        val barsParams = binding.bottomBars.root.layoutParams as? ViewGroup.MarginLayoutParams
++        contentBottomInset = binding.bottomBars.root.height + (barsParams?.bottomMargin ?: 0)
++        contentTopInset = if (currentNav == NAV_SEARCH) (64 * density).toInt() else 0
++        getAllFragments().forEach { applyContentInsets(it) }
++    }
++
++    private fun applyContentInsets(root: View) {
++        val lists = mutableListOf<RecyclerView>()
++        collectRecyclerViews(root, lists)
++        lists.forEach {
++            it.clipToPadding = false
++            it.setPadding(it.paddingLeft, contentTopInset, it.paddingRight, contentBottomInset)
++        }
++    }
++
++    private fun collectRecyclerViews(view: View, out: MutableList<RecyclerView>) {
++        if (view is RecyclerView) {
++            out.add(view)
++        } else if (view is ViewGroup) {
++            for (i in 0 until view.childCount) {
++                collectRecyclerViews(view.getChildAt(i), out)
++            }
++        }
+     }
+ 
+     private fun goBackOnePage() {
+@@ -204,50 +258,47 @@ class MainActivity : SimpleMusicActivity() {
+     }
+ 
+     private fun showLibraryViewMenu(anchor: View) {
+-        PopupMenu(this, anchor).apply {
+-            getVisibleTabs().forEachIndexed { index, tab ->
+-                menu.add(0, index, index, getTabLabel(tab))
+-            }
+-
+-            setOnMenuItemClickListener { item ->
++        val items = getVisibleTabs().mapIndexed { index, tab ->
++            getTabLabel(tab) to {
+                 showNav(NAV_LIBRARY)
+-                binding.viewPager.currentItem = item.itemId
+-                true
++                binding.viewPager.currentItem = index
+             }
+-
+-            show()
+         }
++
++        showBarMenu(anchor, items, binding.viewPager.currentItem)
+     }
+ 
+     private fun showMoreMenu(anchor: View) {
+-        PopupMenu(this, anchor).apply {
+-            menuInflater.inflate(R.menu.menu_main, menu)
+-            val tab = getVisibleTabs().getOrNull(binding.viewPager.currentItem)
+-            val isPlaylistFragment = tab == TAB_PLAYLISTS
+-            menu.findItem(R.id.create_new_playlist).isVisible = isPlaylistFragment
+-            menu.findItem(R.id.create_playlist_from_folder).isVisible = isPlaylistFragment
+-            menu.findItem(R.id.import_playlist).isVisible = isPlaylistFragment
+-            menu.findItem(R.id.more_apps_from_us).isVisible =
+-                resources.getBoolean(org.fossify.commons.R.bool.is_google_play_build)
+-
+-            setOnMenuItemClickListener { menuItem ->
+-                when (menuItem.itemId) {
+-                    R.id.sort -> showSortingDialog()
+-                    R.id.rescan_media -> refreshAllFragments(showProgress = true)
+-                    R.id.sleep_timer -> showSleepTimer()
+-                    R.id.create_new_playlist -> createNewPlaylist()
+-                    R.id.create_playlist_from_folder -> createPlaylistFromFolder()
+-                    R.id.import_playlist -> tryImportPlaylist()
+-                    R.id.equalizer -> launchEqualizer()
+-                    R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
+-                    R.id.settings -> launchSettings()
+-                    R.id.about -> launchAbout()
+-                    else -> return@setOnMenuItemClickListener false
+-                }
+-                true
+-            }
+-
+-            show()
++        val menu = PopupMenu(this, anchor).menu
++        menuInflater.inflate(R.menu.menu_main, menu)
++        val tab = getVisibleTabs().getOrNull(binding.viewPager.currentItem)
++        val isPlaylistFragment = tab == TAB_PLAYLISTS
++        menu.findItem(R.id.create_new_playlist).isVisible = isPlaylistFragment
++        menu.findItem(R.id.create_playlist_from_folder).isVisible = isPlaylistFragment
++        menu.findItem(R.id.import_playlist).isVisible = isPlaylistFragment
++        menu.findItem(R.id.more_apps_from_us).isVisible =
++            resources.getBoolean(org.fossify.commons.R.bool.is_google_play_build)
++
++        val items = (0 until menu.size())
++            .map { menu.getItem(it) }
++            .filter { it.isVisible }
++            .map { item -> item.title.toString() to { onMoreMenuItem(item.itemId) } }
++
++        showBarMenu(anchor, items)
++    }
++
++    private fun onMoreMenuItem(itemId: Int) {
++        when (itemId) {
++            R.id.sort -> showSortingDialog()
++            R.id.rescan_media -> refreshAllFragments(showProgress = true)
++            R.id.sleep_timer -> showSleepTimer()
++            R.id.create_new_playlist -> createNewPlaylist()
++            R.id.create_playlist_from_folder -> createPlaylistFromFolder()
++            R.id.import_playlist -> tryImportPlaylist()
++            R.id.equalizer -> launchEqualizer()
++            R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
++            R.id.settings -> launchSettings()
++            R.id.about -> launchAbout()
+         }
+     }
+ 
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt
+index 8017b28..1056339 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt
+@@ -4,6 +4,8 @@ import android.content.Context
+ import android.graphics.Bitmap
+ import android.graphics.BitmapFactory
+ import android.graphics.Color
++import android.graphics.Typeface
++import android.graphics.drawable.ColorDrawable
+ import android.graphics.drawable.BitmapDrawable
+ import android.graphics.drawable.Drawable
+ import android.graphics.drawable.GradientDrawable
+@@ -13,11 +15,14 @@ import android.view.View
+ import android.view.ViewGroup
+ import android.widget.ImageView
+ import android.widget.LinearLayout
++import android.widget.PopupWindow
++import android.widget.TextView
+ import androidx.annotation.DrawableRes
+ import androidx.annotation.StringRes
+ import androidx.core.graphics.ColorUtils
+ import org.fossify.commons.extensions.getBottomNavigationBackgroundColor
+ import org.fossify.commons.extensions.getColoredDrawableWithColor
++import org.fossify.commons.extensions.getProperBackgroundColor
+ import org.fossify.commons.extensions.getProperTextColor
+ import org.fossify.musicplayer.R
+ import org.fossify.musicplayer.databinding.ViewBottomBarsBinding
+@@ -66,6 +71,9 @@ object BottomBarStyle {
+     const val KEY_ALBUM_RADIUS = "album_radius"
+     const val KEY_BOTTOM_OFFSET = "bottom_offset"
+     const val KEY_ICON_SIZE = "icon_size"
++    const val KEY_TITLE_SIZE = "title_size"
++    const val KEY_ARTIST_SIZE = "artist_size"
++    const val KEY_TEXT_PADDING = "text_padding"
+ 
+     val settings = listOf(
+         BarSetting(KEY_HEIGHT, R.string.bb_bar_height, 40, 72, 52, "dp", R.string.bb_group_size),
+@@ -82,6 +90,9 @@ object BottomBarStyle {
+         BarSetting(KEY_SHADOW_STRENGTH, R.string.bb_shadow_strength, 0, 60, 14, "%", R.string.bb_group_style),
+         BarSetting(KEY_ALBUM_POSITION, R.string.bb_album_position, 0, 100, 0, "%", R.string.bb_group_album),
+         BarSetting(KEY_ALBUM_RADIUS, R.string.bb_album_radius, 0, 30, 10, "dp", R.string.bb_group_album),
++        BarSetting(KEY_TITLE_SIZE, R.string.bb_title_size, 10, 24, 16, "sp", R.string.bb_group_text),
++        BarSetting(KEY_ARTIST_SIZE, R.string.bb_artist_size, 8, 20, 13, "sp", R.string.bb_group_text),
++        BarSetting(KEY_TEXT_PADDING, R.string.bb_text_padding, 0, 30, 10, "dp", R.string.bb_group_text),
+         BarSetting(KEY_BOTTOM_OFFSET, R.string.bb_bottom_offset, 0, 60, 0, "dp", R.string.bb_group_position),
+         BarSetting(KEY_ICON_SIZE, R.string.bb_icon_size, 16, 36, 24, "dp", R.string.bb_group_icons),
+     )
+@@ -189,6 +200,9 @@ class BarStyle(
+     val albumRadius: Int,
+     val bottomOffset: Int,
+     val iconSize: Int,
++    val titleSizeSp: Float,
++    val artistSizeSp: Float,
++    val textPadding: Int,
+ ) {
+     fun backgroundDrawable(context: Context): GradientDrawable {
+         val textColor = context.getProperTextColor()
+@@ -261,6 +275,9 @@ class BarStyle(
+                 albumRadius = px(BottomBarStyle.KEY_ALBUM_RADIUS),
+                 bottomOffset = px(BottomBarStyle.KEY_BOTTOM_OFFSET),
+                 iconSize = px(BottomBarStyle.KEY_ICON_SIZE),
++                titleSizeSp = value(BottomBarStyle.KEY_TITLE_SIZE).toFloat(),
++                artistSizeSp = value(BottomBarStyle.KEY_ARTIST_SIZE).toFloat(),
++                textPadding = px(BottomBarStyle.KEY_TEXT_PADDING),
+             )
+         }
+     }
+@@ -318,3 +335,53 @@ fun ViewBottomBarsBinding.applyBarStyle(style: BarStyle, selectedNav: Int?) {
+ 
+     currentTrackBar.root.applyStyle(style)
+ }
++
++/**
++ * Small themed popup menu that opens above [anchor]. It does not depend on the
++ * app theme's popup styles, so the text always uses the app's text color.
++ */
++fun Context.showBarMenu(anchor: View, items: List<Pair<String, () -> Unit>>, checkedIndex: Int = -1) {
++    val ctx = this
++    val density = resources.displayMetrics.density
++    val textColor = getProperTextColor()
++    val padding = (6 * density).toInt()
++
++    val container = LinearLayout(ctx).apply {
++        orientation = LinearLayout.VERTICAL
++        setPadding(padding, padding, padding, padding)
++        background = GradientDrawable().apply {
++            shape = GradientDrawable.RECTANGLE
++            cornerRadius = 20 * density
++            setColor(getProperBackgroundColor())
++            setStroke(max(1, density.roundToInt()), ColorUtils.setAlphaComponent(textColor, 50))
++        }
++    }
++
++    val popup = PopupWindow(container, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true)
++    popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
++    popup.elevation = 12 * density
++
++    items.forEachIndexed { index, (title, action) ->
++        val item = TextView(ctx).apply {
++            text = title
++            setTextColor(textColor)
++            textSize = 16f
++            minWidth = (200 * density).toInt()
++            setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
++            if (index == checkedIndex) {
++                typeface = Typeface.DEFAULT_BOLD
++            }
++            setOnClickListener {
++                popup.dismiss()
++                action()
++            }
++        }
++        container.addView(item)
++    }
++
++    container.measure(
++        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
++        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
++    )
++    popup.showAsDropDown(anchor, 0, -(anchor.height + container.measuredHeight))
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/CurrentTrackBar.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/CurrentTrackBar.kt
+index a1217d1..e2bdf2d 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/CurrentTrackBar.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/CurrentTrackBar.kt
+@@ -6,6 +6,8 @@ import android.content.Context
+ import android.graphics.drawable.Drawable
+ import android.provider.MediaStore
+ import android.util.AttributeSet
++import android.util.TypedValue
++import android.graphics.Typeface
+ import android.view.View
+ import android.view.ViewGroup
+ import android.widget.RelativeLayout
+@@ -66,16 +68,23 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
+ 
+         binding.currentTrackDivider.beGone()
+         binding.currentTrackNext.beVisible()
++        binding.currentTrackArtist.beVisible()
++        binding.currentTrackLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.titleSizeSp)
++        binding.currentTrackLabel.setTypeface(binding.currentTrackLabel.typeface, Typeface.BOLD)
++        binding.currentTrackLabel.setPadding(0, 0, 0, 0)
++        binding.currentTrackArtist.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.artistSizeSp)
+         updateStyledIcons()
+         updateTrackState(lastIsPlaying)
+         post { relayoutStyled() }
+     }
+ 
+-    fun showPreview(text: String) {
++    fun showPreview(title: String, artist: String) {
+         beVisible()
+         alpha = 1f
+-        binding.currentTrackLabel.text = text
+-        binding.currentTrackLabel.setTextColor(context.getProperTextColor())
++        binding.currentTrackLabel.text = title
++        binding.currentTrackArtist.text = artist
++        updateTextColors()
++        post { relayoutStyled() }
+         val placeholder = resources.getColoredDrawableWithColor(R.drawable.ic_headset, context.getProperTextColor())
+         val radius = barStyle?.albumRadius ?: 0
+         Glide.with(this)
+@@ -95,7 +104,13 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
+             background = context.getProperBackgroundColor().toDrawable()
+         }
+ 
+-        binding.currentTrackLabel.setTextColor(context.getProperTextColor())
++        updateTextColors()
++    }
++
++    private fun updateTextColors() {
++        val textColor = context.getProperTextColor()
++        binding.currentTrackLabel.setTextColor(textColor)
++        binding.currentTrackArtist.setTextColor(textColor.adjustAlpha(0.7f))
+     }
+ 
+     fun updateCurrentTrack(mediaItem: MediaItem?) {
+@@ -113,8 +128,14 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
+             ""
+         }
+ 
+-        @SuppressLint("SetTextI18n")
+-        binding.currentTrackLabel.text = "${track.title}$artist"
++        if (barStyle != null) {
++            binding.currentTrackLabel.text = track.title
++            binding.currentTrackArtist.text = artist.removePrefix(" • ")
++            post { relayoutStyled() }
++        } else {
++            @SuppressLint("SetTextI18n")
++            binding.currentTrackLabel.text = "${track.title}$artist"
++        }
+         val cornerRadius = barStyle?.albumRadius
+             ?: resources.getDimension(org.fossify.commons.R.dimen.rounded_corner_radius_small).toInt()
+         val currentTrackPlaceholder = resources.getColoredDrawableWithColor(R.drawable.ic_headset, context.getProperTextColor())
+@@ -180,7 +201,7 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
+         val touchPad = (8 * density).toInt()
+         val button = style.iconSize + 2 * touchPad
+         val controlsWidth = button * 2
+-        val textGap = (10 * density).toInt()
++        val textGap = style.textPadding
+ 
+         val controlsStart: Int
+         val textStart: Int
+@@ -196,7 +217,22 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
+         }
+ 
+         place(binding.currentTrackImage, artLeft, pad, art, art)
+-        place(binding.currentTrackLabel, textStart, 0, max(0, textEnd - textStart), barHeight)
++        val textWidth = max(0, textEnd - textStart)
++        val hasArtist = binding.currentTrackArtist.text.isNotEmpty()
++        val titleHeight = (TypedValue.applyDimension(
++            TypedValue.COMPLEX_UNIT_SP, style.titleSizeSp, resources.displayMetrics
++        ) * 1.3f).toInt()
++        val artistHeight = if (hasArtist) {
++            (TypedValue.applyDimension(
++                TypedValue.COMPLEX_UNIT_SP, style.artistSizeSp, resources.displayMetrics
++            ) * 1.3f).toInt()
++        } else {
++            0
++        }
++        val textTop = max(0, (barHeight - titleHeight - artistHeight) / 2)
++        place(binding.currentTrackLabel, textStart, textTop, textWidth, titleHeight)
++        place(binding.currentTrackArtist, textStart, textTop + titleHeight, textWidth, artistHeight)
++        binding.currentTrackArtist.visibility = if (hasArtist) View.VISIBLE else View.GONE
+ 
+         val buttonTop = (barHeight - button) / 2
+         listOf(binding.currentTrackPlayPause, binding.currentTrackPlayPauseImg).forEach {
+diff --git a/app/src/main/res/layout/activity_main.xml b/app/src/main/res/layout/activity_main.xml
+index dc30ec3..d4bc65f 100644
+--- a/app/src/main/res/layout/activity_main.xml
++++ b/app/src/main/res/layout/activity_main.xml
+@@ -35,6 +35,21 @@
+                 app:showDelay="250"
+                 tools:visibility="visible" />
+ 
++            <org.fossify.commons.views.MyViewPager
++                android:id="@+id/view_pager"
++                android:layout_width="match_parent"
++                android:layout_height="0dp"
++                app:layout_constraintBottom_toBottomOf="parent"
++                app:layout_constraintTop_toTopOf="parent" />
++
++            <View
++                android:id="@+id/home_blank"
++                android:layout_width="match_parent"
++                android:layout_height="0dp"
++                android:visibility="gone"
++                app:layout_constraintBottom_toBottomOf="parent"
++                app:layout_constraintTop_toTopOf="parent" />
++
+             <EditText
+                 android:id="@+id/search_field"
+                 android:layout_width="0dp"
+@@ -55,21 +70,6 @@
+                 app:layout_constraintTop_toTopOf="parent"
+                 tools:visibility="visible" />
+ 
+-            <org.fossify.commons.views.MyViewPager
+-                android:id="@+id/view_pager"
+-                android:layout_width="match_parent"
+-                android:layout_height="0dp"
+-                app:layout_constraintBottom_toTopOf="@+id/bottom_bars"
+-                app:layout_constraintTop_toBottomOf="@+id/search_field" />
+-
+-            <View
+-                android:id="@+id/home_blank"
+-                android:layout_width="match_parent"
+-                android:layout_height="0dp"
+-                android:visibility="gone"
+-                app:layout_constraintBottom_toTopOf="@+id/bottom_bars"
+-                app:layout_constraintTop_toBottomOf="@+id/search_field" />
+-
+             <include
+                 android:id="@+id/bottom_bars"
+                 layout="@layout/view_bottom_bars"
+diff --git a/app/src/main/res/layout/view_current_track_bar.xml b/app/src/main/res/layout/view_current_track_bar.xml
+index bba11db..0fb75c6 100644
+--- a/app/src/main/res/layout/view_current_track_bar.xml
++++ b/app/src/main/res/layout/view_current_track_bar.xml
+@@ -54,6 +54,14 @@
+         app:lottie_loop="false"
+         app:lottie_rawRes="@raw/playpause" />
+ 
++    <TextView
++        android:id="@+id/current_track_artist"
++        android:layout_width="wrap_content"
++        android:layout_height="wrap_content"
++        android:ellipsize="end"
++        android:maxLines="1"
++        android:visibility="gone" />
++
+     <ImageView
+         android:id="@+id/current_track_play_pause_img"
+         android:layout_width="wrap_content"
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 7b64782..45b4cef 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -97,6 +97,7 @@
+     <string name="bb_group_album">Album art</string>
+     <string name="bb_group_position">Position</string>
+     <string name="bb_group_icons">Icons</string>
++    <string name="bb_group_text">Mini player text</string>
+     <string name="bb_custom_icons">Custom icons (PNG, 1:1)</string>
+     <string name="bb_bar_height">Bar height</string>
+     <string name="bb_pill_width">Nav pill width</string>
+@@ -114,6 +115,9 @@
+     <string name="bb_album_radius">Album art radius</string>
+     <string name="bb_bottom_offset">Bottom offset (raise the bars)</string>
+     <string name="bb_icon_size">Icon size</string>
++    <string name="bb_title_size">Title text size</string>
++    <string name="bb_artist_size">Artist text size</string>
++    <string name="bb_text_padding">Text padding</string>
+     <string name="bb_icon_back">Back</string>
+     <string name="bb_icon_more">More (3 dots)</string>
+     <string name="bb_icon_home">Home</string>
+@@ -126,7 +130,8 @@
+     <string name="bb_icon_failed">Could not use this image</string>
+     <string name="bb_reset_default">Reset to default</string>
+     <string name="bb_search_hint">Search</string>
+-    <string name="bb_sample_track">Song title • Artist</string>
++    <string name="bb_sample_title">Song title</string>
++    <string name="bb_sample_artist">Artist name</string>
+     <!--
+         Haven't found some strings? There's more at
+         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res
