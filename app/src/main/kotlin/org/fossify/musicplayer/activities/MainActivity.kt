@@ -2,12 +2,14 @@ package org.fossify.musicplayer.activities
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.graphics.Outline
 import android.graphics.drawable.ColorDrawable
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.PopupMenu
@@ -56,6 +58,7 @@ class MainActivity : SimpleMusicActivity() {
     private var contentTopInset = 0
     private var contentBottomInset = 0
     private var lastBarsHeight = -1
+    private var lastTopInset = -1
     private val subPages = ArrayList<SubPageView>()
 
     private val binding by viewBinding(ActivityMainBinding::inflate)
@@ -188,6 +191,23 @@ class MainActivity : SimpleMusicActivity() {
             }
         }
 
+        binding.topBar.topSort.setOnClickListener {
+            val page = subPages.lastOrNull()
+            if (page != null) {
+                page.showSort()
+            } else {
+                showSortingDialog()
+            }
+        }
+
+        binding.mainHolder.viewTreeObserver.addOnGlobalLayoutListener {
+            if (binding.mainHolder.paddingTop != lastTopInset) {
+                updateTopBarStyle()
+            } else {
+                refreshTopBarTexts()
+            }
+        }
+
         binding.bottomBars.root.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
             val height = bottom - top
             if (height != lastBarsHeight) {
@@ -220,7 +240,89 @@ class MainActivity : SimpleMusicActivity() {
         showNav(NAV_LIBRARY)
     }
 
+    private fun updateTopBarStyle() {
+        val style = TopStyle.from(this)
+        binding.topBar.applyTopStyle(style)
+
+        val areaHeight = style.topOffset + style.barHeight + style.bottomPadding
+        val statusInset = binding.mainHolder.paddingTop
+        lastTopInset = statusInset
+        (binding.topBarSpace.layoutParams as ViewGroup.MarginLayoutParams).let {
+            it.height = areaHeight
+            binding.topBarSpace.layoutParams = it
+        }
+
+        (binding.topBarBg.layoutParams as ViewGroup.MarginLayoutParams).let {
+            it.height = statusInset + areaHeight + style.contentRadius
+            it.topMargin = -statusInset
+            binding.topBarBg.layoutParams = it
+        }
+        binding.topBarBg.setBackgroundColor(style.stripColor(this))
+
+        (binding.topBar.root.layoutParams as ViewGroup.MarginLayoutParams).let {
+            it.topMargin = style.topOffset
+            it.marginStart = style.margin
+            it.marginEnd = style.margin
+            binding.topBar.root.layoutParams = it
+        }
+
+        binding.topBarBorder.setBorder(style.borderWidth, style.borderColor(this), style.contentRadius)
+        listOf(binding.viewPager, binding.homeBlank, binding.subPageContainer).forEach {
+            roundTopCorners(it, style.contentRadius)
+        }
+
+        refreshTopBarTexts()
+    }
+
+    private fun roundTopCorners(view: View, radius: Int) {
+        view.clipToOutline = radius > 0
+        view.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(v: View, outline: Outline) {
+                outline.setRoundRect(0, 0, v.width, v.height + radius, radius.toFloat())
+            }
+        }
+        view.invalidateOutline()
+    }
+
+    private fun refreshTopBarTexts() {
+        val page = subPages.lastOrNull()
+        val title: String
+        val count: Int?
+        val canSort: Boolean
+        when {
+            page != null -> {
+                title = page.title
+                count = page.itemCount
+                canSort = page.hasSort
+            }
+
+            currentNav == NAV_HOME -> {
+                title = getString(R.string.bb_icon_home)
+                count = null
+                canSort = false
+            }
+
+            else -> {
+                val tab = getVisibleTabs().getOrNull(binding.viewPager.currentItem)
+                title = if (currentNav == NAV_SEARCH) {
+                    getString(R.string.bb_icon_search)
+                } else {
+                    tab?.let { getTabLabel(it) }.orEmpty()
+                }
+                count = getCurrentFragment()?.let { fragment ->
+                    val lists = mutableListOf<RecyclerView>()
+                    collectRecyclerViews(fragment, lists)
+                    lists.firstOrNull()?.adapter?.itemCount
+                }
+                canSort = true
+            }
+        }
+
+        binding.topBar.setTopBarTexts(title, count, canSort)
+    }
+
     private fun updateBarStyle() {
+        updateTopBarStyle()
         val style = BarStyle.from(this)
         val topPage = subPages.lastOrNull()
         val selectedNav = when {
@@ -329,7 +431,7 @@ class MainActivity : SimpleMusicActivity() {
 
         val items = (0 until menu.size())
             .map { menu.getItem(it) }
-            .filter { it.isVisible }
+            .filter { it.isVisible && it.itemId != R.id.sort }
             .map { item -> item.title.toString() to { onMoreMenuItem(item.itemId) } }
 
         showBarMenu(anchor, items)
@@ -404,6 +506,7 @@ class MainActivity : SimpleMusicActivity() {
             override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {}
 
             override fun onPageSelected(position: Int) {
+                refreshTopBarTexts()
                 getAllFragments().forEach {
                     it.finishActMode()
                 }

@@ -38,6 +38,7 @@ class SettingsActivity : SimpleControllerActivity() {
 
         setupCustomizeColors()
         setupCustomizeWidgetColors()
+        setupTopBar()
         setupBottomBar()
         setupUseEnglish()
         setupLanguage()
@@ -68,6 +69,12 @@ class SettingsActivity : SimpleControllerActivity() {
                 putExtra(IS_CUSTOMIZING_COLORS, true)
                 startActivity(this)
             }
+        }
+    }
+
+    private fun setupTopBar() {
+        binding.settingsTopBarHolder.setOnClickListener {
+            startActivity(Intent(this, TopBarSettingsActivity::class.java))
         }
     }
 

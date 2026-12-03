@@ -148,6 +148,23 @@ class Config(context: Context) : BaseConfig(context) {
         prefs.edit().putInt("bottom_bar_$key", value).apply()
     }
 
+    fun getTopValue(key: String, default: Int) = prefs.getInt("top_bar_$key", default)
+
+    fun setTopValue(key: String, value: Int) {
+        prefs.edit().putInt("top_bar_$key", value).apply()
+    }
+
+    var topSortIcon: Int
+        get() = prefs.getInt("top_bar_sort_icon", 0)
+        set(value) = prefs.edit().putInt("top_bar_sort_icon", value).apply()
+
+    fun resetTopValues() {
+        val editor = prefs.edit()
+        TopBarStyle.settings.forEach { editor.remove("top_bar_${it.key}") }
+        editor.remove("top_bar_sort_icon")
+        editor.apply()
+    }
+
     fun resetBarValues() {
         val editor = prefs.edit()
         BottomBarStyle.settings.forEach { editor.remove("bottom_bar_${it.key}") }

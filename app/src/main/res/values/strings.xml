@@ -134,6 +134,33 @@
     <string name="bb_search_hint">Search</string>
     <string name="bb_sample_title">Song title</string>
     <string name="bb_sample_artist">Artist name</string>
+    <string name="tb_top_bar">Top bar</string>
+    <string name="tb_group_background">Background and container</string>
+    <string name="tb_group_title">Title text</string>
+    <string name="tb_on">On</string>
+    <string name="tb_off">Off</string>
+    <string name="tb_circle_size">Circle size</string>
+    <string name="tb_pill_height">Title pill height</string>
+    <string name="tb_pill_width">Title pill max width</string>
+    <string name="tb_gap">Gap between items</string>
+    <string name="tb_show_pill">Show title pill</string>
+    <string name="tb_circle_radius">Circle radius</string>
+    <string name="tb_pill_radius">Title pill radius</string>
+    <string name="tb_bg_opacity">Background opacity</string>
+    <string name="tb_bottom_padding">Space under the bar</string>
+    <string name="tb_content_radius">Container corner radius</string>
+    <string name="tb_border_width">Container border width</string>
+    <string name="tb_border_strength">Container border strength</string>
+    <string name="tb_top_offset">Top offset</string>
+    <string name="tb_count_size">Count text size</string>
+    <string name="tb_text_position">Text position</string>
+    <string name="tb_bold">Bold title</string>
+    <string name="tb_sort_icon">Sort icon</string>
+    <string name="tb_icon_sort">Sort</string>
+    <string name="tb_icon_arrows">Arrows</string>
+    <string name="tb_icon_filter">Filter</string>
+    <string name="tb_custom_icon">Custom image (PNG, 1:1)</string>
+
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res

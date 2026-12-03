@@ -23,6 +23,13 @@ class AlbumsPageView(
 
     private val binding = ViewAlbumsPageBinding.inflate(LayoutInflater.from(host), this)
     private var bottomInset = 0
+    private var trackCount: Int? = null
+
+    override val title: String
+        get() = artist.title
+
+    override val itemCount: Int?
+        get() = trackCount
 
     init {
         setBackgroundColor(host.getProperBackgroundColor())
@@ -40,6 +47,7 @@ class AlbumsPageView(
 
             val albumTracks = host.audioHelper.getAlbumTracks(albums)
             val trackFullDuration = albumTracks.sumOf { it.duration }
+            trackCount = albumTracks.size
 
             var tracksSectionLabel = resources.getQuantityString(R.plurals.tracks_plural, albumTracks.size, albumTracks.size)
             tracksSectionLabel += " • ${trackFullDuration.getFormattedDuration(true)}"

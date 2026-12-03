@@ -67,6 +67,24 @@ class TracksPageView(
     override val isSearchActive: Boolean
         get() = searchOpen
 
+    override val title: String
+        get() = playlist?.title
+            ?: album?.title
+            ?: genre?.title
+            ?: folder.orEmpty().trimEnd('/').substringAfterLast('/').ifEmpty { folder.orEmpty() }
+
+    override val itemCount: Int?
+        get() = if (sourceType == TYPE_ALBUM) {
+            (binding.tracksList.adapter as? TracksHeaderAdapter)?.items?.filterIsInstance<Track>()?.size
+        } else {
+            getTracksAdapter()?.items?.size
+        }
+
+    override val hasSort: Boolean
+        get() = sourceType != TYPE_ALBUM
+
+    override fun showSort() = showSortingDialog()
+
     init {
         setBackgroundColor(host.getProperBackgroundColor())
         refreshMenuItems()
@@ -158,7 +176,7 @@ class TracksPageView(
         val menu = binding.tracksToolbar.menu
         val items = (0 until menu.size())
             .map { menu.getItem(it) }
-            .filter { it.isVisible && it.itemId != R.id.search }
+            .filter { it.isVisible && it.itemId != R.id.search && it.itemId != R.id.sort }
             .map { item -> item.title.toString() to { onMoreMenuItem(item.itemId) } }
 
         host.showBarMenu(anchor, items + host.commonBarMenuItems())

@@ -100,6 +100,13 @@
             android:parentActivityName=".activities.SettingsActivity" />
 
         <activity
+            android:name=".activities.TopBarSettingsActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/tb_top_bar"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
             android:name=".activities.BottomBarSettingsActivity"
             android:configChanges="orientation"
             android:exported="false"

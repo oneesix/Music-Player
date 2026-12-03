@@ -20,6 +20,17 @@ abstract class SubPageView(context: Context) : RelativeLayout(context) {
     /** Return true if the back press was used up by the page (for example closing search). */
     open fun consumeBack(): Boolean = false
 
+    /** Text shown in the middle of the top bar. */
+    open val title: String = ""
+
+    /** Number shown in the right circle of the top bar, or null to hide it. */
+    open val itemCount: Int? = null
+
+    /** True when the sort button of the top bar works on this page. */
+    open val hasSort = false
+
+    open fun showSort() {}
+
     abstract fun showMore(anchor: View)
 
     open fun toggleSearch() {}
