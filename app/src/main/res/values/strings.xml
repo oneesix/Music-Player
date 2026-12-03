@@ -97,6 +97,7 @@
     <string name="bb_group_album">Album art</string>
     <string name="bb_group_position">Position</string>
     <string name="bb_group_icons">Icons</string>
+    <string name="bb_group_text">Mini player text</string>
     <string name="bb_custom_icons">Custom icons (PNG, 1:1)</string>
     <string name="bb_bar_height">Bar height</string>
     <string name="bb_pill_width">Nav pill width</string>
@@ -114,6 +115,9 @@
     <string name="bb_album_radius">Album art radius</string>
     <string name="bb_bottom_offset">Bottom offset (raise the bars)</string>
     <string name="bb_icon_size">Icon size</string>
+    <string name="bb_title_size">Title text size</string>
+    <string name="bb_artist_size">Artist text size</string>
+    <string name="bb_text_padding">Text padding</string>
     <string name="bb_icon_back">Back</string>
     <string name="bb_icon_more">More (3 dots)</string>
     <string name="bb_icon_home">Home</string>
@@ -126,7 +130,8 @@
     <string name="bb_icon_failed">Could not use this image</string>
     <string name="bb_reset_default">Reset to default</string>
     <string name="bb_search_hint">Search</string>
-    <string name="bb_sample_track">Song title • Artist</string>
+    <string name="bb_sample_title">Song title</string>
+    <string name="bb_sample_artist">Artist name</string>
     <!--
         Haven't found some strings? There's more at
         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res

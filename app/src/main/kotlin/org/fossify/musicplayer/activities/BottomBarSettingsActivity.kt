@@ -59,7 +59,7 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
 
     private fun refreshPreview() {
         binding.previewBars.applyBarStyle(BarStyle.from(this), NAV_LIBRARY)
-        binding.previewBars.currentTrackBar.root.showPreview(getString(R.string.bb_sample_track))
+        binding.previewBars.currentTrackBar.root.showPreview(getString(R.string.bb_sample_title), getString(R.string.bb_sample_artist))
     }
 
     private fun addSection(labelRes: Int) {

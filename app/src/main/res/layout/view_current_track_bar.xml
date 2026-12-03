@@ -54,6 +54,14 @@
         app:lottie_loop="false"
         app:lottie_rawRes="@raw/playpause" />
 
+    <TextView
+        android:id="@+id/current_track_artist"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:visibility="gone" />
+
     <ImageView
         android:id="@+id/current_track_play_pause_img"
         android:layout_width="wrap_content"

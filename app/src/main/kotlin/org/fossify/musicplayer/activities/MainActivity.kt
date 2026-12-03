@@ -7,11 +7,13 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.core.widget.doAfterTextChanged
+import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager.widget.ViewPager
 import org.fossify.musicplayer.BuildConfig
 import org.fossify.commons.dialogs.FilePickerDialog
@@ -44,6 +46,9 @@ class MainActivity : SimpleMusicActivity() {
     private var storedShowTabs = 0
     private var storedExcludedFolders = 0
     private var currentNav = NAV_LIBRARY
+    private var contentTopInset = 0
+    private var contentBottomInset = 0
+    private var lastBarsHeight = -1
 
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
@@ -144,6 +149,22 @@ class MainActivity : SimpleMusicActivity() {
             }
         }
 
+        binding.bottomBars.root.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
+            val height = bottom - top
+            if (height != lastBarsHeight) {
+                lastBarsHeight = height
+                updateContentInsets()
+            }
+        }
+
+        binding.viewPager.setOnHierarchyChangeListener(object : ViewGroup.OnHierarchyChangeListener {
+            override fun onChildViewAdded(parent: View?, child: View?) {
+                child?.post { applyContentInsets(child) }
+            }
+
+            override fun onChildViewRemoved(parent: View?, child: View?) {}
+        })
+
         binding.searchField.doAfterTextChanged { text ->
             getCurrentFragment()?.onSearchQueryChanged(text?.toString().orEmpty())
         }
@@ -170,6 +191,8 @@ class MainActivity : SimpleMusicActivity() {
             setHintTextColor(textColor.adjustAlpha(0.6f))
             background = style.backgroundDrawable(this@MainActivity)
         }
+
+        binding.bottomBars.root.post { updateContentInsets() }
     }
 
     private fun showNav(nav: Int) {
@@ -193,6 +216,37 @@ class MainActivity : SimpleMusicActivity() {
         }
 
         updateBarStyle()
+        updateContentInsets()
+    }
+
+    /**
+     * The lists run behind the floating bars, so give them padding to scroll past the bars.
+     */
+    private fun updateContentInsets() {
+        val density = resources.displayMetrics.density
+        val barsParams = binding.bottomBars.root.layoutParams as? ViewGroup.MarginLayoutParams
+        contentBottomInset = binding.bottomBars.root.height + (barsParams?.bottomMargin ?: 0)
+        contentTopInset = if (currentNav == NAV_SEARCH) (64 * density).toInt() else 0
+        getAllFragments().forEach { applyContentInsets(it) }
+    }
+
+    private fun applyContentInsets(root: View) {
+        val lists = mutableListOf<RecyclerView>()
+        collectRecyclerViews(root, lists)
+        lists.forEach {
+            it.clipToPadding = false
+            it.setPadding(it.paddingLeft, contentTopInset, it.paddingRight, contentBottomInset)
+        }
+    }
+
+    private fun collectRecyclerViews(view: View, out: MutableList<RecyclerView>) {
+        if (view is RecyclerView) {
+            out.add(view)
+        } else if (view is ViewGroup) {
+            for (i in 0 until view.childCount) {
+                collectRecyclerViews(view.getChildAt(i), out)
+            }
+        }
     }
 
     private fun goBackOnePage() {
@@ -204,50 +258,47 @@ class MainActivity : SimpleMusicActivity() {
     }
 
     private fun showLibraryViewMenu(anchor: View) {
-        PopupMenu(this, anchor).apply {
-            getVisibleTabs().forEachIndexed { index, tab ->
-                menu.add(0, index, index, getTabLabel(tab))
-            }
-
-            setOnMenuItemClickListener { item ->
+        val items = getVisibleTabs().mapIndexed { index, tab ->
+            getTabLabel(tab) to {
                 showNav(NAV_LIBRARY)
-                binding.viewPager.currentItem = item.itemId
-                true
+                binding.viewPager.currentItem = index
             }
-
-            show()
         }
+
+        showBarMenu(anchor, items, binding.viewPager.currentItem)
     }
 
     private fun showMoreMenu(anchor: View) {
-        PopupMenu(this, anchor).apply {
-            menuInflater.inflate(R.menu.menu_main, menu)
-            val tab = getVisibleTabs().getOrNull(binding.viewPager.currentItem)
-            val isPlaylistFragment = tab == TAB_PLAYLISTS
-            menu.findItem(R.id.create_new_playlist).isVisible = isPlaylistFragment
-            menu.findItem(R.id.create_playlist_from_folder).isVisible = isPlaylistFragment
-            menu.findItem(R.id.import_playlist).isVisible = isPlaylistFragment
-            menu.findItem(R.id.more_apps_from_us).isVisible =
-                resources.getBoolean(org.fossify.commons.R.bool.is_google_play_build)
+        val menu = PopupMenu(this, anchor).menu
+        menuInflater.inflate(R.menu.menu_main, menu)
+        val tab = getVisibleTabs().getOrNull(binding.viewPager.currentItem)
+        val isPlaylistFragment = tab == TAB_PLAYLISTS
+        menu.findItem(R.id.create_new_playlist).isVisible = isPlaylistFragment
+        menu.findItem(R.id.create_playlist_from_folder).isVisible = isPlaylistFragment
+        menu.findItem(R.id.import_playlist).isVisible = isPlaylistFragment
+        menu.findItem(R.id.more_apps_from_us).isVisible =
+            resources.getBoolean(org.fossify.commons.R.bool.is_google_play_build)
 
-            setOnMenuItemClickListener { menuItem ->
-                when (menuItem.itemId) {
-                    R.id.sort -> showSortingDialog()
-                    R.id.rescan_media -> refreshAllFragments(showProgress = true)
-                    R.id.sleep_timer -> showSleepTimer()
-                    R.id.create_new_playlist -> createNewPlaylist()
-                    R.id.create_playlist_from_folder -> createPlaylistFromFolder()
-                    R.id.import_playlist -> tryImportPlaylist()
-                    R.id.equalizer -> launchEqualizer()
-                    R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
-                    R.id.settings -> launchSettings()
-                    R.id.about -> launchAbout()
-                    else -> return@setOnMenuItemClickListener false
-                }
-                true
-            }
+        val items = (0 until menu.size())
+            .map { menu.getItem(it) }
+            .filter { it.isVisible }
+            .map { item -> item.title.toString() to { onMoreMenuItem(item.itemId) } }
 
-            show()
+        showBarMenu(anchor, items)
+    }
+
+    private fun onMoreMenuItem(itemId: Int) {
+        when (itemId) {
+            R.id.sort -> showSortingDialog()
+            R.id.rescan_media -> refreshAllFragments(showProgress = true)
+            R.id.sleep_timer -> showSleepTimer()
+            R.id.create_new_playlist -> createNewPlaylist()
+            R.id.create_playlist_from_folder -> createPlaylistFromFolder()
+            R.id.import_playlist -> tryImportPlaylist()
+            R.id.equalizer -> launchEqualizer()
+            R.id.more_apps_from_us -> launchMoreAppsFromUsIntent()
+            R.id.settings -> launchSettings()
+            R.id.about -> launchAbout()
         }
     }
 

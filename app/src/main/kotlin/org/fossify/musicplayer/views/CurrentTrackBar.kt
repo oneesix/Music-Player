@@ -6,6 +6,8 @@ import android.content.Context
 import android.graphics.drawable.Drawable
 import android.provider.MediaStore
 import android.util.AttributeSet
+import android.util.TypedValue
+import android.graphics.Typeface
 import android.view.View
 import android.view.ViewGroup
 import android.widget.RelativeLayout
@@ -66,16 +68,23 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
 
         binding.currentTrackDivider.beGone()
         binding.currentTrackNext.beVisible()
+        binding.currentTrackArtist.beVisible()
+        binding.currentTrackLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.titleSizeSp)
+        binding.currentTrackLabel.setTypeface(binding.currentTrackLabel.typeface, Typeface.BOLD)
+        binding.currentTrackLabel.setPadding(0, 0, 0, 0)
+        binding.currentTrackArtist.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.artistSizeSp)
         updateStyledIcons()
         updateTrackState(lastIsPlaying)
         post { relayoutStyled() }
     }
 
-    fun showPreview(text: String) {
+    fun showPreview(title: String, artist: String) {
         beVisible()
         alpha = 1f
-        binding.currentTrackLabel.text = text
-        binding.currentTrackLabel.setTextColor(context.getProperTextColor())
+        binding.currentTrackLabel.text = title
+        binding.currentTrackArtist.text = artist
+        updateTextColors()
+        post { relayoutStyled() }
         val placeholder = resources.getColoredDrawableWithColor(R.drawable.ic_headset, context.getProperTextColor())
         val radius = barStyle?.albumRadius ?: 0
         Glide.with(this)
@@ -95,7 +104,13 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
             background = context.getProperBackgroundColor().toDrawable()
         }
 
-        binding.currentTrackLabel.setTextColor(context.getProperTextColor())
+        updateTextColors()
+    }
+
+    private fun updateTextColors() {
+        val textColor = context.getProperTextColor()
+        binding.currentTrackLabel.setTextColor(textColor)
+        binding.currentTrackArtist.setTextColor(textColor.adjustAlpha(0.7f))
     }
 
     fun updateCurrentTrack(mediaItem: MediaItem?) {
@@ -113,8 +128,14 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
             ""
         }
 
-        @SuppressLint("SetTextI18n")
-        binding.currentTrackLabel.text = "${track.title}$artist"
+        if (barStyle != null) {
+            binding.currentTrackLabel.text = track.title
+            binding.currentTrackArtist.text = artist.removePrefix(" • ")
+            post { relayoutStyled() }
+        } else {
+            @SuppressLint("SetTextI18n")
+            binding.currentTrackLabel.text = "${track.title}$artist"
+        }
         val cornerRadius = barStyle?.albumRadius
             ?: resources.getDimension(org.fossify.commons.R.dimen.rounded_corner_radius_small).toInt()
         val currentTrackPlaceholder = resources.getColoredDrawableWithColor(R.drawable.ic_headset, context.getProperTextColor())
@@ -180,7 +201,7 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
         val touchPad = (8 * density).toInt()
         val button = style.iconSize + 2 * touchPad
         val controlsWidth = button * 2
-        val textGap = (10 * density).toInt()
+        val textGap = style.textPadding
 
         val controlsStart: Int
         val textStart: Int
@@ -196,7 +217,22 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
         }
 
         place(binding.currentTrackImage, artLeft, pad, art, art)
-        place(binding.currentTrackLabel, textStart, 0, max(0, textEnd - textStart), barHeight)
+        val textWidth = max(0, textEnd - textStart)
+        val hasArtist = binding.currentTrackArtist.text.isNotEmpty()
+        val titleHeight = (TypedValue.applyDimension(
+            TypedValue.COMPLEX_UNIT_SP, style.titleSizeSp, resources.displayMetrics
+        ) * 1.3f).toInt()
+        val artistHeight = if (hasArtist) {
+            (TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_SP, style.artistSizeSp, resources.displayMetrics
+            ) * 1.3f).toInt()
+        } else {
+            0
+        }
+        val textTop = max(0, (barHeight - titleHeight - artistHeight) / 2)
+        place(binding.currentTrackLabel, textStart, textTop, textWidth, titleHeight)
+        place(binding.currentTrackArtist, textStart, textTop + titleHeight, textWidth, artistHeight)
+        binding.currentTrackArtist.visibility = if (hasArtist) View.VISIBLE else View.GONE
 
         val buttonTop = (barHeight - button) / 2
         listOf(binding.currentTrackPlayPause, binding.currentTrackPlayPauseImg).forEach {

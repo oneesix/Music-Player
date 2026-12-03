@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -13,11 +15,14 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupWindow
+import android.widget.TextView
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.graphics.ColorUtils
 import org.fossify.commons.extensions.getBottomNavigationBackgroundColor
 import org.fossify.commons.extensions.getColoredDrawableWithColor
+import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperTextColor
 import org.fossify.musicplayer.R
 import org.fossify.musicplayer.databinding.ViewBottomBarsBinding
@@ -66,6 +71,9 @@ object BottomBarStyle {
     const val KEY_ALBUM_RADIUS = "album_radius"
     const val KEY_BOTTOM_OFFSET = "bottom_offset"
     const val KEY_ICON_SIZE = "icon_size"
+    const val KEY_TITLE_SIZE = "title_size"
+    const val KEY_ARTIST_SIZE = "artist_size"
+    const val KEY_TEXT_PADDING = "text_padding"
 
     val settings = listOf(
         BarSetting(KEY_HEIGHT, R.string.bb_bar_height, 40, 72, 52, "dp", R.string.bb_group_size),
@@ -82,6 +90,9 @@ object BottomBarStyle {
         BarSetting(KEY_SHADOW_STRENGTH, R.string.bb_shadow_strength, 0, 60, 14, "%", R.string.bb_group_style),
         BarSetting(KEY_ALBUM_POSITION, R.string.bb_album_position, 0, 100, 0, "%", R.string.bb_group_album),
         BarSetting(KEY_ALBUM_RADIUS, R.string.bb_album_radius, 0, 30, 10, "dp", R.string.bb_group_album),
+        BarSetting(KEY_TITLE_SIZE, R.string.bb_title_size, 10, 24, 16, "sp", R.string.bb_group_text),
+        BarSetting(KEY_ARTIST_SIZE, R.string.bb_artist_size, 8, 20, 13, "sp", R.string.bb_group_text),
+        BarSetting(KEY_TEXT_PADDING, R.string.bb_text_padding, 0, 30, 10, "dp", R.string.bb_group_text),
         BarSetting(KEY_BOTTOM_OFFSET, R.string.bb_bottom_offset, 0, 60, 0, "dp", R.string.bb_group_position),
         BarSetting(KEY_ICON_SIZE, R.string.bb_icon_size, 16, 36, 24, "dp", R.string.bb_group_icons),
     )
@@ -189,6 +200,9 @@ class BarStyle(
     val albumRadius: Int,
     val bottomOffset: Int,
     val iconSize: Int,
+    val titleSizeSp: Float,
+    val artistSizeSp: Float,
+    val textPadding: Int,
 ) {
     fun backgroundDrawable(context: Context): GradientDrawable {
         val textColor = context.getProperTextColor()
@@ -261,6 +275,9 @@ class BarStyle(
                 albumRadius = px(BottomBarStyle.KEY_ALBUM_RADIUS),
                 bottomOffset = px(BottomBarStyle.KEY_BOTTOM_OFFSET),
                 iconSize = px(BottomBarStyle.KEY_ICON_SIZE),
+                titleSizeSp = value(BottomBarStyle.KEY_TITLE_SIZE).toFloat(),
+                artistSizeSp = value(BottomBarStyle.KEY_ARTIST_SIZE).toFloat(),
+                textPadding = px(BottomBarStyle.KEY_TEXT_PADDING),
             )
         }
     }
@@ -317,4 +334,54 @@ fun ViewBottomBarsBinding.applyBarStyle(style: BarStyle, selectedNav: Int?) {
     }
 
     currentTrackBar.root.applyStyle(style)
+}
+
+/**
+ * Small themed popup menu that opens above [anchor]. It does not depend on the
+ * app theme's popup styles, so the text always uses the app's text color.
+ */
+fun Context.showBarMenu(anchor: View, items: List<Pair<String, () -> Unit>>, checkedIndex: Int = -1) {
+    val ctx = this
+    val density = resources.displayMetrics.density
+    val textColor = getProperTextColor()
+    val padding = (6 * density).toInt()
+
+    val container = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(padding, padding, padding, padding)
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 20 * density
+            setColor(getProperBackgroundColor())
+            setStroke(max(1, density.roundToInt()), ColorUtils.setAlphaComponent(textColor, 50))
+        }
+    }
+
+    val popup = PopupWindow(container, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true)
+    popup.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+    popup.elevation = 12 * density
+
+    items.forEachIndexed { index, (title, action) ->
+        val item = TextView(ctx).apply {
+            text = title
+            setTextColor(textColor)
+            textSize = 16f
+            minWidth = (200 * density).toInt()
+            setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+            if (index == checkedIndex) {
+                typeface = Typeface.DEFAULT_BOLD
+            }
+            setOnClickListener {
+                popup.dismiss()
+                action()
+            }
+        }
+        container.addView(item)
+    }
+
+    container.measure(
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+    )
+    popup.showAsDropDown(anchor, 0, -(anchor.height + container.measuredHeight))
 }
