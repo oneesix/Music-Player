@@ -33,6 +33,7 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
     private var customPlay: Drawable? = null
     private var customPause: Drawable? = null
     private var lastIsPlaying = false
+    private var hasTrack = false
 
     fun initialize(togglePlayback: () -> Unit) {
         binding.currentTrackPlayPause.setOnClickListener {
@@ -115,12 +116,19 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
 
     fun updateCurrentTrack(mediaItem: MediaItem?) {
         val track = mediaItem?.toTrack()
+        // Always keep the bar visible; cancel any running fade so it can't flicker.
+        animate().cancel()
+        beVisible()
+        alpha = 1f
+
         if (track == null) {
-            fadeOut()
+            // Keep showing the last song; only show the placeholder if there never was one.
+            if (!hasTrack) {
+                showNoSong()
+            }
             return
-        } else {
-            fadeIn()
         }
+        hasTrack = true
 
         val artist = if (track.artist.trim().isNotEmpty() && track.artist != MediaStore.UNKNOWN_STRING) {
             " • ${track.artist}"
@@ -151,6 +159,19 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
                     .into(findViewById(R.id.current_track_image))
             }
         }
+    }
+
+    private fun showNoSong() {
+        binding.currentTrackLabel.text = context.getString(R.string.bb_no_song_playing)
+        binding.currentTrackArtist.text = ""
+        updateTextColors()
+        post { relayoutStyled() }
+        val placeholder = resources.getColoredDrawableWithColor(R.drawable.ic_headset, context.getProperTextColor())
+        val radius = barStyle?.albumRadius ?: 0
+        Glide.with(this)
+            .load(placeholder)
+            .apply(RequestOptions().transform(CenterCrop(), RoundedCorners(radius)))
+            .into(binding.currentTrackImage)
     }
 
     fun updateTrackState(isPlaying: Boolean) {

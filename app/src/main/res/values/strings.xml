@@ -130,6 +130,7 @@
     <string name="bb_icon_not_square">The image must be square (1:1)</string>
     <string name="bb_icon_failed">Could not use this image</string>
     <string name="bb_reset_default">Reset to default</string>
+    <string name="bb_no_song_playing">No song currently playing</string>
     <string name="bb_search_hint">Search</string>
     <string name="bb_sample_title">Song title</string>
     <string name="bb_sample_artist">Artist name</string>
