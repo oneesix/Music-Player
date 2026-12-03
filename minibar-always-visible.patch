@@ -1,0 +1,67 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/CurrentTrackBar.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/CurrentTrackBar.kt
+index e2bdf2d..5c10d06 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/CurrentTrackBar.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/CurrentTrackBar.kt
+@@ -33,6 +33,7 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
+     private var customPlay: Drawable? = null
+     private var customPause: Drawable? = null
+     private var lastIsPlaying = false
++    private var hasTrack = false
+ 
+     fun initialize(togglePlayback: () -> Unit) {
+         binding.currentTrackPlayPause.setOnClickListener {
+@@ -115,12 +116,19 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
+ 
+     fun updateCurrentTrack(mediaItem: MediaItem?) {
+         val track = mediaItem?.toTrack()
++        // Always keep the bar visible; cancel any running fade so it can't flicker.
++        animate().cancel()
++        beVisible()
++        alpha = 1f
++
+         if (track == null) {
+-            fadeOut()
++            // Keep showing the last song; only show the placeholder if there never was one.
++            if (!hasTrack) {
++                showNoSong()
++            }
+             return
+-        } else {
+-            fadeIn()
+         }
++        hasTrack = true
+ 
+         val artist = if (track.artist.trim().isNotEmpty() && track.artist != MediaStore.UNKNOWN_STRING) {
+             " • ${track.artist}"
+@@ -153,6 +161,19 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
+         }
+     }
+ 
++    private fun showNoSong() {
++        binding.currentTrackLabel.text = context.getString(R.string.bb_no_song_playing)
++        binding.currentTrackArtist.text = ""
++        updateTextColors()
++        post { relayoutStyled() }
++        val placeholder = resources.getColoredDrawableWithColor(R.drawable.ic_headset, context.getProperTextColor())
++        val radius = barStyle?.albumRadius ?: 0
++        Glide.with(this)
++            .load(placeholder)
++            .apply(RequestOptions().transform(CenterCrop(), RoundedCorners(radius)))
++            .into(binding.currentTrackImage)
++    }
++
+     fun updateTrackState(isPlaying: Boolean) {
+         lastIsPlaying = isPlaying
+         val custom = if (barStyle != null) {
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 45b4cef..a1d2ed5 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -129,6 +129,7 @@
+     <string name="bb_icon_not_square">The image must be square (1:1)</string>
+     <string name="bb_icon_failed">Could not use this image</string>
+     <string name="bb_reset_default">Reset to default</string>
++    <string name="bb_no_song_playing">No song currently playing</string>
+     <string name="bb_search_hint">Search</string>
+     <string name="bb_sample_title">Song title</string>
+     <string name="bb_sample_artist">Artist name</string>
