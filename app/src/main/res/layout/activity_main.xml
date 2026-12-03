@@ -75,15 +75,6 @@
                 app:layout_constraintTop_toBottomOf="@+id/top_bar_space" />
 
 
-            <org.fossify.musicplayer.views.TopBorderView
-                android:id="@+id/top_bar_border"
-                android:layout_width="0dp"
-                android:layout_height="0dp"
-                app:layout_constraintBottom_toBottomOf="parent"
-                app:layout_constraintEnd_toEndOf="parent"
-                app:layout_constraintStart_toStartOf="parent"
-                app:layout_constraintTop_toBottomOf="@+id/top_bar_space" />
-
             <androidx.compose.ui.platform.ComposeView
                 android:id="@+id/glass_layer"
                 android:layout_width="0dp"
@@ -92,6 +83,15 @@
                 app:layout_constraintEnd_toEndOf="parent"
                 app:layout_constraintStart_toStartOf="parent"
                 app:layout_constraintTop_toTopOf="parent" />
+
+            <org.fossify.musicplayer.views.TopBorderView
+                android:id="@+id/top_bar_border"
+                android:layout_width="0dp"
+                android:layout_height="0dp"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toBottomOf="@+id/top_bar_space" />
 
             <include
                 android:id="@+id/top_bar"

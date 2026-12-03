@@ -13,7 +13,19 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
@@ -23,6 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.BackdropEffectScope
@@ -37,8 +50,11 @@ import com.kyant.backdrop.highlight.HighlightStyle
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
 import org.fossify.musicplayer.helpers.GlassStyle
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 /** One glass shape, in pixels, relative to the glass layer. */
 data class GlassRect(
@@ -49,6 +65,8 @@ data class GlassRect(
     val height: Float,
     val topRadius: Float,
     val bottomRadius: Float,
+    /** The top bar container: [bottomRadius] is then the radius of the content card that overlaps its lower edge. */
+    val strip: Boolean = false,
 )
 
 class GlassModel {
@@ -104,25 +122,29 @@ fun GlassContent(model: GlassModel, backdrop: Backdrop) {
     Box(Modifier.fillMaxSize()) {
         model.rects.forEach { rect ->
             key(rect.id) {
+                val shape: Shape = if (rect.strip) {
+                    StripShape(rect.bottomRadius)
+                } else {
+                    RoundedCornerShape(
+                        topStart = rect.topRadius,
+                        topEnd = rect.topRadius,
+                        bottomEnd = rect.bottomRadius,
+                        bottomStart = rect.bottomRadius
+                    )
+                }
                 Box(
                     Modifier
                         .offset { IntOffset(rect.x.roundToInt(), rect.y.roundToInt()) }
                         .size(with(density) { rect.width.toDp() }, with(density) { rect.height.toDp() })
                         .drawBackdrop(
                             backdrop = backdrop,
-                            shape = {
-                                RoundedCornerShape(
-                                    topStart = rect.topRadius,
-                                    topEnd = rect.topRadius,
-                                    bottomEnd = rect.bottomRadius,
-                                    bottomStart = rect.bottomRadius
-                                )
-                            },
+                            shape = { shape },
                             effects = { glassEffects(style, rect) },
                             highlight = { highlightOf(style) },
                             shadow = { shadowOf(style) },
                             innerShadow = { innerShadowOf(style) },
-                            onDrawSurface = { drawRect(Color(style.surfaceColor).copy(alpha = style.tint)) }
+                            onDrawSurface = { drawRect(Color(style.surfaceColor).copy(alpha = style.tint)) },
+                            onDrawFront = { drawGlassOutline(style, shape) }
                         )
                 )
             }
@@ -143,6 +165,10 @@ private fun BackdropEffectScope.glassEffects(style: GlassStyle, rect: GlassRect)
     }
     blur(style.blurDp.dp.toPx(), style.blurEdge)
 
+    if (rect.strip) {
+        // The lens only supports rounded rectangles.
+        return
+    }
     val maxHeight = min(min(rect.topRadius, rect.bottomRadius), min(rect.width, rect.height) / 2f)
     val maxAmount = min(rect.width, rect.height)
     lens(
@@ -190,4 +216,57 @@ private fun innerShadowOf(style: GlassStyle): InnerShadow? {
         color = Color(style.innerColor).copy(alpha = 0.15f),
         alpha = style.innerAlpha
     )
+}
+
+/**
+ * The container is a flat bar whose lower edge is cut by the rounded top corners of the content card,
+ * so the glass looks like the solid container does.
+ */
+private class StripShape(private val cardRadius: Float) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val full = Path().apply { addRect(Rect(0f, 0f, size.width, size.height)) }
+        val card = Path().apply {
+            addRoundRect(
+                RoundRect(
+                    Rect(0f, size.height - cardRadius, size.width, size.height + cardRadius * 2f),
+                    CornerRadius(cardRadius)
+                )
+            )
+        }
+        return Outline.Generic(Path.combine(PathOperation.Difference, full, card))
+    }
+}
+
+/** A thin outline inside the glass edge that is strongest along [GlassStyle.outlineAngle] and fades away from it. */
+private fun DrawScope.drawGlassOutline(style: GlassStyle, shape: Shape) {
+    if (style.outlineWidthDp <= 0f || style.outlineAlpha <= 0f) {
+        return
+    }
+
+    val path = Path()
+    when (val outline = shape.createOutline(size, layoutDirection, this)) {
+        is Outline.Rectangle -> path.addRect(outline.rect)
+        is Outline.Rounded -> path.addRoundRect(outline.roundRect)
+        is Outline.Generic -> path.addPath(outline.path)
+    }
+
+    val color = Color(style.outlineColor).copy(alpha = style.outlineAlpha)
+    val fade = min(style.outlineFalloff * 0.3f, 0.5f)
+    val radians = Math.toRadians(style.outlineAngle.toDouble())
+    val dx = sin(radians).toFloat()
+    val dy = -cos(radians).toFloat()
+    val center = Offset(size.width / 2f, size.height / 2f)
+    val reach = abs(dx) * center.x + abs(dy) * center.y
+    val brush = Brush.linearGradient(
+        0f to color,
+        fade to Color.Transparent,
+        (1f - fade) to Color.Transparent,
+        1f to color,
+        start = Offset(center.x - dx * reach, center.y - dy * reach),
+        end = Offset(center.x + dx * reach, center.y + dy * reach)
+    )
+    // The stroke is centered on the edge, so double it and clip it to the inside.
+    clipPath(path) {
+        drawPath(path, brush, style = Stroke(width = style.outlineWidthDp.dp.toPx() * 2f))
+    }
 }

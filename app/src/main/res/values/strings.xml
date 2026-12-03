@@ -142,7 +142,11 @@
     <string name="lg_group_backdrop">Backdrop</string>
     <string name="lg_group_lens">Lens</string>
     <string name="lg_group_highlight">Highlight</string>
+    <string name="lg_group_outline">Outline</string>
     <string name="lg_group_shadow">Shadow</string>
+    <string name="lg_width">Width</string>
+    <string name="lg_angle">Angle</string>
+    <string name="lg_falloff">Falloff</string>
     <string name="lg_group_inner_shadow">Inner shadow</string>
     <string name="lg_enable">Enable liquid glass</string>
     <string name="lg_top">Top bar</string>

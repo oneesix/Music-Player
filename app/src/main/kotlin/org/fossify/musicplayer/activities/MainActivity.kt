@@ -344,7 +344,6 @@ class MainActivity : SimpleMusicActivity() {
 
         if (glass.active && glass.strip) {
             binding.topBarBg.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-            binding.topBarBorder.setBorder(0, 0, style.contentRadius)
         }
 
         // With a glass container the content runs behind it, so the glass has something to blur.
@@ -406,8 +405,10 @@ class MainActivity : SimpleMusicActivity() {
         val topStyle = binding.topBar.root.tag as? TopStyle
         if (topStyle != null) {
             if (glass.strip) {
-                val height = binding.mainHolder.paddingTop + topAreaHeight
-                rects.add(GlassRect(0, 0f, 0f, layer.width.toFloat(), height.toFloat(), 0f, topStyle.contentRadius.toFloat()))
+                val height = binding.mainHolder.paddingTop + topAreaHeight + topStyle.contentRadius
+                rects.add(
+                    GlassRect(0, 0f, 0f, layer.width.toFloat(), height.toFloat(), 0f, topStyle.contentRadius.toFloat(), strip = true)
+                )
             }
 
             if (glass.top) {

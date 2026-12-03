@@ -53,6 +53,11 @@ object LiquidGlass {
     const val KEY_HL_OPACITY = "hl_opacity"
     const val KEY_HL_ANGLE = "hl_angle"
     const val KEY_HL_FALLOFF = "hl_falloff"
+    const val KEY_OL_WIDTH = "ol_width"
+    const val KEY_OL_OPACITY = "ol_opacity"
+    const val KEY_OL_ANGLE = "ol_angle"
+    const val KEY_OL_FALLOFF = "ol_falloff"
+    const val KEY_OL_COLOR = "ol_color"
     const val KEY_SH_RADIUS = "sh_radius"
     const val KEY_SH_OFFSET = "sh_offset"
     const val KEY_SH_OPACITY = "sh_opacity"
@@ -104,6 +109,12 @@ object LiquidGlass {
         GlassSetting(KEY_HL_OPACITY, R.string.lg_opacity, 0, 100, 100, "%", R.string.lg_group_highlight),
         GlassSetting(KEY_HL_ANGLE, R.string.lg_hl_angle, 0, 360, 45, "\u00B0", R.string.lg_group_highlight),
         GlassSetting(KEY_HL_FALLOFF, R.string.lg_hl_falloff, 2, 30, 10, "x", R.string.lg_group_highlight, scale = 0.1f),
+
+        GlassSetting(KEY_OL_WIDTH, R.string.lg_width, 0, 60, 10, "dp", R.string.lg_group_outline, scale = 0.1f),
+        GlassSetting(KEY_OL_OPACITY, R.string.lg_opacity, 0, 100, 60, "%", R.string.lg_group_outline),
+        GlassSetting(KEY_OL_ANGLE, R.string.lg_angle, 0, 360, 45, "\u00B0", R.string.lg_group_outline),
+        GlassSetting(KEY_OL_FALLOFF, R.string.lg_falloff, 2, 30, 30, "x", R.string.lg_group_outline, scale = 0.1f),
+        GlassSetting(KEY_OL_COLOR, R.string.lg_color, 0, 0, BLACK, "", R.string.lg_group_outline, CO),
 
         GlassSetting(KEY_SH_RADIUS, R.string.lg_radius, 0, 48, 24, "dp", R.string.lg_group_shadow),
         GlassSetting(KEY_SH_OFFSET, R.string.lg_offset_y, 0, 24, 4, "dp", R.string.lg_group_shadow),
@@ -163,6 +174,11 @@ data class GlassStyle(
     val highlightAlpha: Float,
     val highlightAngle: Float,
     val highlightFalloff: Float,
+    val outlineWidthDp: Float,
+    val outlineAlpha: Float,
+    val outlineAngle: Float,
+    val outlineFalloff: Float,
+    val outlineColor: Int,
     val shadowRadiusDp: Float,
     val shadowOffsetDp: Float,
     val shadowAlpha: Float,
@@ -217,6 +233,11 @@ data class GlassStyle(
                 highlightAlpha = percent(LiquidGlass.KEY_HL_OPACITY),
                 highlightAngle = int(LiquidGlass.KEY_HL_ANGLE).toFloat(),
                 highlightFalloff = scaled(LiquidGlass.KEY_HL_FALLOFF),
+                outlineWidthDp = scaled(LiquidGlass.KEY_OL_WIDTH),
+                outlineAlpha = percent(LiquidGlass.KEY_OL_OPACITY),
+                outlineAngle = int(LiquidGlass.KEY_OL_ANGLE).toFloat(),
+                outlineFalloff = scaled(LiquidGlass.KEY_OL_FALLOFF),
+                outlineColor = int(LiquidGlass.KEY_OL_COLOR) or 0xFF000000.toInt(),
                 shadowRadiusDp = int(LiquidGlass.KEY_SH_RADIUS).toFloat(),
                 shadowOffsetDp = int(LiquidGlass.KEY_SH_OFFSET).toFloat(),
                 shadowAlpha = percent(LiquidGlass.KEY_SH_OPACITY),
