@@ -165,6 +165,18 @@ class Config(context: Context) : BaseConfig(context) {
         editor.apply()
     }
 
+    fun getGlassValue(key: String, default: Int) = prefs.getInt("liquid_glass_$key", default)
+
+    fun setGlassValue(key: String, value: Int) {
+        prefs.edit().putInt("liquid_glass_$key", value).apply()
+    }
+
+    fun resetGlassValues() {
+        val editor = prefs.edit()
+        LiquidGlass.settings.forEach { editor.remove("liquid_glass_${it.key}") }
+        editor.apply()
+    }
+
     fun resetBarValues() {
         val editor = prefs.edit()
         BottomBarStyle.settings.forEach { editor.remove("bottom_bar_${it.key}") }

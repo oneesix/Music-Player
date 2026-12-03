@@ -14,6 +14,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.PopupMenu
 import android.widget.Toast
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager.widget.ViewPager
@@ -40,6 +41,10 @@ import org.fossify.musicplayer.models.Events
 import org.fossify.musicplayer.models.Genre
 import org.fossify.musicplayer.models.Playlist
 import org.fossify.musicplayer.views.AlbumsPageView
+import org.fossify.musicplayer.views.GlassContent
+import org.fossify.musicplayer.views.GlassModel
+import org.fossify.musicplayer.views.GlassRect
+import org.fossify.musicplayer.views.ViewBackdrop
 import org.fossify.musicplayer.views.SubPageView
 import org.fossify.musicplayer.views.TracksPageView
 import org.fossify.musicplayer.playback.CustomCommands
@@ -50,6 +55,7 @@ import java.io.FileOutputStream
 
 class MainActivity : SimpleMusicActivity() {
     private val PICK_IMPORT_SOURCE_INTENT = 1
+    private val GLASS_REFRESH_MS = 250L
 
     private var bus: EventBus? = null
     private var storedShowTabs = 0
@@ -58,6 +64,18 @@ class MainActivity : SimpleMusicActivity() {
     private var contentTopInset = 0
     private var contentBottomInset = 0
     private var lastBarsHeight = -1
+    private var glassStyle: GlassStyle? = null
+    private var topAreaHeight = 0
+    private val glassModel = GlassModel()
+    private val glassScrollHooks = java.util.WeakHashMap<RecyclerView, Boolean>()
+    private val glassTicker = object : Runnable {
+        override fun run() {
+            if (glassStyle?.active == true) {
+                glassModel.tick++
+                binding.mainHolder.postDelayed(this, GLASS_REFRESH_MS)
+            }
+        }
+    }
     private var lastTopInset = -1
     private var mainQuery = ""
     private val subPages = ArrayList<SubPageView>()
@@ -127,6 +145,7 @@ class MainActivity : SimpleMusicActivity() {
 
     override fun onPause() {
         super.onPause()
+        binding.mainHolder.removeCallbacks(glassTicker)
         storeStateVariables()
         config.lastUsedViewPagerPage = binding.viewPager.currentItem
     }
@@ -207,6 +226,7 @@ class MainActivity : SimpleMusicActivity() {
             } else {
                 refreshTopBarTexts()
             }
+            refreshGlassRects()
         }
 
         binding.bottomBars.root.addOnLayoutChangeListener { _, _, top, _, bottom, _, _, _, _ ->
@@ -224,6 +244,8 @@ class MainActivity : SimpleMusicActivity() {
 
             override fun onChildViewRemoved(parent: View?, child: View?) {}
         })
+
+        setupGlass()
 
         binding.topBar.topSearch.doAfterTextChanged { text ->
             val query = text?.toString().orEmpty()
@@ -276,12 +298,138 @@ class MainActivity : SimpleMusicActivity() {
         }
 
         binding.topBarBorder.setBorder(style.borderWidth, style.borderColor(this), style.contentRadius)
+        val glass = GlassStyle.from(this)
         listOf(binding.viewPager, binding.homeBlank, binding.subPageContainer).forEach {
             it.setBackgroundColor(getProperBackgroundColor())
-            roundTopCorners(it, style.contentRadius)
+            roundTopCorners(it, if (it === binding.viewPager && glass.extendsContent) 0 else style.contentRadius)
         }
 
+        applyTopGlass(glass, style, areaHeight, statusInset)
         refreshTopBarTexts()
+    }
+
+    private fun setupGlass() {
+        val backdrop = ViewBackdrop(
+            glassView = binding.glassLayer,
+            sources = { listOf(binding.topBarBg, binding.viewPager, binding.homeBlank, binding.subPageContainer) },
+            tick = { glassModel.tick }
+        )
+        binding.glassLayer.setContent { GlassContent(glassModel, backdrop) }
+        binding.viewPager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
+            override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
+                glassModel.tick++
+            }
+        })
+    }
+
+    /**
+     * Liquid glass is drawn by [binding.glassLayer] behind the bars. The bar views stay as they are
+     * (icons, texts, clicks) and only lose their own solid background while glass is on.
+     */
+    private fun applyTopGlass(glass: GlassStyle, style: TopStyle, areaHeight: Int, statusInset: Int) {
+        glassStyle = glass
+        topAreaHeight = areaHeight
+
+        (binding.glassLayer.layoutParams as ViewGroup.MarginLayoutParams).let {
+            it.topMargin = -statusInset
+            binding.glassLayer.layoutParams = it
+        }
+
+        if (glass.active && glass.top) {
+            listOf<View>(binding.topBar.topSort, binding.topBar.topTitle, binding.topBar.topCount, binding.topBar.topSearch).forEach {
+                it.background = null
+                it.elevation = 0f
+            }
+        }
+
+        if (glass.active && glass.strip) {
+            binding.topBarBg.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+            binding.topBarBorder.setBorder(0, 0, style.contentRadius)
+        }
+
+        // With a glass container the content runs behind it, so the glass has something to blur.
+        (binding.viewPager.layoutParams as ConstraintLayout.LayoutParams).let {
+            if (glass.extendsContent) {
+                it.topToBottom = ConstraintLayout.LayoutParams.UNSET
+                it.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+            } else {
+                it.topToTop = ConstraintLayout.LayoutParams.UNSET
+                it.topToBottom = R.id.top_bar_space
+            }
+            binding.viewPager.layoutParams = it
+        }
+
+        updateContentInsets()
+        restartGlassTicker()
+    }
+
+    private fun restartGlassTicker() {
+        binding.mainHolder.removeCallbacks(glassTicker)
+        if (glassStyle?.active == true) {
+            binding.mainHolder.postDelayed(glassTicker, GLASS_REFRESH_MS)
+        }
+    }
+
+    private fun refreshGlassRects() {
+        val glass = glassStyle
+        val layer = binding.glassLayer
+        if (glass == null || !glass.active) {
+            glassModel.style = null
+            glassModel.rects = emptyList()
+            return
+        }
+        if (layer.width == 0) {
+            return
+        }
+
+        val layerLocation = IntArray(2)
+        val location = IntArray(2)
+        layer.getLocationInWindow(layerLocation)
+
+        fun rectOf(id: Int, view: View, radius: Float): GlassRect? {
+            if (!view.isShown || view.width == 0 || view.height == 0) {
+                return null
+            }
+            view.getLocationInWindow(location)
+            return GlassRect(
+                id = id,
+                x = (location[0] - layerLocation[0]).toFloat(),
+                y = (location[1] - layerLocation[1]).toFloat(),
+                width = view.width.toFloat(),
+                height = view.height.toFloat(),
+                topRadius = radius,
+                bottomRadius = radius
+            )
+        }
+
+        val rects = ArrayList<GlassRect>()
+        val topStyle = binding.topBar.root.tag as? TopStyle
+        if (topStyle != null) {
+            if (glass.strip) {
+                val height = binding.mainHolder.paddingTop + topAreaHeight
+                rects.add(GlassRect(0, 0f, 0f, layer.width.toFloat(), height.toFloat(), 0f, topStyle.contentRadius.toFloat()))
+            }
+
+            if (glass.top) {
+                rectOf(1, binding.topBar.topSort, topStyle.circleRadius)?.let { rects.add(it) }
+                rectOf(2, binding.topBar.topCount, topStyle.circleRadius)?.let { rects.add(it) }
+                if (topStyle.showPill) {
+                    rectOf(3, binding.topBar.topTitle, topStyle.pillRadius)?.let { rects.add(it) }
+                    rectOf(4, binding.topBar.topSearch, topStyle.pillRadius)?.let { rects.add(it) }
+                }
+            }
+        }
+
+        if (glass.bottom) {
+            val radius = BarStyle.from(this).radius
+            rectOf(5, binding.bottomBars.barBack, radius)?.let { rects.add(it) }
+            rectOf(6, binding.bottomBars.barMore, radius)?.let { rects.add(it) }
+            rectOf(7, binding.bottomBars.navPill, radius)?.let { rects.add(it) }
+            rectOf(8, binding.bottomBars.currentTrackBar.root, radius)?.let { rects.add(it) }
+        }
+
+        glassModel.style = glass
+        glassModel.rects = rects
     }
 
     private fun roundTopCorners(view: View, radius: Int) {
@@ -334,6 +482,9 @@ class MainActivity : SimpleMusicActivity() {
     private fun updateBarStyle() {
         updateTopBarStyle()
         val style = BarStyle.from(this)
+        val glass = GlassStyle.from(this)
+        glassStyle = glass
+        binding.bottomBars.currentTrackBar.root.transparentBackground = glass.active && glass.bottom
         val topPage = subPages.lastOrNull()
         val selectedNav = when {
             topPage == null -> currentNav
@@ -342,8 +493,15 @@ class MainActivity : SimpleMusicActivity() {
         }
         binding.bottomBars.applyBarStyle(style, selectedNav)
         subPages.forEach { it.applyStyle(style) }
+        if (glass.active && glass.bottom) {
+            listOf<View>(binding.bottomBars.barBack, binding.bottomBars.barMore, binding.bottomBars.navPill).forEach {
+                it.background = null
+                it.elevation = 0f
+            }
+        }
 
         updateSearchMode()
+        restartGlassTicker()
         binding.bottomBars.root.post { updateContentInsets() }
     }
 
@@ -404,9 +562,10 @@ class MainActivity : SimpleMusicActivity() {
     private fun updateContentInsets() {
         val barsParams = binding.bottomBars.root.layoutParams as? ViewGroup.MarginLayoutParams
         contentBottomInset = binding.bottomBars.root.height + (barsParams?.bottomMargin ?: 0)
-        contentTopInset = 0
+        contentTopInset = if (glassStyle?.extendsContent == true) topAreaHeight else 0
         getAllFragments().forEach { applyContentInsets(it) }
         subPages.forEach { it.setBottomInset(contentBottomInset) }
+        refreshGlassRects()
     }
 
     private fun applyContentInsets(root: View) {
@@ -415,6 +574,13 @@ class MainActivity : SimpleMusicActivity() {
         lists.forEach {
             it.clipToPadding = false
             it.setPadding(it.paddingLeft, contentTopInset, it.paddingRight, contentBottomInset)
+            if (glassScrollHooks.put(it, true) == null) {
+                it.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+                    override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                        glassModel.tick++
+                    }
+                })
+            }
         }
     }
 

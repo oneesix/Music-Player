@@ -40,6 +40,7 @@ class SettingsActivity : SimpleControllerActivity() {
         setupCustomizeWidgetColors()
         setupTopBar()
         setupBottomBar()
+        setupLiquidGlass()
         setupUseEnglish()
         setupLanguage()
         setupManageExcludedFolders()
@@ -81,6 +82,12 @@ class SettingsActivity : SimpleControllerActivity() {
     private fun setupBottomBar() {
         binding.settingsBottomBarHolder.setOnClickListener {
             startActivity(Intent(this, BottomBarSettingsActivity::class.java))
+        }
+    }
+
+    private fun setupLiquidGlass() {
+        binding.settingsLiquidGlassHolder.setOnClickListener {
+            startActivity(Intent(this, LiquidGlassSettingsActivity::class.java))
         }
     }
 

@@ -30,6 +30,9 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
 
     private var barStyle: BarStyle? = null
     private var styledBackground: Drawable? = null
+
+    /** True while liquid glass draws the background behind this bar. */
+    var transparentBackground = false
     private var customPlay: Drawable? = null
     private var customPause: Drawable? = null
     private var lastIsPlaying = false
@@ -60,6 +63,10 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
         styledBackground = style.backgroundDrawable(context)
         background = styledBackground
         style.applyShadow(this)
+        if (transparentBackground) {
+            background = null
+            elevation = 0f
+        }
 
         (layoutParams as? ViewGroup.MarginLayoutParams)?.let {
             it.height = style.miniHeight
@@ -99,7 +106,7 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
         val style = barStyle
         if (style != null) {
             styledBackground = style.backgroundDrawable(context)
-            background = styledBackground
+            background = if (transparentBackground) null else styledBackground
             updateStyledIcons()
         } else {
             background = context.getProperBackgroundColor().toDrawable()
