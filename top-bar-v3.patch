@@ -1,0 +1,367 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+index 7f9e377..134e678 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+@@ -59,6 +59,7 @@ class MainActivity : SimpleMusicActivity() {
+     private var contentBottomInset = 0
+     private var lastBarsHeight = -1
+     private var lastTopInset = -1
++    private var mainQuery = ""
+     private val subPages = ArrayList<SubPageView>()
+ 
+     private val binding by viewBinding(ActivityMainBinding::inflate)
+@@ -224,11 +225,19 @@ class MainActivity : SimpleMusicActivity() {
+             override fun onChildViewRemoved(parent: View?, child: View?) {}
+         })
+ 
+-        binding.searchField.doAfterTextChanged { text ->
+-            getCurrentFragment()?.onSearchQueryChanged(text?.toString().orEmpty())
++        binding.topBar.topSearch.doAfterTextChanged { text ->
++            val query = text?.toString().orEmpty()
++            val page = subPages.lastOrNull()
++            if (page != null) {
++                if (page.isSearchActive) {
++                    page.onSearchQuery(query)
++                }
++            } else {
++                getCurrentFragment()?.onSearchQueryChanged(query)
++            }
+         }
+ 
+-        binding.searchField.setOnEditorActionListener { _, actionId, _ ->
++        binding.topBar.topSearch.setOnEditorActionListener { _, actionId, _ ->
+             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                 hideKeyboard()
+                 true
+@@ -334,31 +343,52 @@ class MainActivity : SimpleMusicActivity() {
+         binding.bottomBars.applyBarStyle(style, selectedNav)
+         subPages.forEach { it.applyStyle(style) }
+ 
+-        val textColor = getProperTextColor()
+-        binding.searchField.apply {
+-            setTextColor(textColor)
+-            setHintTextColor(textColor.adjustAlpha(0.6f))
+-            background = style.backgroundDrawable(this@MainActivity)
+-        }
+-
++        updateSearchMode()
+         binding.bottomBars.root.post { updateContentInsets() }
+     }
+ 
++    private fun updateSearchMode() {
++        val topPage = subPages.lastOrNull()
++        val active = if (topPage != null) topPage.isSearchActive else currentNav == NAV_SEARCH
++        binding.topBar.setSearchMode(active)
++    }
++
++    /**
++     * Shows or hides the search field that replaces the title in the top bar.
++     * Pages opened from the main screen use it too.
++     */
++    fun showTopSearch(show: Boolean) {
++        val field = binding.topBar.topSearch
++        if (show) {
++            mainQuery = field.text.toString()
++            field.setText("")
++            updateSearchMode()
++            field.requestFocus()
++            getSystemService(InputMethodManager::class.java)
++                ?.showSoftInput(field, InputMethodManager.SHOW_IMPLICIT)
++        } else {
++            hideKeyboard()
++            field.setText(mainQuery)
++            mainQuery = ""
++            updateSearchMode()
++        }
++    }
++
+     private fun showNav(nav: Int) {
+         val wasSearch = currentNav == NAV_SEARCH
+         currentNav = nav
+ 
+         binding.homeBlank.beVisibleIf(nav == NAV_HOME)
+         binding.viewPager.beVisibleIf(nav != NAV_HOME)
+-        binding.searchField.beVisibleIf(nav == NAV_SEARCH)
++        updateSearchMode()
+ 
+         if (nav == NAV_SEARCH) {
+-            binding.searchField.requestFocus()
++            binding.topBar.topSearch.requestFocus()
+             getSystemService(InputMethodManager::class.java)
+-                ?.showSoftInput(binding.searchField, InputMethodManager.SHOW_IMPLICIT)
++                ?.showSoftInput(binding.topBar.topSearch, InputMethodManager.SHOW_IMPLICIT)
+         } else if (wasSearch) {
+             hideKeyboard()
+-            binding.searchField.setText("")
++            binding.topBar.topSearch.setText("")
+             getAllFragments().forEach {
+                 it.onSearchClosed()
+             }
+@@ -372,10 +402,9 @@ class MainActivity : SimpleMusicActivity() {
+      * The lists run behind the floating bars, so give them padding to scroll past the bars.
+      */
+     private fun updateContentInsets() {
+-        val density = resources.displayMetrics.density
+         val barsParams = binding.bottomBars.root.layoutParams as? ViewGroup.MarginLayoutParams
+         contentBottomInset = binding.bottomBars.root.height + (barsParams?.bottomMargin ?: 0)
+-        contentTopInset = if (currentNav == NAV_SEARCH) (64 * density).toInt() else 0
++        contentTopInset = 0
+         getAllFragments().forEach { applyContentInsets(it) }
+         subPages.forEach { it.setBottomInset(contentBottomInset) }
+     }
+@@ -600,7 +629,6 @@ class MainActivity : SimpleMusicActivity() {
+             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+         )
+         binding.subPageContainer.beVisible()
+-        binding.searchField.beGone()
+         updateBarStyle()
+         updateContentInsets()
+         binding.bottomBars.root.post { updateContentInsets() }
+@@ -612,12 +640,16 @@ class MainActivity : SimpleMusicActivity() {
+         }
+ 
+         hideKeyboard()
+-        val page = subPages.removeAt(subPages.lastIndex)
++        val page = subPages.last()
++        if (page.isSearchActive) {
++            page.consumeBack()
++        }
++
++        subPages.removeAt(subPages.lastIndex)
+         binding.subPageContainer.removeView(page)
+         subPages.lastOrNull()?.beVisible()
+         if (subPages.isEmpty()) {
+             binding.subPageContainer.beGone()
+-            binding.searchField.beVisibleIf(currentNav == NAV_SEARCH)
+         }
+         updateBarStyle()
+     }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/TopBarStyle.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/TopBarStyle.kt
+index b956a86..f39a06d 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/TopBarStyle.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/TopBarStyle.kt
+@@ -144,15 +144,10 @@ class TopStyle(
+     val barHeight: Int
+         get() = max(circle, if (showPill) pillHeight else circle)
+ 
+-    /** The darker color used for the circles and the title pill. */
+-    private fun buttonColor(context: Context): Int {
+-        return ColorUtils.blendARGB(context.getProperBackgroundColor(), context.getProperTextColor(), 0.07f)
+-    }
+-
+     fun fillDrawable(context: Context, radius: Float): GradientDrawable {
+         val textColor = context.getProperTextColor()
+         val fill = ColorUtils.setAlphaComponent(
+-            buttonColor(context),
++            context.getBottomNavigationBackgroundColor(),
+             (opacity * 255).roundToInt().coerceIn(0, 255)
+         )
+         return GradientDrawable().apply {
+@@ -177,12 +172,9 @@ class TopStyle(
+         }
+     }
+ 
+-    /** The lighter color behind the bar (the color the buttons used to have). */
+     fun stripColor(context: Context): Int {
+-        return ColorUtils.setAlphaComponent(
+-            context.getBottomNavigationBackgroundColor(),
+-            (bgOpacity * 255).roundToInt().coerceIn(0, 255)
+-        )
++        val base = ColorUtils.blendARGB(context.getProperBackgroundColor(), context.getProperTextColor(), 0.07f)
++        return ColorUtils.setAlphaComponent(base, (bgOpacity * 255).roundToInt().coerceIn(0, 255))
+     }
+ 
+     fun borderColor(context: Context): Int {
+@@ -283,9 +275,37 @@ fun ViewTopBarBinding.applyTopStyle(style: TopStyle) {
+         topTitle.elevation = 0f
+     }
+ 
++    topSearch.layoutParams = FrameLayout.LayoutParams(titleWidth, titleHeight, Gravity.CENTER)
++    topSearch.setTextColor(textColor)
++    topSearch.setHintTextColor(ColorUtils.setAlphaComponent(textColor, 150))
++    topSearch.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.titleSizeSp)
++    topSearch.typeface = if (style.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
++    val searchPadding = ((if (style.showPill) 16 else 4) * context.resources.displayMetrics.density).roundToInt()
++    topSearch.setPadding(searchPadding, 0, searchPadding, 0)
++    topSearch.gravity = Gravity.CENTER_VERTICAL or when {
++        style.textPosition < 0.34f -> Gravity.START
++        style.textPosition > 0.66f -> Gravity.END
++        else -> Gravity.CENTER_HORIZONTAL
++    }
++    if (style.showPill) {
++        topSearch.background = style.fillDrawable(context, style.pillRadius)
++        style.applyShadow(topSearch)
++    } else {
++        topSearch.background = null
++        topSearch.elevation = 0f
++    }
++
+     positionTitle(style)
+ }
+ 
++/**
++ * Shows the search field in the place of the title (search mode) or the title again.
++ */
++fun ViewTopBarBinding.setSearchMode(on: Boolean) {
++    topTitle.visibility = if (on) View.GONE else View.VISIBLE
++    topSearch.visibility = if (on) View.VISIBLE else View.GONE
++}
++
+ /**
+  * Moves the title text between the start (0) and the end (100) of its space.
+  */
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/SubPageView.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/SubPageView.kt
+index ad194ba..28afed4 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/SubPageView.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/SubPageView.kt
+@@ -31,6 +31,9 @@ abstract class SubPageView(context: Context) : RelativeLayout(context) {
+ 
+     open fun showSort() {}
+ 
++    /** Called with the text of the top bar search field while this page is searching. */
++    open fun onSearchQuery(text: String) {}
++
+     abstract fun showMore(anchor: View)
+ 
+     open fun toggleSearch() {}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/TracksPageView.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/TracksPageView.kt
+index 1f274de..d89e425 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/TracksPageView.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/TracksPageView.kt
+@@ -97,12 +97,6 @@ class TracksPageView(
+             addFolderToPlaylist()
+         }
+ 
+-        binding.searchField.doAfterTextChanged { text ->
+-            if (searchOpen) {
+-                onSearchQueryChanged(text?.toString().orEmpty())
+-            }
+-        }
+-
+         refreshTracks()
+     }
+ 
+@@ -132,26 +126,23 @@ class TracksPageView(
+ 
+         onSearchOpened()
+         searchOpen = true
+-        binding.searchField.visibility = View.VISIBLE
+-        binding.searchField.requestFocus()
+-        host.getSystemService(InputMethodManager::class.java)
+-            ?.showSoftInput(binding.searchField, InputMethodManager.SHOW_IMPLICIT)
+-        topInset = (64 * resources.displayMetrics.density).toInt()
+-        applyListPadding()
++        host.showTopSearch(true)
+         host.onSubPageStateChanged()
+     }
+ 
+     private fun closeSearchField() {
+-        host.hideKeyboard()
+         searchOpen = false
+-        binding.searchField.setText("")
+-        binding.searchField.visibility = View.GONE
+         onSearchClosed()
+-        topInset = 0
+-        applyListPadding()
++        host.showTopSearch(false)
+         host.onSubPageStateChanged()
+     }
+ 
++    override fun onSearchQuery(text: String) {
++        if (searchOpen) {
++            onSearchQueryChanged(text)
++        }
++    }
++
+     private fun applyListPadding() {
+         binding.tracksList.clipToPadding = false
+         binding.tracksList.setPadding(binding.tracksList.paddingLeft, topInset, binding.tracksList.paddingRight, bottomInset)
+@@ -165,9 +156,6 @@ class TracksPageView(
+     override fun applyStyle(style: BarStyle) {
+         setBackgroundColor(host.getProperBackgroundColor())
+         val textColor = host.getProperTextColor()
+-        binding.searchField.setTextColor(textColor)
+-        binding.searchField.setHintTextColor(textColor.adjustAlpha(0.6f))
+-        binding.searchField.background = style.backgroundDrawable(host)
+         binding.tracksPlaceholder.setTextColor(textColor)
+         binding.tracksFastscroller.updateColors(host.getProperPrimaryColor())
+     }
+diff --git a/app/src/main/res/layout/activity_main.xml b/app/src/main/res/layout/activity_main.xml
+index b2c2c42..b9af6b8 100644
+--- a/app/src/main/res/layout/activity_main.xml
++++ b/app/src/main/res/layout/activity_main.xml
+@@ -74,25 +74,6 @@
+                 app:layout_constraintBottom_toBottomOf="parent"
+                 app:layout_constraintTop_toBottomOf="@+id/top_bar_space" />
+ 
+-            <EditText
+-                android:id="@+id/search_field"
+-                android:layout_width="0dp"
+-                android:layout_height="48dp"
+-                android:layout_marginStart="14dp"
+-                android:layout_marginTop="8dp"
+-                android:layout_marginEnd="14dp"
+-                android:hint="@string/bb_search_hint"
+-                android:imeOptions="actionSearch"
+-                android:importantForAutofill="no"
+-                android:inputType="text"
+-                android:maxLines="1"
+-                android:paddingStart="18dp"
+-                android:paddingEnd="18dp"
+-                android:visibility="gone"
+-                app:layout_constraintEnd_toEndOf="parent"
+-                app:layout_constraintStart_toStartOf="parent"
+-                app:layout_constraintTop_toBottomOf="@+id/top_bar_space"
+-                tools:visibility="visible" />
+ 
+             <org.fossify.musicplayer.views.TopBorderView
+                 android:id="@+id/top_bar_border"
+diff --git a/app/src/main/res/layout/view_top_bar.xml b/app/src/main/res/layout/view_top_bar.xml
+index 56943f9..7024a01 100644
+--- a/app/src/main/res/layout/view_top_bar.xml
++++ b/app/src/main/res/layout/view_top_bar.xml
+@@ -33,6 +33,19 @@
+             android:maxLines="1"
+             android:singleLine="true" />
+ 
++        <EditText
++            android:id="@+id/top_search"
++            android:layout_width="match_parent"
++            android:layout_height="48dp"
++            android:layout_gravity="center"
++            android:background="@null"
++            android:hint="@string/bb_search_hint"
++            android:imeOptions="actionSearch"
++            android:importantForAutofill="no"
++            android:inputType="text"
++            android:maxLines="1"
++            android:visibility="gone" />
++
+     </FrameLayout>
+ 
+     <TextView
+diff --git a/app/src/main/res/layout/view_tracks_page.xml b/app/src/main/res/layout/view_tracks_page.xml
+index f15c236..d1ae5ab 100644
+--- a/app/src/main/res/layout/view_tracks_page.xml
++++ b/app/src/main/res/layout/view_tracks_page.xml
+@@ -55,20 +55,5 @@
+         android:textSize="@dimen/bigger_text_size"
+         android:visibility="gone" />
+ 
+-    <EditText
+-        android:id="@+id/search_field"
+-        android:layout_width="match_parent"
+-        android:layout_height="48dp"
+-        android:layout_marginStart="14dp"
+-        android:layout_marginTop="8dp"
+-        android:layout_marginEnd="14dp"
+-        android:hint="@string/bb_search_hint"
+-        android:imeOptions="actionSearch"
+-        android:importantForAutofill="no"
+-        android:inputType="text"
+-        android:maxLines="1"
+-        android:paddingStart="18dp"
+-        android:paddingEnd="18dp"
+-        android:visibility="gone" />
+ 
+ </merge>
