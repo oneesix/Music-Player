@@ -1,0 +1,1492 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 79f242a..fa64ddb 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -113,6 +113,13 @@
+             android:label="@string/bb_bottom_bar"
+             android:parentActivityName=".activities.SettingsActivity" />
+ 
++        <activity
++            android:name=".activities.PlayerSettingsActivity"
++            android:configChanges="orientation"
++            android:exported="false"
++            android:label="@string/pl_player"
++            android:parentActivityName=".activities.SettingsActivity" />
++
+         <activity
+             android:name=".activities.EqualizerActivity"
+             android:configChanges="orientation"
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/PlayerSettingsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/PlayerSettingsActivity.kt
+new file mode 100644
+index 0000000..6b7023c
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/PlayerSettingsActivity.kt
+@@ -0,0 +1,142 @@
++package org.fossify.musicplayer.activities
++
++import android.os.Bundle
++import android.view.Gravity
++import android.widget.Button
++import android.widget.LinearLayout
++import android.widget.SeekBar
++import android.widget.TextView
++import org.fossify.commons.extensions.getProperPrimaryColor
++import org.fossify.commons.extensions.getProperTextColor
++import org.fossify.commons.extensions.updateTextColors
++import org.fossify.commons.extensions.viewBinding
++import org.fossify.commons.helpers.NavigationIcon
++import org.fossify.musicplayer.R
++import org.fossify.musicplayer.databinding.ActivityPlayerSettingsBinding
++import org.fossify.musicplayer.databinding.ItemBarSectionBinding
++import org.fossify.musicplayer.databinding.ItemBarSettingBinding
++import org.fossify.musicplayer.extensions.config
++import org.fossify.musicplayer.helpers.PlayerStyle
++
++class PlayerSettingsActivity : SimpleControllerActivity() {
++
++    private val binding by viewBinding(ActivityPlayerSettingsBinding::inflate)
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        setContentView(binding.root)
++
++        setupEdgeToEdge(padBottomSystem = listOf(binding.playerSettingsScrollview))
++        setupMaterialScrollListener(binding.playerSettingsScrollview, binding.playerSettingsAppbar)
++        buildRows()
++    }
++
++    override fun onResume() {
++        super.onResume()
++        setupTopAppBar(binding.playerSettingsAppbar, NavigationIcon.Arrow)
++    }
++
++    private fun addSection(labelRes: Int) {
++        val section = ItemBarSectionBinding.inflate(layoutInflater, binding.playerSettingsHolder, false)
++        section.barSectionLabel.setText(labelRes)
++        section.barSectionLabel.setTextColor(getProperPrimaryColor())
++        binding.playerSettingsHolder.addView(section.root)
++    }
++
++    private fun buildRows() {
++        val holder = binding.playerSettingsHolder
++        holder.removeAllViews()
++
++        var lastGroup = 0
++        PlayerStyle.settings.forEach { setting ->
++            if (setting.group != lastGroup) {
++                lastGroup = setting.group
++                addSection(setting.group)
++            }
++
++            val row = ItemBarSettingBinding.inflate(layoutInflater, holder, false)
++            row.barSettingLabel.setText(setting.label)
++
++            val current = config.getPlayerValue(setting.key, setting.def)
++            row.barSettingValue.text = PlayerStyle.format(this, setting, current)
++            row.barSettingSeekbar.max = setting.max - setting.min
++            row.barSettingSeekbar.progress = current - setting.min
++            row.barSettingSeekbar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
++                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
++                    val value = progress + setting.min
++                    config.setPlayerValue(setting.key, value)
++                    row.barSettingValue.text = PlayerStyle.format(this@PlayerSettingsActivity, setting, value)
++                }
++
++                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
++
++                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
++            })
++
++            holder.addView(row.root)
++        }
++
++        addOrderRows()
++
++        val reset = Button(this).apply {
++            setText(R.string.pl_reset_default)
++            setOnClickListener {
++                config.resetPlayerValues()
++                buildRows()
++            }
++        }
++        holder.addView(reset)
++
++        updateTextColors(holder)
++    }
++
++    private fun addOrderRows() {
++        addSection(R.string.pl_group_order)
++        val holder = binding.playerSettingsHolder
++        val order = PlayerStyle.order(this).toMutableList()
++        val pad = (16 * resources.displayMetrics.density).toInt()
++        val labels = mapOf(
++            PlayerStyle.ICON_SHUFFLE to R.string.pl_icon_shuffle,
++            PlayerStyle.ICON_QUEUE to R.string.pl_icon_queue,
++            PlayerStyle.ICON_REPEAT to R.string.pl_icon_repeat
++        )
++
++        order.forEachIndexed { index, iconId ->
++            val row = LinearLayout(this).apply {
++                orientation = LinearLayout.HORIZONTAL
++                gravity = Gravity.CENTER_VERTICAL
++                setPadding(pad, pad / 4, pad, pad / 4)
++            }
++
++            val label = TextView(this).apply {
++                text = "${index + 1}. ${getString(labels.getValue(iconId))}"
++                setTextColor(getProperTextColor())
++                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
++            }
++            row.addView(label)
++
++            val up = Button(this).apply {
++                text = "\u25B2"
++                contentDescription = getString(R.string.pl_move_up)
++                isEnabled = index > 0
++                setOnClickListener { moveIcon(order, index, index - 1) }
++            }
++            val down = Button(this).apply {
++                text = "\u25BC"
++                contentDescription = getString(R.string.pl_move_down)
++                isEnabled = index < order.size - 1
++                setOnClickListener { moveIcon(order, index, index + 1) }
++            }
++            row.addView(up)
++            row.addView(down)
++            holder.addView(row)
++        }
++    }
++
++    private fun moveIcon(order: MutableList<Int>, from: Int, to: Int) {
++        val item = order.removeAt(from)
++        order.add(to, item)
++        config.playerIconOrder = order.joinToString(",")
++        buildRows()
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt
+index 333b608..310b43e 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt
+@@ -40,6 +40,7 @@ class SettingsActivity : SimpleControllerActivity() {
+         setupCustomizeWidgetColors()
+         setupTopBar()
+         setupBottomBar()
++        setupPlayerSettings()
+         setupUseEnglish()
+         setupLanguage()
+         setupManageExcludedFolders()
+@@ -84,6 +85,12 @@ class SettingsActivity : SimpleControllerActivity() {
+         }
+     }
+ 
++    private fun setupPlayerSettings() {
++        binding.settingsPlayerHolder.setOnClickListener {
++            startActivity(Intent(this, PlayerSettingsActivity::class.java))
++        }
++    }
++
+     private fun setupUseEnglish() = binding.apply {
+         settingsUseEnglishHolder.beVisibleIf((config.wasUseEnglishToggled || Locale.getDefault().language != "en") && !isTiramisuPlus())
+         settingsUseEnglish.isChecked = config.useEnglish
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+index 2b82616..421b5f4 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+@@ -1,7 +1,29 @@
+ package org.fossify.musicplayer.activities
+ 
+ import android.annotation.SuppressLint
++import android.content.Context
+ import android.content.Intent
++import android.content.res.ColorStateList
++import android.graphics.Color
++import android.graphics.Outline
++import android.graphics.drawable.GradientDrawable
++import android.media.AudioManager
++import android.os.Build
++import android.util.TypedValue
++import android.view.Gravity
++import android.view.View
++import android.view.ViewGroup
++import android.view.ViewOutlineProvider
++import android.widget.ImageView
++import android.widget.LinearLayout
++import androidx.appcompat.widget.PopupMenu
++import androidx.core.graphics.ColorUtils
++import androidx.core.widget.TextViewCompat
++import org.fossify.commons.extensions.beVisibleIf
++import org.fossify.musicplayer.extensions.addTracksToPlaylist
++import org.fossify.musicplayer.extensions.shareFiles
++import org.fossify.musicplayer.helpers.PlayerStyle
++import kotlin.math.roundToInt
+ import android.graphics.drawable.BitmapDrawable
+ import android.graphics.drawable.Drawable
+ import android.os.Bundle
+@@ -86,13 +108,21 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+ 
+     private val binding by viewBinding(ActivityTrackBinding::inflate)
+ 
++    private var isVolumeTouching = false
++    private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
++
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+         setContentView(binding.root)
+-        setupEdgeToEdge(padBottomSystem = listOf(binding.nextTrackHolder))
++        setupEdgeToEdge(
++            padTopSystem = listOf(binding.activityTrackColumn),
++            padBottomSystem = listOf(binding.activityTrackHolder)
++        )
+         nextTrackPlaceholder =
+             resources.getColoredDrawableWithColor(R.drawable.ic_headset, getProperTextColor())
+         setupButtons()
++        setupPlayerExtras()
++        applyPlayerStyle()
+         setupFlingListener()
+ 
+         binding.apply {
+@@ -123,6 +153,8 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+         updateTextColors(binding.activityTrackHolder)
+         binding.activityTrackTitle.setTextColor(getProperTextColor())
+         binding.activityTrackArtist.setTextColor(getProperTextColor())
++        applyPlayerStyle()
++        syncVolume()
+         updatePlayerState()
+         updateTrackInfo()
+     }
+@@ -153,6 +185,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+         val track = item?.toTrack() ?: return
+ 
+         setupTopArt(track)
++        updateLikeButton(item?.mediaId)
+         binding.apply {
+             activityTrackTitle.text = track.title
+             activityTrackArtist.text = track.artist
+@@ -202,9 +235,252 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+         }
+     }
+ 
++    private fun setupPlayerExtras() {
++        binding.apply {
++            activityTrackQueue.setOnClickListener {
++                startActivity(Intent(applicationContext, QueueActivity::class.java))
++            }
++            activityTrackLike.setOnClickListener { toggleLike() }
++            activityTrackMore.setOnClickListener { showMoreMenu(it) }
++        }
++        setupVolume()
++    }
++
++    private fun updateLikeButton(mediaId: String?) {
++        val liked = mediaId != null && config.likedTrackIds.contains(mediaId)
++        binding.activityTrackLike.apply {
++            setImageResource(if (liked) R.drawable.ic_player_star_filled else R.drawable.ic_player_star)
++            applyColorFilter(if (liked) getProperPrimaryColor() else getProperTextColor())
++            contentDescription = getString(if (liked) R.string.pl_unlike else R.string.pl_like)
++        }
++    }
++
++    private fun toggleLike() {
++        val id = PlaybackService.currentMediaItem?.mediaId ?: return
++        val liked = config.likedTrackIds.toMutableSet()
++        val nowLiked = if (liked.contains(id)) {
++            liked.remove(id)
++            false
++        } else {
++            liked.add(id)
++            true
++        }
++
++        config.likedTrackIds = liked
++        toast(if (nowLiked) R.string.pl_liked else R.string.pl_unliked)
++        updateLikeButton(id)
++    }
++
++    private fun showMoreMenu(anchor: View) {
++        val track = PlaybackService.currentMediaItem?.toTrack() ?: return
++        PopupMenu(this, anchor).apply {
++            menuInflater.inflate(R.menu.menu_player_more, menu)
++            setOnMenuItemClickListener { menuItem ->
++                when (menuItem.itemId) {
++                    R.id.player_share -> {
++                        shareFiles(listOf(track))
++                        true
++                    }
++
++                    R.id.player_add_to_playlist -> {
++                        addTracksToPlaylist(listOf(track)) { toast(R.string.pl_added_to_playlist) }
++                        true
++                    }
++
++                    else -> false
++                }
++            }
++            show()
++        }
++    }
++
++    private fun setupVolume() {
++        volumeControlStream = AudioManager.STREAM_MUSIC
++        binding.apply {
++            activityTrackVolume.max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
++            syncVolume()
++            activityTrackVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
++                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
++                    if (fromUser) {
++                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0)
++                    }
++                }
++
++                override fun onStartTrackingTouch(seekBar: SeekBar) {
++                    isVolumeTouching = true
++                }
++
++                override fun onStopTrackingTouch(seekBar: SeekBar) {
++                    isVolumeTouching = false
++                }
++            })
++            activityTrackVolumeLow.setOnClickListener { setVolume(0) }
++            activityTrackVolumeHigh.setOnClickListener { setVolume(activityTrackVolume.max) }
++        }
++    }
++
++    private fun setVolume(volume: Int) {
++        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0)
++        syncVolume()
++    }
++
++    private fun syncVolume() {
++        if (!isVolumeTouching) {
++            binding.activityTrackVolume.progress = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
++        }
++    }
++
++    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
++
++    private fun View.moveBy(x: Int, y: Int) {
++        translationX = dp(x).toFloat()
++        translationY = dp(y).toFloat()
++    }
++
++    private fun View.setRowMargins(top: Int, sides: Int) {
++        (layoutParams as? ViewGroup.MarginLayoutParams)?.let {
++            it.topMargin = top
++            it.marginStart = sides
++            it.marginEnd = sides
++            layoutParams = it
++        }
++    }
++
++    private fun View.setViewHeight(height: Int) {
++        layoutParams = layoutParams.also { it.height = height }
++    }
++
++    private fun horizontalGravity(position: Int) = when (position) {
++        0 -> Gravity.START
++        2 -> Gravity.END
++        else -> Gravity.CENTER_HORIZONTAL
++    }
++
++    private fun applyPlayerStyle() {
++        val s = PlayerStyle.values(this)
++        val textColor = getProperTextColor()
++        val side = dp(s["side_padding"])
++        val gap = dp(s["rows_gap"])
++
++        binding.apply {
++            // album art
++            val albumPx = min(dp(s["album_size"]), resources.displayMetrics.widthPixels - side * 2)
++            (activityTrackAlbumCard.layoutParams as LinearLayout.LayoutParams).also {
++                it.width = albumPx
++                it.height = albumPx
++                it.gravity = horizontalGravity(s["album_position"])
++                it.setMargins(side, dp(s["pad_top"]) + dp(s["album_padding"]), side, dp(s["album_padding"]))
++                activityTrackAlbumCard.layoutParams = it
++            }
++            val radiusPx = dp(s["album_radius"]).toFloat()
++            val strokePx = (s["album_outline_width"] / 10f * resources.displayMetrics.density).roundToInt()
++            activityTrackAlbumCard.apply {
++                background = GradientDrawable().apply {
++                    setColor(getProperBackgroundColor())
++                    cornerRadius = radiusPx
++                    setStroke(strokePx, ColorUtils.setAlphaComponent(textColor, 255 * s["album_outline_strength"] / 100))
++                }
++                setPadding(strokePx, strokePx, strokePx, strokePx)
++                clipToOutline = true
++                outlineProvider = object : ViewOutlineProvider() {
++                    override fun getOutline(view: View, outline: Outline) {
++                        outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
++                    }
++                }
++                elevation = dp(s["album_shadow_size"]).toFloat()
++                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
++                    val shadowColor = Color.argb(255 * s["album_shadow_strength"] / 100, 0, 0, 0)
++                    outlineAmbientShadowColor = shadowColor
++                    outlineSpotShadowColor = shadowColor
++                }
++            }
++            activityTrackAlbumCard.moveBy(s["album_x"], s["album_y"])
++
++            // title, artist, like and more
++            activityTrackInfoRow.setRowMargins(dp(s["pad_title_top"]), side)
++            val textPad = dp(s["pad_text_sides"])
++            activityTrackTitle.apply {
++                setTextSize(TypedValue.COMPLEX_UNIT_SP, s["title_size"].toFloat())
++                gravity = horizontalGravity(s["title_position"])
++                setPadding(textPad, 0, textPad, 0)
++                moveBy(s["title_x"], s["title_y"])
++            }
++            activityTrackArtist.apply {
++                setTextSize(TypedValue.COMPLEX_UNIT_SP, s["artist_size"].toFloat())
++                gravity = horizontalGravity(s["artist_position"])
++                setPadding(textPad, 0, textPad, 0)
++                moveBy(s["artist_x"], s["artist_y"])
++            }
++
++            val likeIcon = dp(s["icon_like"])
++            val circle = (likeIcon * 1.6f).roundToInt()
++            val circlePad = (circle - likeIcon) / 2
++            listOf(activityTrackLike, activityTrackMore).forEach { button ->
++                button.layoutParams = button.layoutParams.also {
++                    it.width = circle
++                    it.height = circle
++                }
++                button.setPadding(circlePad, circlePad, circlePad, circlePad)
++                button.background = GradientDrawable().apply {
++                    shape = GradientDrawable.OVAL
++                    setColor(ColorUtils.setAlphaComponent(textColor, 40))
++                }
++            }
++            activityTrackMore.applyColorFilter(textColor)
++            activityTrackLike.moveBy(s["like_x"], s["like_y"])
++            activityTrackMore.moveBy(s["more_x"], s["more_y"])
++            updateLikeButton(PlaybackService.currentMediaItem?.mediaId)
++
++            // lyrics line (lyrics are not supported yet)
++            val lyricsPad = dp(s["pad_lyrics_sides"])
++            activityTrackLyrics.apply {
++                setRowMargins(dp(s["pad_lyrics_top"]), side)
++                setTextSize(TypedValue.COMPLEX_UNIT_SP, s["lyrics_size"].toFloat())
++                setPadding(lyricsPad, 0, lyricsPad, 0)
++                setTextColor(textColor)
++                alpha = 0.8f
++                TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(textColor))
++                moveBy(s["lyrics_x"], s["lyrics_y"])
++            }
++
++            // progress bar, times and speed
++            activityTrackProgressRow.setRowMargins(gap / 2, side + dp(s["pad_progress_sides"]))
++            activityTrackProgressRow.moveBy(s["progress_x"], s["progress_y"])
++            val showSpeed = s["show_speed"] == 1
++            activityTrackSpeed.beVisibleIf(showSpeed)
++            activityTrackSpeedIcon.beVisibleIf(showSpeed)
++            activityTrackSpeedClickArea.beVisibleIf(showSpeed)
++
++            // previous, play, next
++            val controlsSize = dp(s["icon_controls"])
++            activityTrackControlsRow.setRowMargins(gap, side + dp(s["pad_controls_sides"]))
++            activityTrackControlsRow.moveBy(s["controls_x"], s["controls_y"])
++            activityTrackPrevious.setViewHeight(controlsSize)
++            activityTrackNext.setViewHeight(controlsSize)
++            activityTrackPlayPause.setViewHeight((controlsSize * 1.25f).roundToInt())
++
++            // volume
++            activityTrackVolumeRow.setRowMargins(gap, side + dp(s["pad_volume_sides"]))
++            activityTrackVolumeRow.moveBy(s["volume_x"], s["volume_y"])
++            activityTrackVolumeLow.applyColorFilter(textColor)
++            activityTrackVolumeHigh.applyColorFilter(textColor)
++
++            // bottom icons: shuffle, queue and repeat in the chosen order
++            val bottomSize = dp(s["icon_bottom"])
++            val bottomViews = listOf(activityTrackToggleShuffle, activityTrackQueue, activityTrackPlaybackSetting)
++            bottomViews.forEach { it.setViewHeight(bottomSize + dp(12)) }
++            activityTrackBottomRow.removeAllViews()
++            PlayerStyle.order(this@TrackActivity).forEach { activityTrackBottomRow.addView(bottomViews[it]) }
++            (activityTrackBottomRow.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = dp(s["pad_bottom"])
++            activityTrackBottomRow.setRowMargins(gap, side + dp(s["pad_bottom_sides"]))
++            activityTrackBottomRow.moveBy(s["bottom_x"], s["bottom_y"])
++            activityTrackQueue.applyColorFilter(textColor)
++        }
++    }
++
+     private fun setupNextTrackInfo(item: MediaItem?) {
+         val track = item?.toTrack()
+-        if (track == null) {
++        if (track == null || PlayerStyle.values(this)["show_next"] == 0) {
+             binding.nextTrackHolder.beGone()
+             return
+         }
+@@ -247,32 +523,27 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+ 
+     private fun setupTopArt(track: Track) {
+         getTrackCoverArt(track) { coverArt ->
+-            var wantedHeight = resources.getCoverArtHeight()
+-            wantedHeight = min(wantedHeight, realScreenSize.y / 2)
+-            val wantedWidth = realScreenSize.x
++            val albumSize = binding.activityTrackAlbumCard.layoutParams.width
++            val wantedSize = if (albumSize > 0) albumSize else min(resources.getCoverArtHeight(), realScreenSize.x)
+ 
+             // change cover image manually only once loaded successfully to avoid blinking at fails and placeholders
+             loadGlideResource(
+                 model = coverArt,
+-                // show full "audiobook" covers
+-                options = RequestOptions().fitCenter(),
+-                size = Size(wantedWidth, wantedHeight),
++                options = RequestOptions().centerCrop(),
++                size = Size(wantedSize, wantedSize),
+                 onLoadFailed = {
+                     val drawable = resources.getDrawable(R.drawable.ic_headset)
+-                    val placeholder = getResizedDrawable(drawable, wantedHeight)
++                    val placeholder = getResizedDrawable(drawable, wantedSize)
+                     placeholder.applyColorFilter(getProperTextColor())
+ 
+                     runOnUiThread {
++                        binding.activityTrackImage.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                         binding.activityTrackImage.setImageDrawable(placeholder)
+                     }
+                 },
+                 onResourceReady = {
+-                    val coverHeight = it.intrinsicHeight
+-                    if (coverHeight > 0 && binding.activityTrackImage.height != coverHeight) {
+-                        binding.activityTrackImage.layoutParams.height = coverHeight
+-                    }
+-
+                     runOnUiThread {
++                        binding.activityTrackImage.scaleType = ImageView.ScaleType.CENTER_CROP
+                         binding.activityTrackImage.setImageDrawable(it)
+                     }
+                 }
+@@ -474,6 +745,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+     }
+ 
+     private fun updateProgress(currentPosition: Long) {
++        syncVolume()
+         binding.activityTrackProgressbar.progress =
+             currentPosition.milliseconds.inWholeSeconds.toInt()
+     }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+index cafb77a..4d1665f 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+@@ -170,4 +170,25 @@ class Config(context: Context) : BaseConfig(context) {
+         BottomBarStyle.settings.forEach { editor.remove("bottom_bar_${it.key}") }
+         editor.apply()
+     }
++
++    fun getPlayerValue(key: String, default: Int) = prefs.getInt("player_$key", default)
++
++    fun setPlayerValue(key: String, value: Int) {
++        prefs.edit().putInt("player_$key", value).apply()
++    }
++
++    var playerIconOrder: String
++        get() = prefs.getString("player_icon_order", PlayerStyle.DEFAULT_ORDER) ?: PlayerStyle.DEFAULT_ORDER
++        set(value) = prefs.edit().putString("player_icon_order", value).apply()
++
++    var likedTrackIds: Set<String>
++        get() = prefs.getStringSet("liked_track_ids", emptySet()) ?: emptySet()
++        set(value) = prefs.edit().putStringSet("liked_track_ids", HashSet(value)).apply()
++
++    fun resetPlayerValues() {
++        val editor = prefs.edit()
++        PlayerStyle.settings.forEach { editor.remove("player_${it.key}") }
++        editor.remove("player_icon_order")
++        editor.apply()
++    }
+ }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/PlayerStyle.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/PlayerStyle.kt
+new file mode 100644
+index 0000000..5b4e04d
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/PlayerStyle.kt
+@@ -0,0 +1,104 @@
++package org.fossify.musicplayer.helpers
++
++import android.content.Context
++import org.fossify.musicplayer.R
++import org.fossify.musicplayer.extensions.config
++import java.util.Locale
++
++class PlayerValues(private val values: Map<String, Int>) {
++    operator fun get(key: String): Int = values[key] ?: 0
++}
++
++object PlayerStyle {
++    const val UNIT_POS = "pos"
++    const val UNIT_ONOFF = "onoff"
++    const val KEY_ALBUM_OUTLINE_WIDTH = "album_outline_width"
++    const val DEFAULT_ORDER = "0,1,2"
++
++    const val ICON_SHUFFLE = 0
++    const val ICON_QUEUE = 1
++    const val ICON_REPEAT = 2
++
++    val settings = listOf(
++        BarSetting("album_size", R.string.pl_album_size, 160, 400, 320, " dp", R.string.pl_group_album),
++        BarSetting("album_radius", R.string.pl_album_radius, 0, 60, 22, " dp", R.string.pl_group_album),
++        BarSetting("album_outline_width", R.string.pl_album_outline_width, 0, 100, 0, " dp", R.string.pl_group_album),
++        BarSetting("album_outline_strength", R.string.pl_album_outline_strength, 0, 100, 25, "%", R.string.pl_group_album),
++        BarSetting("album_padding", R.string.pl_album_padding, 0, 40, 6, " dp", R.string.pl_group_album),
++        BarSetting("album_shadow_size", R.string.pl_album_shadow_size, 0, 40, 14, " dp", R.string.pl_group_album),
++        BarSetting("album_shadow_strength", R.string.pl_album_shadow_strength, 0, 100, 40, "%", R.string.pl_group_album),
++        BarSetting("album_position", R.string.pl_album_position, 0, 2, 1, "pos", R.string.pl_group_album),
++        BarSetting("title_size", R.string.pl_title_size, 14, 34, 24, " sp", R.string.pl_group_text),
++        BarSetting("artist_size", R.string.pl_artist_size, 10, 30, 18, " sp", R.string.pl_group_text),
++        BarSetting("lyrics_size", R.string.pl_lyrics_size, 12, 26, 16, " sp", R.string.pl_group_text),
++        BarSetting("title_position", R.string.pl_title_position, 0, 2, 0, "pos", R.string.pl_group_text),
++        BarSetting("artist_position", R.string.pl_artist_position, 0, 2, 0, "pos", R.string.pl_group_text),
++        BarSetting("icon_like", R.string.pl_icon_like, 16, 40, 24, " dp", R.string.pl_group_icons),
++        BarSetting("icon_controls", R.string.pl_icon_controls, 20, 56, 36, " dp", R.string.pl_group_icons),
++        BarSetting("icon_bottom", R.string.pl_icon_bottom, 16, 40, 26, " dp", R.string.pl_group_icons),
++        BarSetting("rows_gap", R.string.pl_rows_gap, 6, 60, 24, " dp", R.string.pl_group_icons),
++        BarSetting("show_speed", R.string.pl_show_speed, 0, 1, 1, "onoff", R.string.pl_group_icons),
++        BarSetting("show_next", R.string.pl_show_next, 0, 1, 0, "onoff", R.string.pl_group_icons),
++        BarSetting("side_padding", R.string.pl_side_padding, 10, 40, 22, " dp", R.string.pl_group_padding),
++        BarSetting("pad_top", R.string.pl_pad_top, 0, 60, 16, " dp", R.string.pl_group_padding),
++        BarSetting("pad_bottom", R.string.pl_pad_bottom, 0, 60, 14, " dp", R.string.pl_group_padding),
++        BarSetting("pad_title_top", R.string.pl_pad_title_top, 0, 50, 18, " dp", R.string.pl_group_padding),
++        BarSetting("pad_text_sides", R.string.pl_pad_text_sides, 0, 40, 0, " dp", R.string.pl_group_padding),
++        BarSetting("pad_lyrics_top", R.string.pl_pad_lyrics_top, 0, 50, 16, " dp", R.string.pl_group_padding),
++        BarSetting("pad_lyrics_sides", R.string.pl_pad_lyrics_sides, 0, 40, 0, " dp", R.string.pl_group_padding),
++        BarSetting("pad_progress_sides", R.string.pl_pad_progress_sides, 0, 40, 0, " dp", R.string.pl_group_padding),
++        BarSetting("pad_controls_sides", R.string.pl_pad_controls_sides, 0, 60, 0, " dp", R.string.pl_group_padding),
++        BarSetting("pad_volume_sides", R.string.pl_pad_volume_sides, 0, 40, 0, " dp", R.string.pl_group_padding),
++        BarSetting("pad_bottom_sides", R.string.pl_pad_bottom_sides, 0, 40, 0, " dp", R.string.pl_group_padding),
++        BarSetting("album_x", R.string.pl_album_x, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("album_y", R.string.pl_album_y, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("title_x", R.string.pl_title_x, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("title_y", R.string.pl_title_y, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("artist_x", R.string.pl_artist_x, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("artist_y", R.string.pl_artist_y, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("like_x", R.string.pl_like_x, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("like_y", R.string.pl_like_y, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("more_x", R.string.pl_more_x, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("more_y", R.string.pl_more_y, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("lyrics_x", R.string.pl_lyrics_x, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("lyrics_y", R.string.pl_lyrics_y, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("progress_x", R.string.pl_progress_x, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("progress_y", R.string.pl_progress_y, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("controls_x", R.string.pl_controls_x, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("controls_y", R.string.pl_controls_y, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("volume_x", R.string.pl_volume_x, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("volume_y", R.string.pl_volume_y, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("bottom_x", R.string.pl_bottom_x, -100, 100, 0, " dp", R.string.pl_group_position),
++        BarSetting("bottom_y", R.string.pl_bottom_y, -100, 100, 0, " dp", R.string.pl_group_position),
++    )
++
++    fun values(context: Context): PlayerValues {
++        val cfg = context.config
++        return PlayerValues(settings.associate { it.key to cfg.getPlayerValue(it.key, it.def) })
++    }
++
++    fun order(context: Context): List<Int> {
++        val parsed = context.config.playerIconOrder.split(",").mapNotNull { it.trim().toIntOrNull() }
++        return if (parsed.sorted() == listOf(ICON_SHUFFLE, ICON_QUEUE, ICON_REPEAT)) {
++            parsed
++        } else {
++            listOf(ICON_SHUFFLE, ICON_QUEUE, ICON_REPEAT)
++        }
++    }
++
++    fun format(context: Context, setting: BarSetting, value: Int): String {
++        return when {
++            setting.unit == UNIT_POS -> context.getString(
++                when (value) {
++                    0 -> R.string.pl_left
++                    2 -> R.string.pl_right
++                    else -> R.string.pl_center
++                }
++            )
++
++            setting.unit == UNIT_ONOFF -> context.getString(if (value == 0) R.string.pl_off else R.string.pl_on)
++            setting.key == KEY_ALBUM_OUTLINE_WIDTH -> String.format(Locale.US, "%.1f dp", value / 10f)
++            else -> "$value${setting.unit}"
++        }
++    }
++}
+diff --git a/app/src/main/res/drawable/ic_player_chevron.xml b/app/src/main/res/drawable/ic_player_chevron.xml
+new file mode 100644
+index 0000000..4d4d46f
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_player_chevron.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_player_queue.xml b/app/src/main/res/drawable/ic_player_queue.xml
+new file mode 100644
+index 0000000..94eed3e
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_player_queue.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M3,13h2v-2H3v2zM3,17h2v-2H3v2zM3,9h2V7H3v2zM7,13h14v-2H7v2zM7,17h14v-2H7v2zM7,7v2h14V7H7z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_player_star.xml b/app/src/main/res/drawable/ic_player_star.xml
+new file mode 100644
+index 0000000..66dd739
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_player_star.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M22,9.24l-7.19,-0.62L12,2 9.19,8.63 2,9.24l5.46,4.73L5.82,21 12,17.27 18.18,21l-1.63,-7.03L22,9.24zM12,15.4l-3.76,2.27 1,-4.28 -3.32,-2.88 4.38,-0.38L12,6.1l1.71,4.04 4.38,0.38 -3.32,2.88 1,4.28L12,15.4z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_player_star_filled.xml b/app/src/main/res/drawable/ic_player_star_filled.xml
+new file mode 100644
+index 0000000..cf19f9a
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_player_star_filled.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M12,17.27L18.18,21l-1.64,-7.03L22,9.24l-7.19,-0.61L12,2 9.19,8.63 2,9.24l5.46,4.73L5.82,21z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_player_volume_high.xml b/app/src/main/res/drawable/ic_player_volume_high.xml
+new file mode 100644
+index 0000000..f21aa21
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_player_volume_high.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M3,9v6h4l5,5V4L7,9H3zM16.5,12c0,-1.77 -1.02,-3.29 -2.5,-4.03v8.05c1.48,-0.73 2.5,-2.25 2.5,-4.02zM14,3.23v2.06c2.89,0.86 5,3.54 5,6.71s-2.11,5.85 -5,6.71v2.06c4.01,-0.91 7,-4.49 7,-8.77s-2.99,-7.86 -7,-8.77z" />
++</vector>
+diff --git a/app/src/main/res/drawable/ic_player_volume_low.xml b/app/src/main/res/drawable/ic_player_volume_low.xml
+new file mode 100644
+index 0000000..5696ad4
+--- /dev/null
++++ b/app/src/main/res/drawable/ic_player_volume_low.xml
+@@ -0,0 +1,10 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="24"
++    android:viewportHeight="24">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M7,9v6h4l5,5V4l-5,5z" />
++</vector>
+diff --git a/app/src/main/res/layout/activity_player_settings.xml b/app/src/main/res/layout/activity_player_settings.xml
+new file mode 100644
+index 0000000..f52a4fc
+--- /dev/null
++++ b/app/src/main/res/layout/activity_player_settings.xml
+@@ -0,0 +1,38 @@
++<?xml version="1.0" encoding="utf-8"?>
++<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:id="@+id/player_settings_coordinator"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent">
++
++    <org.fossify.commons.views.MyAppBarLayout
++        android:id="@+id/player_settings_appbar"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content">
++
++        <com.google.android.material.appbar.MaterialToolbar
++            android:id="@+id/player_settings_toolbar"
++            android:layout_width="match_parent"
++            android:layout_height="?attr/actionBarSize"
++            android:background="@color/color_primary"
++            app:title="@string/pl_player"
++            app:titleTextAppearance="@style/AppTheme.ActionBar.TitleTextStyle" />
++
++    </org.fossify.commons.views.MyAppBarLayout>
++
++    <androidx.core.widget.NestedScrollView
++        android:id="@+id/player_settings_scrollview"
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:fillViewport="true"
++        android:scrollbars="none"
++        app:layout_behavior="@string/appbar_scrolling_view_behavior">
++
++        <LinearLayout
++            android:id="@+id/player_settings_holder"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:orientation="vertical" />
++
++    </androidx.core.widget.NestedScrollView>
++</androidx.coordinatorlayout.widget.CoordinatorLayout>
+diff --git a/app/src/main/res/layout/activity_settings.xml b/app/src/main/res/layout/activity_settings.xml
+index 112158a..597e2ec 100644
+--- a/app/src/main/res/layout/activity_settings.xml
++++ b/app/src/main/res/layout/activity_settings.xml
+@@ -121,6 +121,23 @@
+ 
+             </androidx.constraintlayout.widget.ConstraintLayout>
+ 
++            <androidx.constraintlayout.widget.ConstraintLayout
++                android:id="@+id/settings_player_holder"
++                style="@style/SettingsHolderTextViewOneLinerStyle"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content">
++
++                <org.fossify.commons.views.MyTextView
++                    android:id="@+id/settings_player_label"
++                    style="@style/SettingsTextLabelStyle"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:text="@string/pl_player"
++                    app:layout_constraintStart_toStartOf="parent"
++                    app:layout_constraintTop_toTopOf="parent" />
++
++            </androidx.constraintlayout.widget.ConstraintLayout>
++
+             <include
+                 android:id="@+id/settings_appearance_divider"
+                 layout="@layout/divider" />
+diff --git a/app/src/main/res/layout/activity_track.xml b/app/src/main/res/layout/activity_track.xml
+index b15b8e3..1fd4012 100644
+--- a/app/src/main/res/layout/activity_track.xml
++++ b/app/src/main/res/layout/activity_track.xml
+@@ -13,212 +13,299 @@
+         android:layout_height="wrap_content"
+         tools:ignore="HardcodedText">
+ 
+-        <ImageView
+-            android:id="@+id/activity_track_image"
+-            android:layout_width="match_parent"
+-            android:layout_height="@dimen/top_art_height"
+-            android:adjustViewBounds="true"
+-            android:contentDescription="@string/album"
+-            android:src="@drawable/ic_headset"
+-            app:layout_constraintStart_toStartOf="parent"
+-            app:layout_constraintTop_toTopOf="parent" />
+-
+-        <ImageView
+-            android:id="@+id/activity_track_top_shadow"
+-            android:layout_width="match_parent"
+-            android:layout_height="@dimen/top_shadow_height"
+-            android:background="@drawable/gradient_background_flipped"
+-            android:contentDescription="@null"
+-            app:layout_constraintStart_toStartOf="parent"
+-            app:layout_constraintTop_toTopOf="parent" />
+-
+-        <org.fossify.commons.views.MyTextView
+-            android:id="@+id/activity_track_progress_current"
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:background="?attr/selectableItemBackgroundBorderless"
+-            android:maxLines="1"
+-            android:paddingStart="@dimen/normal_margin"
+-            android:paddingTop="@dimen/normal_margin"
+-            android:paddingEnd="@dimen/medium_margin"
+-            android:paddingBottom="@dimen/normal_margin"
+-            android:text="00:00"
+-            app:layout_constraintStart_toStartOf="parent"
+-            app:layout_constraintTop_toBottomOf="@+id/activity_track_progressbar" />
+-
+-        <org.fossify.commons.views.MySeekBar
+-            android:id="@+id/activity_track_progressbar"
++        <LinearLayout
++            android:id="@+id/activity_track_column"
+             android:layout_width="0dp"
+             android:layout_height="wrap_content"
+-            android:layout_marginStart="@dimen/activity_margin"
+-            android:layout_marginTop="@dimen/medium_margin"
+-            android:layout_marginEnd="@dimen/activity_margin"
+-            android:clickable="true"
+-            android:focusable="true"
+-            android:paddingTop="@dimen/normal_margin"
+-            android:paddingBottom="@dimen/medium_margin"
++            android:orientation="vertical"
++            app:layout_constraintBottom_toTopOf="@+id/next_track_holder"
+             app:layout_constraintEnd_toEndOf="parent"
+             app:layout_constraintStart_toStartOf="parent"
+-            app:layout_constraintTop_toBottomOf="@+id/activity_track_image" />
++            app:layout_constraintTop_toTopOf="parent"
++            app:layout_constraintVertical_chainStyle="spread_inside">
+ 
+-        <ImageView
+-            android:id="@+id/activity_track_speed_icon"
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:scaleType="fitEnd"
+-            android:src="@drawable/ic_playback_speed_vector"
+-            app:layout_constraintBottom_toBottomOf="@+id/activity_track_speed"
+-            app:layout_constraintEnd_toStartOf="@+id/activity_track_speed"
+-            app:layout_constraintHorizontal_chainStyle="packed"
+-            app:layout_constraintStart_toStartOf="parent"
+-            app:layout_constraintTop_toBottomOf="@+id/activity_track_progressbar" />
++            <FrameLayout
++                android:id="@+id/activity_track_album_card"
++                android:layout_width="320dp"
++                android:layout_height="320dp"
++                android:layout_gravity="center_horizontal"
++                android:elevation="14dp">
+ 
+-        <org.fossify.commons.views.MyTextView
+-            android:id="@+id/activity_track_speed"
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:gravity="start"
+-            android:paddingTop="@dimen/normal_margin"
+-            android:paddingBottom="@dimen/normal_margin"
+-            app:layout_constraintEnd_toEndOf="parent"
+-            app:layout_constraintStart_toEndOf="@+id/activity_track_speed_icon"
+-            app:layout_constraintTop_toBottomOf="@+id/activity_track_progressbar"
+-            tools:ignore="RtlHardcoded"
+-            tools:text="1x" />
++                <ImageView
++                    android:id="@+id/activity_track_image"
++                    android:layout_width="match_parent"
++                    android:layout_height="match_parent"
++                    android:contentDescription="@string/album"
++                    android:scaleType="centerCrop"
++                    android:src="@drawable/ic_headset" />
+ 
+-        <ImageView
+-            android:id="@+id/activity_track_speed_click_area"
+-            android:layout_width="@dimen/bottom_bar_height"
+-            android:layout_height="@dimen/bottom_bar_height"
+-            android:layout_marginStart="@dimen/activity_margin"
+-            android:background="?attr/selectableItemBackgroundBorderless"
+-            app:layout_constraintEnd_toEndOf="parent"
+-            app:layout_constraintStart_toStartOf="parent"
+-            app:layout_constraintTop_toBottomOf="@+id/activity_track_progressbar" />
++            </FrameLayout>
+ 
+-        <org.fossify.commons.views.MyTextView
+-            android:id="@+id/activity_track_progress_max"
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:background="?attr/selectableItemBackgroundBorderless"
+-            android:maxLines="1"
+-            android:paddingStart="@dimen/medium_margin"
+-            android:paddingTop="@dimen/normal_margin"
+-            android:paddingEnd="@dimen/normal_margin"
+-            android:paddingBottom="@dimen/normal_margin"
+-            android:text="00:00"
+-            app:layout_constraintEnd_toEndOf="parent"
+-            app:layout_constraintTop_toBottomOf="@+id/activity_track_progressbar" />
++            <androidx.constraintlayout.widget.ConstraintLayout
++                android:id="@+id/activity_track_info_row"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content">
+ 
+-        <org.fossify.musicplayer.views.MarqueeTextView
+-            android:id="@+id/activity_track_title"
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:width="800dp"
+-            android:fadingEdge="horizontal"
+-            android:gravity="center"
+-            android:paddingStart="@dimen/activity_margin"
+-            android:paddingEnd="@dimen/activity_margin"
+-            android:scrollHorizontally="true"
+-            android:textSize="@dimen/extra_big_text_size"
+-            app:layout_constraintBottom_toTopOf="@+id/activity_track_artist"
+-            app:layout_constraintEnd_toEndOf="parent"
+-            app:layout_constraintStart_toStartOf="parent"
+-            app:layout_constraintTop_toBottomOf="@+id/activity_track_progress_current"
+-            tools:text="Track title" />
++                <org.fossify.musicplayer.views.MarqueeTextView
++                    android:id="@+id/activity_track_title"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:fadingEdge="horizontal"
++                    android:gravity="start"
++                    android:scrollHorizontally="true"
++                    android:textSize="@dimen/extra_big_text_size"
++                    app:layout_constraintBottom_toTopOf="@+id/activity_track_artist"
++                    app:layout_constraintEnd_toStartOf="@+id/activity_track_like"
++                    app:layout_constraintStart_toStartOf="parent"
++                    app:layout_constraintTop_toTopOf="parent"
++                    app:layout_constraintVertical_chainStyle="packed"
++                    tools:text="Track title" />
+ 
+-        <org.fossify.musicplayer.views.MarqueeTextView
+-            android:id="@+id/activity_track_artist"
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:width="800dp"
+-            android:alpha="0.8"
+-            android:fadingEdge="horizontal"
+-            android:gravity="center"
+-            android:paddingStart="@dimen/activity_margin"
+-            android:paddingEnd="@dimen/activity_margin"
+-            android:scrollHorizontally="true"
+-            android:textSize="@dimen/actionbar_text_size"
+-            app:layout_constraintBottom_toTopOf="@+id/activity_track_toggle_shuffle"
+-            app:layout_constraintEnd_toEndOf="parent"
+-            app:layout_constraintStart_toStartOf="parent"
+-            app:layout_constraintTop_toBottomOf="@+id/activity_track_title"
+-            tools:text="Track artist" />
++                <org.fossify.musicplayer.views.MarqueeTextView
++                    android:id="@+id/activity_track_artist"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:alpha="0.8"
++                    android:fadingEdge="horizontal"
++                    android:gravity="start"
++                    android:scrollHorizontally="true"
++                    android:textSize="@dimen/actionbar_text_size"
++                    app:layout_constraintBottom_toBottomOf="parent"
++                    app:layout_constraintEnd_toStartOf="@+id/activity_track_like"
++                    app:layout_constraintStart_toStartOf="parent"
++                    app:layout_constraintTop_toBottomOf="@+id/activity_track_title"
++                    tools:text="Track artist" />
+ 
+-        <ImageView
+-            android:id="@+id/activity_track_toggle_shuffle"
+-            android:layout_width="0dp"
+-            android:layout_height="@dimen/smaller_icon_size"
+-            android:background="?attr/selectableItemBackgroundBorderless"
+-            android:contentDescription="@string/enable_shuffle"
+-            android:padding="@dimen/tiny_margin"
+-            android:src="@drawable/ic_shuffle_vector"
+-            app:layout_constraintBottom_toTopOf="@+id/next_track_holder"
+-            app:layout_constraintEnd_toStartOf="@+id/activity_track_previous"
+-            app:layout_constraintStart_toStartOf="parent"
+-            app:layout_constraintTop_toBottomOf="@+id/activity_track_artist" />
++                <ImageView
++                    android:id="@+id/activity_track_like"
++                    android:layout_width="40dp"
++                    android:layout_height="40dp"
++                    android:layout_marginEnd="@dimen/medium_margin"
++                    android:contentDescription="@string/pl_like"
++                    android:src="@drawable/ic_player_star"
++                    app:layout_constraintBottom_toBottomOf="parent"
++                    app:layout_constraintEnd_toStartOf="@+id/activity_track_more"
++                    app:layout_constraintTop_toTopOf="parent" />
+ 
+-        <ImageView
+-            android:id="@+id/activity_track_previous"
+-            android:layout_width="0dp"
+-            android:layout_height="@dimen/smaller_icon_size"
+-            android:background="?attr/selectableItemBackgroundBorderless"
+-            android:contentDescription="@string/previous"
+-            android:padding="@dimen/tiny_margin"
+-            android:src="@drawable/ic_previous_vector"
+-            app:layout_constraintBottom_toTopOf="@+id/next_track_holder"
+-            app:layout_constraintEnd_toStartOf="@+id/activity_track_play_pause"
+-            app:layout_constraintStart_toEndOf="@+id/activity_track_toggle_shuffle"
+-            app:layout_constraintTop_toBottomOf="@+id/activity_track_artist" />
++                <ImageView
++                    android:id="@+id/activity_track_more"
++                    android:layout_width="40dp"
++                    android:layout_height="40dp"
++                    android:contentDescription="@string/pl_more"
++                    android:src="@drawable/ic_bar_more"
++                    app:layout_constraintBottom_toBottomOf="parent"
++                    app:layout_constraintEnd_toEndOf="parent"
++                    app:layout_constraintTop_toTopOf="parent" />
+ 
+-        <com.airbnb.lottie.LottieAnimationView
+-            android:id="@+id/activity_track_play_pause"
+-            android:layout_width="0dp"
+-            android:layout_height="@dimen/smaller_icon_size"
+-            android:background="?attr/selectableItemBackgroundBorderless"
+-            android:contentDescription="@string/playpause"
+-            android:padding="@dimen/tiny_margin"
+-            android:scaleType="fitCenter"
+-            app:layout_constraintBottom_toTopOf="@+id/next_track_holder"
+-            app:layout_constraintEnd_toStartOf="@+id/activity_track_next"
+-            app:layout_constraintStart_toEndOf="@+id/activity_track_previous"
+-            app:layout_constraintTop_toBottomOf="@+id/activity_track_artist"
+-            app:lottie_autoPlay="false"
+-            app:lottie_loop="false"
+-            app:lottie_rawRes="@raw/playpause" />
++            </androidx.constraintlayout.widget.ConstraintLayout>
+ 
+-        <ImageView
+-            android:id="@+id/activity_track_next"
+-            android:layout_width="0dp"
+-            android:layout_height="@dimen/smaller_icon_size"
+-            android:background="?attr/selectableItemBackgroundBorderless"
+-            android:contentDescription="@string/next"
+-            android:padding="@dimen/tiny_margin"
+-            android:src="@drawable/ic_next_vector"
+-            app:layout_constraintBottom_toTopOf="@+id/next_track_holder"
+-            app:layout_constraintEnd_toStartOf="@+id/activity_track_playback_setting"
+-            app:layout_constraintStart_toEndOf="@+id/activity_track_play_pause"
+-            app:layout_constraintTop_toBottomOf="@+id/activity_track_artist" />
++            <org.fossify.commons.views.MyTextView
++                android:id="@+id/activity_track_lyrics"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:drawableEnd="@drawable/ic_player_chevron"
++                android:gravity="center_vertical"
++                android:maxLines="1"
++                android:text="@string/pl_lyrics_unavailable" />
+ 
+-        <ImageView
+-            android:id="@+id/activity_track_playback_setting"
+-            android:layout_width="0dp"
+-            android:layout_height="@dimen/smaller_icon_size"
+-            android:background="?attr/selectableItemBackgroundBorderless"
+-            android:contentDescription="@string/repeat_song"
+-            android:padding="@dimen/tiny_margin"
+-            android:src="@drawable/ic_repeat_playlist_vector"
+-            app:layout_constraintBottom_toTopOf="@+id/next_track_holder"
+-            app:layout_constraintEnd_toEndOf="parent"
+-            app:layout_constraintStart_toEndOf="@+id/activity_track_next"
+-            app:layout_constraintTop_toBottomOf="@+id/activity_track_artist" />
++            <androidx.constraintlayout.widget.ConstraintLayout
++                android:id="@+id/activity_track_progress_row"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content">
++
++                <org.fossify.commons.views.MySeekBar
++                    android:id="@+id/activity_track_progressbar"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:clickable="true"
++                    android:focusable="true"
++                    android:paddingTop="@dimen/normal_margin"
++                    android:paddingBottom="@dimen/medium_margin"
++                    app:layout_constraintEnd_toEndOf="parent"
++                    app:layout_constraintStart_toStartOf="parent"
++                    app:layout_constraintTop_toTopOf="parent" />
++
++                <org.fossify.commons.views.MyTextView
++                    android:id="@+id/activity_track_progress_current"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:background="?attr/selectableItemBackgroundBorderless"
++                    android:maxLines="1"
++                    android:paddingTop="@dimen/normal_margin"
++                    android:paddingEnd="@dimen/medium_margin"
++                    android:paddingBottom="@dimen/normal_margin"
++                    android:text="00:00"
++                    app:layout_constraintStart_toStartOf="parent"
++                    app:layout_constraintTop_toBottomOf="@+id/activity_track_progressbar" />
++
++                <ImageView
++                    android:id="@+id/activity_track_speed_icon"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:scaleType="fitEnd"
++                    android:src="@drawable/ic_playback_speed_vector"
++                    app:layout_constraintBottom_toBottomOf="@+id/activity_track_speed"
++                    app:layout_constraintEnd_toStartOf="@+id/activity_track_speed"
++                    app:layout_constraintHorizontal_chainStyle="packed"
++                    app:layout_constraintStart_toStartOf="parent"
++                    app:layout_constraintTop_toBottomOf="@+id/activity_track_progressbar" />
++
++                <org.fossify.commons.views.MyTextView
++                    android:id="@+id/activity_track_speed"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:gravity="start"
++                    android:paddingTop="@dimen/normal_margin"
++                    android:paddingBottom="@dimen/normal_margin"
++                    app:layout_constraintEnd_toEndOf="parent"
++                    app:layout_constraintStart_toEndOf="@+id/activity_track_speed_icon"
++                    app:layout_constraintTop_toBottomOf="@+id/activity_track_progressbar"
++                    tools:ignore="RtlHardcoded"
++                    tools:text="1x" />
++
++                <ImageView
++                    android:id="@+id/activity_track_speed_click_area"
++                    android:layout_width="@dimen/bottom_bar_height"
++                    android:layout_height="@dimen/bottom_bar_height"
++                    android:background="?attr/selectableItemBackgroundBorderless"
++                    app:layout_constraintEnd_toEndOf="parent"
++                    app:layout_constraintStart_toStartOf="parent"
++                    app:layout_constraintTop_toBottomOf="@+id/activity_track_progressbar" />
++
++                <org.fossify.commons.views.MyTextView
++                    android:id="@+id/activity_track_progress_max"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:background="?attr/selectableItemBackgroundBorderless"
++                    android:maxLines="1"
++                    android:paddingStart="@dimen/medium_margin"
++                    android:paddingTop="@dimen/normal_margin"
++                    android:paddingBottom="@dimen/normal_margin"
++                    android:text="00:00"
++                    app:layout_constraintEnd_toEndOf="parent"
++                    app:layout_constraintTop_toBottomOf="@+id/activity_track_progressbar" />
++
++            </androidx.constraintlayout.widget.ConstraintLayout>
++
++            <LinearLayout
++                android:id="@+id/activity_track_controls_row"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:gravity="center_vertical"
++                android:orientation="horizontal">
++
++            <ImageView
++                android:id="@+id/activity_track_previous"
++                android:layout_width="0dp"
++                android:layout_height="36dp"
++                android:layout_weight="1"
++                android:background="?attr/selectableItemBackgroundBorderless"
++                android:contentDescription="@string/previous"
++                android:padding="@dimen/tiny_margin"
++                android:src="@drawable/ic_previous_vector" />
++
++                <com.airbnb.lottie.LottieAnimationView
++                    android:id="@+id/activity_track_play_pause"
++                    android:layout_width="0dp"
++                    android:layout_height="36dp"
++                    android:layout_weight="1"
++                    android:background="?attr/selectableItemBackgroundBorderless"
++                    android:contentDescription="@string/playpause"
++                    android:padding="@dimen/tiny_margin"
++                    android:scaleType="fitCenter"
++                    app:lottie_autoPlay="false"
++                    app:lottie_loop="false"
++                    app:lottie_rawRes="@raw/playpause" />
++
++            <ImageView
++                android:id="@+id/activity_track_next"
++                android:layout_width="0dp"
++                android:layout_height="36dp"
++                android:layout_weight="1"
++                android:background="?attr/selectableItemBackgroundBorderless"
++                android:contentDescription="@string/next"
++                android:padding="@dimen/tiny_margin"
++                android:src="@drawable/ic_next_vector" />
++
++            </LinearLayout>
++
++            <LinearLayout
++                android:id="@+id/activity_track_volume_row"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:gravity="center_vertical"
++                android:orientation="horizontal">
++
++                <ImageView
++                    android:id="@+id/activity_track_volume_low"
++                    android:layout_width="24dp"
++                    android:layout_height="24dp"
++                    android:contentDescription="@string/pl_volume_low"
++                    android:src="@drawable/ic_player_volume_low" />
++
++                <org.fossify.commons.views.MySeekBar
++                    android:id="@+id/activity_track_volume"
++                    android:layout_width="0dp"
++                    android:layout_height="wrap_content"
++                    android:layout_weight="1" />
++
++                <ImageView
++                    android:id="@+id/activity_track_volume_high"
++                    android:layout_width="24dp"
++                    android:layout_height="24dp"
++                    android:contentDescription="@string/pl_volume_high"
++                    android:src="@drawable/ic_player_volume_high" />
++
++            </LinearLayout>
++
++            <LinearLayout
++                android:id="@+id/activity_track_bottom_row"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content"
++                android:gravity="center_vertical"
++                android:orientation="horizontal">
++
++            <ImageView
++                android:id="@+id/activity_track_toggle_shuffle"
++                android:layout_width="0dp"
++                android:layout_height="36dp"
++                android:layout_weight="1"
++                android:background="?attr/selectableItemBackgroundBorderless"
++                android:contentDescription="@string/enable_shuffle"
++                android:padding="@dimen/tiny_margin"
++                android:src="@drawable/ic_shuffle_vector" />
++
++            <ImageView
++                android:id="@+id/activity_track_queue"
++                android:layout_width="0dp"
++                android:layout_height="36dp"
++                android:layout_weight="1"
++                android:background="?attr/selectableItemBackgroundBorderless"
++                android:contentDescription="@string/pl_queue"
++                android:padding="@dimen/tiny_margin"
++                android:src="@drawable/ic_player_queue" />
++
++            <ImageView
++                android:id="@+id/activity_track_playback_setting"
++                android:layout_width="0dp"
++                android:layout_height="36dp"
++                android:layout_weight="1"
++                android:background="?attr/selectableItemBackgroundBorderless"
++                android:contentDescription="@string/repeat_song"
++                android:padding="@dimen/tiny_margin"
++                android:src="@drawable/ic_repeat_playlist_vector" />
++
++            </LinearLayout>
++
++        </LinearLayout>
+ 
+         <RelativeLayout
+             android:id="@+id/next_track_holder"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             app:layout_constraintBottom_toBottomOf="parent"
+-            app:layout_constraintStart_toStartOf="parent">
++            app:layout_constraintStart_toStartOf="parent"
++            app:layout_constraintTop_toBottomOf="@+id/activity_track_column">
+ 
+             <ImageView
+                 android:id="@+id/next_track_divider"
+@@ -252,12 +339,23 @@
+ 
+         </RelativeLayout>
+ 
++        <ImageView
++            android:id="@+id/activity_track_top_shadow"
++            android:layout_width="match_parent"
++            android:layout_height="@dimen/top_shadow_height"
++            android:background="@drawable/gradient_background_flipped"
++            android:contentDescription="@null"
++            android:visibility="gone"
++            app:layout_constraintStart_toStartOf="parent"
++            app:layout_constraintTop_toTopOf="parent" />
++
+         <org.fossify.commons.views.MyAppBarLayout
+             android:id="@+id/activity_track_appbar"
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:background="@android:color/transparent"
+             android:elevation="0dp"
++            android:visibility="gone"
+             app:elevation="0dp"
+             app:layout_constraintTop_toTopOf="parent">
+ 
+diff --git a/app/src/main/res/menu/menu_player_more.xml b/app/src/main/res/menu/menu_player_more.xml
+new file mode 100644
+index 0000000..a7f86d3
+--- /dev/null
++++ b/app/src/main/res/menu/menu_player_more.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<menu xmlns:android="http://schemas.android.com/apk/res/android">
++    <item
++        android:id="@+id/player_share"
++        android:title="@string/share" />
++    <item
++        android:id="@+id/player_add_to_playlist"
++        android:title="@string/add_to_playlist" />
++</menu>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 49cd673..1071ddf 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -165,4 +165,84 @@
+         Haven't found some strings? There's more at
+         https://github.com/FossifyOrg/Commons/tree/master/commons/src/main/res
+     -->
++
++    <!-- Player settings -->
++    <string name="pl_player">Player</string>
++    <string name="pl_group_album">Album art</string>
++    <string name="pl_group_text">Text</string>
++    <string name="pl_group_icons">Icons and buttons</string>
++    <string name="pl_group_padding">Padding</string>
++    <string name="pl_group_position">Position</string>
++    <string name="pl_group_order">Bottom icon order</string>
++    <string name="pl_album_size">Album size</string>
++    <string name="pl_album_radius">Album corner radius</string>
++    <string name="pl_album_outline_width">Album outline width</string>
++    <string name="pl_album_outline_strength">Album outline strength</string>
++    <string name="pl_album_padding">Album padding (above and below)</string>
++    <string name="pl_album_shadow_size">Album shadow size</string>
++    <string name="pl_album_shadow_strength">Album shadow strength</string>
++    <string name="pl_album_position">Album position (left, center, right)</string>
++    <string name="pl_title_size">Title text size</string>
++    <string name="pl_artist_size">Artist text size</string>
++    <string name="pl_lyrics_size">Lyrics line text size</string>
++    <string name="pl_title_position">Title position (left, center, right)</string>
++    <string name="pl_artist_position">Artist position (left, center, right)</string>
++    <string name="pl_icon_like">Star and 3 dots icon size</string>
++    <string name="pl_icon_controls">Previous, play, next icon size</string>
++    <string name="pl_icon_bottom">Bottom icons size</string>
++    <string name="pl_rows_gap">Space between rows</string>
++    <string name="pl_show_speed">Show playback speed</string>
++    <string name="pl_show_next">Show next track bar</string>
++    <string name="pl_side_padding">Screen side padding</string>
++    <string name="pl_pad_top">Top padding</string>
++    <string name="pl_pad_bottom">Bottom padding</string>
++    <string name="pl_pad_title_top">Space above title</string>
++    <string name="pl_pad_text_sides">Title and artist side padding</string>
++    <string name="pl_pad_lyrics_top">Space above lyrics line</string>
++    <string name="pl_pad_lyrics_sides">Lyrics line side padding</string>
++    <string name="pl_pad_progress_sides">Progress bar side padding</string>
++    <string name="pl_pad_controls_sides">Play buttons side padding</string>
++    <string name="pl_pad_volume_sides">Volume bar side padding</string>
++    <string name="pl_pad_bottom_sides">Bottom icons side padding</string>
++    <string name="pl_album_x">Album left / right</string>
++    <string name="pl_album_y">Album up / down</string>
++    <string name="pl_title_x">Title left / right</string>
++    <string name="pl_title_y">Title up / down</string>
++    <string name="pl_artist_x">Artist left / right</string>
++    <string name="pl_artist_y">Artist up / down</string>
++    <string name="pl_like_x">Star button left / right</string>
++    <string name="pl_like_y">Star button up / down</string>
++    <string name="pl_more_x">3 dots button left / right</string>
++    <string name="pl_more_y">3 dots button up / down</string>
++    <string name="pl_lyrics_x">Lyrics line left / right</string>
++    <string name="pl_lyrics_y">Lyrics line up / down</string>
++    <string name="pl_progress_x">Progress bar left / right</string>
++    <string name="pl_progress_y">Progress bar up / down</string>
++    <string name="pl_controls_x">Play buttons left / right</string>
++    <string name="pl_controls_y">Play buttons up / down</string>
++    <string name="pl_volume_x">Volume bar left / right</string>
++    <string name="pl_volume_y">Volume bar up / down</string>
++    <string name="pl_bottom_x">Bottom icons left / right</string>
++    <string name="pl_bottom_y">Bottom icons up / down</string>
++    <string name="pl_left">Left</string>
++    <string name="pl_center">Center</string>
++    <string name="pl_right">Right</string>
++    <string name="pl_on">On</string>
++    <string name="pl_off">Off</string>
++    <string name="pl_icon_shuffle">Shuffle</string>
++    <string name="pl_icon_queue">Queue</string>
++    <string name="pl_icon_repeat">Repeat</string>
++    <string name="pl_move_up">Move up (left in the player)</string>
++    <string name="pl_move_down">Move down (right in the player)</string>
++    <string name="pl_reset_default">Reset player settings</string>
++    <string name="pl_lyrics_unavailable">Lyrics are not available</string>
++    <string name="pl_like">Like</string>
++    <string name="pl_unlike">Remove like</string>
++    <string name="pl_liked">Added to your liked songs</string>
++    <string name="pl_unliked">Removed from your liked songs</string>
++    <string name="pl_more">More</string>
++    <string name="pl_queue">Queue</string>
++    <string name="pl_volume_low">Mute</string>
++    <string name="pl_volume_high">Maximum volume</string>
++    <string name="pl_added_to_playlist">Added to playlist</string>
+ </resources>
