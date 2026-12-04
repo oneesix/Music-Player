@@ -2,9 +2,27 @@ package org.fossify.musicplayer.activities
 
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.musicplayer.R
+import org.fossify.musicplayer.helpers.applyAppFontToTree
 import org.fossify.musicplayer.helpers.REPOSITORY_NAME
 
 open class SimpleActivity : BaseSimpleActivity() {
+    private var fontEpoch = 0
+    private var fontWalkerAdded = false
+
+    override fun onResume() {
+        super.onResume()
+        // A new round, so a font changed in the settings reaches every text again.
+        fontEpoch++
+        if (!fontWalkerAdded) {
+            fontWalkerAdded = true
+            // New texts (list rows, pages, bars) get the app font when they are laid out.
+            window.decorView.viewTreeObserver.addOnGlobalLayoutListener {
+                applyAppFontToTree(window.decorView, fontEpoch)
+            }
+        }
+        applyAppFontToTree(window.decorView, fontEpoch)
+    }
+
     override fun getAppIconIDs() = arrayListOf(
         R.mipmap.ic_launcher_red,
         R.mipmap.ic_launcher_pink,

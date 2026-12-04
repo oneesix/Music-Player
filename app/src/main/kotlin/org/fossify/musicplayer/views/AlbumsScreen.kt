@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import org.fossify.musicplayer.helpers.rememberAppFontFamily
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -135,6 +136,7 @@ fun AlbumsScreen(
                     .padding(dimensionResource(org.fossify.commons.R.dimen.activity_margin))
                     .graphicsLayer { alpha = 0.8f },
                 style = TextStyle(
+                    fontFamily = rememberAppFontFamily(),
                     color = Color(ui.textColor),
                     fontSize = messageSize,
                     fontStyle = FontStyle.Italic,
@@ -217,6 +219,7 @@ private fun AlbumRow(
                 .padding(margin)
         ) {
             AlbumCover(album, ui.textColor, imageSize)
+            val appFont = rememberAppFontFamily()
             Column(
                 Modifier
                     .weight(1f)
@@ -228,13 +231,13 @@ private fun AlbumRow(
                     text = title,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(color = textColor, fontSize = titleSize)
+                    style = TextStyle(fontFamily = appFont, color = textColor, fontSize = titleSize)
                 )
                 BasicText(
                     text = tracks,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    style = TextStyle(color = secondColor, fontSize = infoSize)
+                    style = TextStyle(fontFamily = appFont, color = secondColor, fontSize = infoSize)
                 )
             }
         }
@@ -393,7 +396,7 @@ private fun AlbumsFastScroller(
                         .offset { IntOffset(-bubbleOffset, handleY) }
                         .background(primary, RoundedCornerShape(12.dp))
                         .padding(horizontal = 14.dp, vertical = 8.dp),
-                    style = TextStyle(color = if (primary.luminance() > 0.5f) Color.Black else Color.White)
+                    style = TextStyle(fontFamily = rememberAppFontFamily(), color = if (primary.luminance() > 0.5f) Color.Black else Color.White)
                 )
             }
         }

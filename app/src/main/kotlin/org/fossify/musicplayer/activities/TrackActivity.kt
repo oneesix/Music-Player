@@ -1,6 +1,7 @@
 package org.fossify.musicplayer.activities
 
 import org.fossify.musicplayer.helpers.applySecondText
+import org.fossify.musicplayer.helpers.applyAppFont
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -423,7 +424,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             val textPad = dp(s["pad_text_sides"])
             activityTrackTitle.apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, s["title_size"].toFloat())
-                setTypeface(Typeface.DEFAULT, if (s["title_bold"] == 1) Typeface.BOLD else Typeface.NORMAL)
+                applyAppFont(s["title_bold"] == 1)
                 gravity = horizontalGravity(s["title_position"])
                 setPadding(textPad, 0, textPad, 0)
                 moveBy(s["title_x"], s["title_y"])

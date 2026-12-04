@@ -264,7 +264,7 @@ fun ViewTopBarBinding.applyTopStyle(style: TopStyle) {
     style.applyShadow(topCount)
     topCount.setTextColor(textColor)
     topCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.countSizeSp)
-    topCount.typeface = Typeface.DEFAULT_BOLD
+    topCount.applyAppFont(true)
 
     val available = context.resources.displayMetrics.widthPixels - 2 * style.margin - 2 * style.circle - 2 * style.gap
     val titleWidth = if (style.showPill) min(style.pillWidth, max(available, 0)) else ViewGroup.LayoutParams.MATCH_PARENT
@@ -273,7 +273,7 @@ fun ViewTopBarBinding.applyTopStyle(style: TopStyle) {
     topTitleHolder.minimumHeight = style.barHeight
     topTitle.setTextColor(textColor)
     topTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.titleSizeSp)
-    topTitle.typeface = if (style.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    topTitle.applyAppFont(style.bold)
     if (style.showPill) {
         topTitle.background = style.fillDrawable(context, style.pillRadius)
         style.applyShadow(topTitle)
@@ -286,7 +286,7 @@ fun ViewTopBarBinding.applyTopStyle(style: TopStyle) {
     topSearch.setTextColor(textColor)
     topSearch.setHintTextColor(ColorUtils.setAlphaComponent(textColor, 150))
     topSearch.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.titleSizeSp)
-    topSearch.typeface = if (style.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    topSearch.applyAppFont(style.bold)
     val searchPadding = ((if (style.showPill) 16 else 4) * context.resources.displayMetrics.density).roundToInt()
     topSearch.setPadding(searchPadding, 0, searchPadding, 0)
     topSearch.gravity = Gravity.CENTER_VERTICAL or when {

@@ -387,9 +387,7 @@ fun Context.showBarMenu(anchor: View, items: List<Pair<String, () -> Unit>>, che
             textSize = 16f
             minWidth = (200 * density).toInt()
             setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
-            if (index == checkedIndex) {
-                typeface = Typeface.DEFAULT_BOLD
-            }
+            applyAppFont(index == checkedIndex)
             setOnClickListener {
                 popup.dismiss()
                 action()
