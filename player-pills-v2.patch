@@ -1,0 +1,130 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+index d603646..228697a 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+@@ -245,10 +245,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+                 startActivity(Intent(applicationContext, QueueActivity::class.java))
+             }
+             activityTrackLike.setOnClickListener { toggleLike() }
+-            activityTrackLyricsToggle.setOnClickListener {
+-                config.playerShowLyricsLine = !config.playerShowLyricsLine
+-                updateLyricsButton()
+-            }
++            activityTrackLyricsToggle.setOnClickListener { showLyricsWindow() }
+             activityTrackMore.setOnClickListener { showMoreMenu(it) }
+         }
+         setupVolume()
+@@ -593,20 +590,20 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+                 if (isSlow) R.drawable.ic_playback_speed_slow_vector else R.drawable.ic_playback_speed_vector
+             )
+         }
+-        updateLyricsButton()
++        PlayerIcons.show(binding.activityTrackLyricsToggle, PlayerIcons.LYRICS, textColor)
+         updateLikeButton(PlaybackService.currentMediaItem?.mediaId)
+         setupShuffleButton()
+         setupPlaybackSettingButton()
+         updatePlayPause(PlaybackService.isPlaying)
+     }
+ 
+-    private fun updateLyricsButton() {
+-        val shown = config.playerShowLyricsLine
+-        binding.activityTrackLyrics.beVisibleIf(shown)
+-        binding.activityTrackLyricsToggle.apply {
+-            PlayerIcons.show(this, PlayerIcons.LYRICS, if (shown) getProperPrimaryColor() else getProperTextColor())
+-            alpha = if (shown) 1f else MEDIUM_ALPHA
+-        }
++    // Placeholder lyrics window. Replace the message with real lyrics once lyrics are supported.
++    private fun showLyricsWindow() {
++        android.app.AlertDialog.Builder(this)
++            .setTitle(R.string.pl_ci_lyrics)
++            .setMessage(R.string.pl_lyrics_unavailable)
++            .setPositiveButton(android.R.string.ok, null)
++            .show()
+     }
+ 
+     private fun setupNextTrackInfo(item: MediaItem?) {
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+index 4ae133d..3b449ed 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+@@ -205,10 +205,6 @@ class Config(context: Context) : BaseConfig(context) {
+         get() = prefs.getBoolean("player_tint_custom_icons", true)
+         set(value) = prefs.edit().putBoolean("player_tint_custom_icons", value).apply()
+ 
+-    var playerShowLyricsLine: Boolean
+-        get() = prefs.getBoolean("player_show_lyrics_line", true)
+-        set(value) = prefs.edit().putBoolean("player_show_lyrics_line", value).apply()
+-
+     var playerIconOrder: String
+         get() = prefs.getString("player_icon_order", PlayerStyle.DEFAULT_ORDER) ?: PlayerStyle.DEFAULT_ORDER
+         set(value) = prefs.edit().putString("player_icon_order", value).apply()
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/PlayerStyle.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/PlayerStyle.kt
+index ab9af65..3e9b75a 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/PlayerStyle.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/PlayerStyle.kt
+@@ -41,13 +41,13 @@ object PlayerStyle {
+         BarSetting("time_total_y", R.string.pl_time_total_y, -100, 100, 0, " dp", R.string.pl_group_time),
+         BarSetting("icon_like", R.string.pl_icon_like, 16, 40, 24, " dp", R.string.pl_group_icons),
+         BarSetting("icon_controls", R.string.pl_icon_controls, 20, 56, 36, " dp", R.string.pl_group_icons),
+-        BarSetting("icon_bottom", R.string.pl_icon_bottom, 16, 40, 26, " dp", R.string.pl_group_icons),
+         BarSetting("rows_gap", R.string.pl_rows_gap, 6, 60, 24, " dp", R.string.pl_group_icons),
+         BarSetting("show_speed", R.string.pl_show_speed, 0, 1, 1, "onoff", R.string.pl_group_icons),
+         BarSetting("show_next", R.string.pl_show_next, 0, 1, 0, "onoff", R.string.pl_group_icons),
+         BarSetting("pill_width", R.string.pl_pill_width, 80, 220, 110, " dp", R.string.pl_group_pills),
+         BarSetting("pill_height", R.string.pl_pill_height, 36, 80, 54, " dp", R.string.pl_group_pills),
+         BarSetting("pill_radius", R.string.pl_pill_radius, 0, 40, 27, " dp", R.string.pl_group_pills),
++        BarSetting("icon_bottom", R.string.pl_icon_bottom, 16, 40, 26, " dp", R.string.pl_group_pills),
+         BarSetting("pill_divider", R.string.pl_pill_divider, 0, 1, 0, "onoff", R.string.pl_group_pills),
+         BarSetting("pill_divider_gap", R.string.pl_pill_divider_gap, 0, 12, 4, " dp", R.string.pl_group_pills),
+         BarSetting("pill_divider_radius", R.string.pl_pill_divider_radius, 0, 20, 8, " dp", R.string.pl_group_pills),
+diff --git a/app/src/main/res/layout/activity_track.xml b/app/src/main/res/layout/activity_track.xml
+index f0ca7c9..e4670cd 100644
+--- a/app/src/main/res/layout/activity_track.xml
++++ b/app/src/main/res/layout/activity_track.xml
+@@ -9,12 +9,16 @@
+ 
+     <androidx.constraintlayout.widget.ConstraintLayout
+         android:id="@+id/activity_track_holder"
++        android:clipChildren="false"
++        android:clipToPadding="false"
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         tools:ignore="HardcodedText">
+ 
+         <LinearLayout
+             android:id="@+id/activity_track_column"
++            android:clipChildren="false"
++            android:clipToPadding="false"
+             android:layout_width="0dp"
+             android:layout_height="wrap_content"
+             android:orientation="vertical"
+@@ -259,6 +263,7 @@
+ 
+             <LinearLayout
+                 android:id="@+id/activity_track_bottom_row"
++                android:clipChildren="false"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+                 android:gravity="center_vertical"
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 7281c6a..305416a 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -250,7 +250,7 @@
+     <string name="pl_artist_position">Artist position (left, center, right)</string>
+     <string name="pl_icon_like">Star and 3 dots icon size</string>
+     <string name="pl_icon_controls">Previous, play, next icon size</string>
+-    <string name="pl_icon_bottom">Bottom pills icon size</string>
++    <string name="pl_icon_bottom">Pill icon size</string>
+     <string name="pl_rows_gap">Space between rows</string>
+     <string name="pl_show_speed">Show playback speed</string>
+     <string name="pl_show_next">Show next track bar</string>
+@@ -312,7 +312,7 @@
+     <string name="pl_pill_divider_gap">Divider gap</string>
+     <string name="pl_pill_divider_radius">Divider inner radius</string>
+     <string name="pl_pill_swap">Swap pill positions</string>
+-    <string name="pl_lyrics_toggle">Show or hide the lyrics line</string>
++    <string name="pl_lyrics_toggle">Open lyrics</string>
+     <string name="pl_group_custom_icons">Custom icons (PNG, 1:1)</string>
+     <string name="pl_tint_icons">Tint custom icons with theme color</string>
+     <string name="pl_ci_like">Like (star)</string>
