@@ -58,6 +58,8 @@ import java.io.FileOutputStream
 class MainActivity : SimpleMusicActivity() {
     private val PICK_IMPORT_SOURCE_INTENT = 1
     private val GLASS_REFRESH_MS = 250L
+    private val GLASS_BURST_MS = 32L
+    private val GLASS_BURST_FRAMES = 25
 
     private var bus: EventBus? = null
     private var storedShowTabs = 0
@@ -79,6 +81,16 @@ class MainActivity : SimpleMusicActivity() {
                 glassModel.tick++
                 hazeModel.tick++
                 binding.mainHolder.postDelayed(this, GLASS_REFRESH_MS)
+            }
+        }
+    }
+    private var glassBurstLeft = 0
+    private val glassBurst = object : Runnable {
+        override fun run() {
+            glassModel.tick++
+            hazeModel.tick++
+            if (--glassBurstLeft > 0) {
+                binding.mainHolder.postDelayed(this, GLASS_BURST_MS)
             }
         }
     }
@@ -394,6 +406,19 @@ class MainActivity : SimpleMusicActivity() {
         restartGlassTicker()
     }
 
+    /**
+     * The glass and haze copy the content Views. After a screen change (tab, home, sub page)
+     * the new content is laid out and loaded a few frames later, so redraw quickly for a short time.
+     */
+    private fun burstGlassRefresh() {
+        if (glassStyle?.active != true && hazeStyle?.enabled != true) {
+            return
+        }
+        binding.mainHolder.removeCallbacks(glassBurst)
+        glassBurstLeft = GLASS_BURST_FRAMES
+        binding.mainHolder.post(glassBurst)
+    }
+
     private fun restartGlassTicker() {
         binding.mainHolder.removeCallbacks(glassTicker)
         if (glassStyle?.active == true || hazeStyle?.enabled == true) {
@@ -600,6 +625,7 @@ class MainActivity : SimpleMusicActivity() {
             subPages.isNotEmpty() -> View.INVISIBLE
             else -> View.VISIBLE
         }
+        burstGlassRefresh()
     }
 
     /**
