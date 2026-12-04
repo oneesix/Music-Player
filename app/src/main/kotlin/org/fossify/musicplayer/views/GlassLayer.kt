@@ -9,7 +9,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,12 +31,15 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
+import com.kyant.backdrop.backdrops.layerBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.BackdropEffectScope
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
@@ -49,6 +51,8 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import org.fossify.musicplayer.helpers.GlassStyle
 import kotlin.math.abs
 import kotlin.math.cos
@@ -72,48 +76,31 @@ data class GlassRect(
 class GlassModel {
     var style by mutableStateOf<GlassStyle?>(null)
     var rects by mutableStateOf<List<GlassRect>>(emptyList())
-    var tick by mutableIntStateOf(0)
 }
 
 /**
- * The app screens are normal Views, so the backdrop is made by drawing the content Views
- * (the pager and the sub pages) into the glass layer. [tick] makes it draw again after the content changed.
+ * The screens (top strip, pager, sub pages) are normal Views. They are shown inside Compose with
+ * [AndroidView], so the glass and the haze read the live content like in a Compose app:
+ * no copying and no timer, the blur follows every change of the content.
  */
-class ViewBackdrop(
-    private val glassView: View,
-    private val sources: () -> List<View>,
-    private val tick: () -> Int,
-) : Backdrop {
-
-    override val isCoordinatesDependent: Boolean = true
-
-    override fun DrawScope.drawBackdrop(
-        density: Density,
-        coordinates: LayoutCoordinates?,
-        layerBlock: (GraphicsLayerScope.() -> Unit)?
-    ) {
-        tick()
-        val position = coordinates?.positionInRoot() ?: return
-        val canvas = drawContext.canvas.nativeCanvas
-        val glassLocation = IntArray(2)
-        glassView.getLocationInWindow(glassLocation)
-        val location = IntArray(2)
-
-        canvas.save()
-        canvas.translate(-position.x, -position.y)
-        sources().forEach { view ->
-            if (!view.isShown || view.width == 0 || view.height == 0) {
-                return@forEach
-            }
-            view.getLocationInWindow(location)
-            canvas.save()
-            canvas.translate((location[0] - glassLocation[0]).toFloat(), (location[1] - glassLocation[1]).toFloat())
-            // View.draw() ignores the view own scroll. Without this a ViewPager always shows its first page.
-            canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
-            view.draw(canvas)
-            canvas.restore()
+@Composable
+fun LiveContent(host: View, glassModel: GlassModel, hazeModel: HazeModel) {
+    val backdrop = rememberLayerBackdrop()
+    val hazeState = rememberHazeState()
+    // Record the content only for the effects that are on.
+    val glassOn = glassModel.style != null
+    val hazeOn = hazeModel.style != null && hazeModel.heightPx > 0f
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .then(if (hazeOn) Modifier.hazeSource(hazeState) else Modifier)
+                .then(if (glassOn) Modifier.layerBackdrop(backdrop) else Modifier)
+        ) {
+            AndroidView(factory = { host }, modifier = Modifier.fillMaxSize())
         }
-        canvas.restore()
+        GlassContent(glassModel, backdrop)
+        HazeBottomEffect(hazeModel, hazeState)
     }
 }
 

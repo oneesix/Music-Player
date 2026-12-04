@@ -12,6 +12,7 @@ import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.widget.FrameLayout
 import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.constraintlayout.widget.ConstraintLayout
@@ -41,12 +42,10 @@ import org.fossify.musicplayer.models.Events
 import org.fossify.musicplayer.models.Genre
 import org.fossify.musicplayer.models.Playlist
 import org.fossify.musicplayer.views.AlbumsPageView
-import org.fossify.musicplayer.views.GlassContent
 import org.fossify.musicplayer.views.GlassModel
 import org.fossify.musicplayer.views.GlassRect
-import org.fossify.musicplayer.views.HazeBottomContent
 import org.fossify.musicplayer.views.HazeModel
-import org.fossify.musicplayer.views.ViewBackdrop
+import org.fossify.musicplayer.views.LiveContent
 import org.fossify.musicplayer.views.SubPageView
 import org.fossify.musicplayer.views.TracksPageView
 import org.fossify.musicplayer.playback.CustomCommands
@@ -57,9 +56,6 @@ import java.io.FileOutputStream
 
 class MainActivity : SimpleMusicActivity() {
     private val PICK_IMPORT_SOURCE_INTENT = 1
-    private val GLASS_REFRESH_MS = 250L
-    private val GLASS_BURST_MS = 32L
-    private val GLASS_BURST_FRAMES = 25
 
     private var bus: EventBus? = null
     private var storedShowTabs = 0
@@ -73,27 +69,7 @@ class MainActivity : SimpleMusicActivity() {
     private val glassModel = GlassModel()
     private val hazeModel = HazeModel()
     private var hazeStyle: HazeBottomStyle? = null
-    private val glassScrollHooks = java.util.WeakHashMap<RecyclerView, Boolean>()
-    private val glassTicker = object : Runnable {
-        override fun run() {
-            val hazeOn = hazeStyle?.enabled == true
-            if (glassStyle?.active == true || hazeOn) {
-                glassModel.tick++
-                hazeModel.tick++
-                binding.mainHolder.postDelayed(this, GLASS_REFRESH_MS)
-            }
-        }
-    }
-    private var glassBurstLeft = 0
-    private val glassBurst = object : Runnable {
-        override fun run() {
-            glassModel.tick++
-            hazeModel.tick++
-            if (--glassBurstLeft > 0) {
-                binding.mainHolder.postDelayed(this, GLASS_BURST_MS)
-            }
-        }
-    }
+    private var barStyle: BarStyle? = null
     private var lastTopInset = -1
     private var mainQuery = ""
     private val subPages = ArrayList<SubPageView>()
@@ -103,6 +79,7 @@ class MainActivity : SimpleMusicActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
+        setupLiveContent()
         appLaunched(BuildConfig.APPLICATION_ID)
         setupEdgeToEdge(
             padTopSystem = listOf(binding.mainHolder),
@@ -137,6 +114,7 @@ class MainActivity : SimpleMusicActivity() {
         }
 
         updateTextColors(binding.mainHolder)
+        updateTextColors(binding.contentHost)
         updateBarStyle()
         subPages.forEach { it.refresh() }
         val properTextColor = getProperTextColor()
@@ -163,7 +141,6 @@ class MainActivity : SimpleMusicActivity() {
 
     override fun onPause() {
         super.onPause()
-        binding.mainHolder.removeCallbacks(glassTicker)
         storeStateVariables()
         config.lastUsedViewPagerPage = binding.viewPager.currentItem
     }
@@ -263,9 +240,6 @@ class MainActivity : SimpleMusicActivity() {
             override fun onChildViewRemoved(parent: View?, child: View?) {}
         })
 
-        setupGlass()
-        setupHaze()
-
         binding.topBar.topSearch.doAfterTextChanged { text ->
             val query = text?.toString().orEmpty()
             val page = subPages.lastOrNull()
@@ -304,7 +278,7 @@ class MainActivity : SimpleMusicActivity() {
 
         (binding.topBarBg.layoutParams as ViewGroup.MarginLayoutParams).let {
             it.height = statusInset + areaHeight + style.contentRadius
-            it.topMargin = -statusInset
+            it.topMargin = 0
             binding.topBarBg.layoutParams = it
         }
         binding.topBarBg.setBackgroundColor(style.stripColor(this))
@@ -328,14 +302,6 @@ class MainActivity : SimpleMusicActivity() {
         refreshTopBarTexts()
     }
 
-    private fun setupHaze() {
-        binding.hazeLayer.setContent {
-            HazeBottomContent(hazeModel, binding.hazeLayer) {
-                listOf(binding.topBarBg, binding.viewPager, binding.homeBlank, binding.subPageContainer)
-            }
-        }
-    }
-
     private fun refreshHaze() {
         val haze = hazeStyle
         if (haze == null || !haze.enabled) {
@@ -348,19 +314,14 @@ class MainActivity : SimpleMusicActivity() {
         hazeModel.style = haze
     }
 
-    private fun setupGlass() {
-        val backdrop = ViewBackdrop(
-            glassView = binding.glassLayer,
-            sources = { listOf(binding.topBarBg, binding.viewPager, binding.homeBlank, binding.subPageContainer) },
-            tick = { glassModel.tick }
-        )
-        binding.glassLayer.setContent { GlassContent(glassModel, backdrop) }
-        binding.viewPager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
-            override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
-                glassModel.tick++
-                hazeModel.tick++
-            }
-        })
+    /**
+     * The screens live in [binding.contentHost]. It is shown inside the glass layer (Compose),
+     * so the liquid glass and the haze use the live content as their background.
+     */
+    private fun setupLiveContent() {
+        val host = binding.contentHost
+        (host.parent as? ViewGroup)?.removeView(host)
+        binding.glassLayer.setContent { LiveContent(host, glassModel, hazeModel) }
     }
 
     /**
@@ -389,41 +350,19 @@ class MainActivity : SimpleMusicActivity() {
 
         // With a glass container the content runs behind it, so the glass has something to blur.
         // The opened sub pages (album, artist...) do the same as the pager, because the pager is hidden under them.
+        val belowTop = statusInset + areaHeight
         listOf<View>(binding.viewPager, binding.subPageContainer).forEach { view ->
-            (view.layoutParams as ConstraintLayout.LayoutParams).let {
-                if (glass.extendsContent) {
-                    it.topToBottom = ConstraintLayout.LayoutParams.UNSET
-                    it.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
-                } else {
-                    it.topToTop = ConstraintLayout.LayoutParams.UNSET
-                    it.topToBottom = R.id.top_bar_space
-                }
+            (view.layoutParams as FrameLayout.LayoutParams).let {
+                it.topMargin = if (glass.extendsContent) statusInset else belowTop
                 view.layoutParams = it
             }
         }
+        (binding.homeBlank.layoutParams as FrameLayout.LayoutParams).let {
+            it.topMargin = belowTop
+            binding.homeBlank.layoutParams = it
+        }
 
         updateContentInsets()
-        restartGlassTicker()
-    }
-
-    /**
-     * The glass and haze copy the content Views. After a screen change (tab, home, sub page)
-     * the new content is laid out and loaded a few frames later, so redraw quickly for a short time.
-     */
-    private fun burstGlassRefresh() {
-        if (glassStyle?.active != true && hazeStyle?.enabled != true) {
-            return
-        }
-        binding.mainHolder.removeCallbacks(glassBurst)
-        glassBurstLeft = GLASS_BURST_FRAMES
-        binding.mainHolder.post(glassBurst)
-    }
-
-    private fun restartGlassTicker() {
-        binding.mainHolder.removeCallbacks(glassTicker)
-        if (glassStyle?.active == true || hazeStyle?.enabled == true) {
-            binding.mainHolder.postDelayed(glassTicker, GLASS_REFRESH_MS)
-        }
     }
 
     private fun refreshGlassRects() {
@@ -479,7 +418,7 @@ class MainActivity : SimpleMusicActivity() {
         }
 
         if (glass.bottom) {
-            val radius = BarStyle.from(this).radius
+            val radius = (barStyle ?: BarStyle.from(this)).radius
             rectOf(5, binding.bottomBars.barBack, radius)?.let { rects.add(it) }
             rectOf(6, binding.bottomBars.barMore, radius)?.let { rects.add(it) }
             rectOf(7, binding.bottomBars.navPill, radius)?.let { rects.add(it) }
@@ -540,6 +479,7 @@ class MainActivity : SimpleMusicActivity() {
     private fun updateBarStyle() {
         updateTopBarStyle()
         val style = BarStyle.from(this)
+        barStyle = style
         val glass = GlassStyle.from(this)
         glassStyle = glass
         hazeStyle = HazeBottomStyle.from(this)
@@ -560,8 +500,28 @@ class MainActivity : SimpleMusicActivity() {
         }
 
         updateSearchMode()
-        restartGlassTicker()
         binding.bottomBars.root.post { updateContentInsets() }
+    }
+
+    /**
+     * Light update for a page change (tab, home, opening or closing a page). The bars are built once
+     * by [updateBarStyle] and stay as they are. Only the selected button, the title and the search mode change.
+     */
+    private fun updateBarState() {
+        val style = barStyle
+        if (style == null) {
+            updateBarStyle()
+            return
+        }
+        val topPage = subPages.lastOrNull()
+        val selectedNav = when {
+            topPage == null -> currentNav
+            topPage.isSearchActive -> NAV_SEARCH
+            else -> NAV_LIBRARY
+        }
+        binding.bottomBars.setSelectedNav(style, selectedNav)
+        updateSearchMode()
+        refreshTopBarTexts()
     }
 
     private fun updateSearchMode() {
@@ -610,7 +570,7 @@ class MainActivity : SimpleMusicActivity() {
             }
         }
 
-        updateBarStyle()
+        updateBarState()
         updateContentInsets()
     }
 
@@ -625,7 +585,6 @@ class MainActivity : SimpleMusicActivity() {
             subPages.isNotEmpty() -> View.INVISIBLE
             else -> View.VISIBLE
         }
-        burstGlassRefresh()
     }
 
     /**
@@ -650,14 +609,6 @@ class MainActivity : SimpleMusicActivity() {
         lists.forEach {
             it.clipToPadding = false
             it.setPadding(it.paddingLeft, contentTopInset, it.paddingRight, contentBottomInset)
-            if (glassScrollHooks.put(it, true) == null) {
-                it.addOnScrollListener(object : RecyclerView.OnScrollListener() {
-                    override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
-                        glassModel.tick++
-                        hazeModel.tick++
-                    }
-                })
-            }
         }
     }
 
@@ -860,7 +811,7 @@ class MainActivity : SimpleMusicActivity() {
 
     /** Called by a page when its state changes in a way the bars should show (for example search). */
     fun onSubPageStateChanged() {
-        updateBarStyle()
+        updateBarState()
     }
 
     private fun pushSubPage(page: SubPageView) {
@@ -873,7 +824,8 @@ class MainActivity : SimpleMusicActivity() {
         )
         binding.subPageContainer.beVisible()
         updateMainContentVisibility()
-        updateBarStyle()
+        barStyle?.let { page.applyStyle(it) }
+        updateBarState()
         updateContentInsets()
         binding.bottomBars.root.post { updateContentInsets() }
     }
@@ -896,7 +848,7 @@ class MainActivity : SimpleMusicActivity() {
             binding.subPageContainer.beGone()
         }
         updateMainContentVisibility()
-        updateBarStyle()
+        updateBarState()
     }
 
     private fun clearSubPages() {

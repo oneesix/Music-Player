@@ -340,6 +340,21 @@ fun ViewBottomBarsBinding.applyBarStyle(style: BarStyle, selectedNav: Int?) {
     currentTrackBar.root.applyStyle(style)
 }
 
+/** Only moves the selection of the 3 nav buttons. The rest of the bar stays as [applyBarStyle] made it. */
+fun ViewBottomBarsBinding.setSelectedNav(style: BarStyle, selectedNav: Int?) {
+    val textColor = root.context.getProperTextColor()
+    val pillPadding = style.padding / 2
+    listOf(navHome to NAV_HOME, navLibrary to NAV_LIBRARY, navSearch to NAV_SEARCH).forEach { (view, nav) ->
+        val selected = nav == selectedNav
+        view.alpha = if (selected) 1f else 0.6f
+        view.background = if (selected) {
+            style.highlightDrawable(textColor, max(0f, style.radius - pillPadding))
+        } else {
+            null
+        }
+    }
+}
+
 /**
  * Small themed popup menu that opens above [anchor]. It does not depend on the
  * app theme's popup styles, so the text always uses the app's text color.

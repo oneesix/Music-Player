@@ -18,7 +18,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,6 +32,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import dev.chrisbanes.haze.HazeEffectScope
 import dev.chrisbanes.haze.HazeProgressive
+import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
@@ -44,7 +44,6 @@ class HazeModel {
 
     /** Height of the haze area in pixels, from the bottom edge of the layer. */
     var heightPx by mutableFloatStateOf(0f)
-    var tick by mutableIntStateOf(0)
 }
 
 private fun HazeEffectScope.applyHaze(style: HazeBottomStyle, heightPx: Float) {
@@ -67,58 +66,17 @@ private fun HazeEffectScope.applyHaze(style: HazeBottomStyle, heightPx: Float) {
     }
 }
 
-/**
- * The main screen is made of Views, so the blurred picture is made by drawing the content Views
- * into a Haze source. The source is almost invisible, the real Views stay visible and touchable.
- */
+/** The blur at the bottom. [hazeState] has the live content as its source, see [LiveContent]. */
 @Composable
-fun HazeBottomContent(model: HazeModel, layer: View, sources: () -> List<View>) {
+fun HazeBottomEffect(model: HazeModel, hazeState: HazeState) {
     val style = model.style ?: return
     val heightPx = model.heightPx
     if (heightPx <= 0f) {
         return
     }
-    val hazeState = rememberHazeState()
     val density = LocalDensity.current
-    val sourceHeightPx = heightPx + with(density) { style.blurDp.dp.toPx() } * 2f
 
     Box(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(with(density) { sourceHeightPx.toDp() })
-                .graphicsLayer { alpha = 0.01f }
-                .clipToBounds()
-                .hazeSource(hazeState)
-                .drawBehind {
-                    if (model.tick < 0) {
-                        return@drawBehind
-                    }
-                    val canvas = drawContext.canvas.nativeCanvas
-                    val layerLocation = IntArray(2)
-                    layer.getLocationInWindow(layerLocation)
-                    val location = IntArray(2)
-                    canvas.save()
-                    canvas.translate(0f, -(layer.height - size.height))
-                    sources().forEach { view ->
-                        if (!view.isShown || view.width == 0 || view.height == 0) {
-                            return@forEach
-                        }
-                        view.getLocationInWindow(location)
-                        canvas.save()
-                        canvas.translate(
-                            (location[0] - layerLocation[0]).toFloat(),
-                            (location[1] - layerLocation[1]).toFloat()
-                        )
-                        // View.draw() ignores the view own scroll. Without this a ViewPager always shows its first page.
-                        canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
-                        view.draw(canvas)
-                        canvas.restore()
-                    }
-                    canvas.restore()
-                }
-        )
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
