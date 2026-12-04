@@ -16,6 +16,10 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.ImageView
+import org.fossify.musicplayer.helpers.PlayerValues
+import org.fossify.musicplayer.helpers.PlayerIcons
+import android.widget.Space
+import android.graphics.drawable.RippleDrawable
 import android.widget.LinearLayout
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.graphics.ColorUtils
@@ -143,10 +147,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
             setupTrackInfo(PlaybackService.currentMediaItem)
             setupNextTrackInfo(PlaybackService.nextMediaItem)
-            activityTrackPlayPause.updatePlayPauseIcon(
-                isPlaying = PlaybackService.isPlaying,
-                color = getProperTextColor()
-            )
+            updatePlayPause(PlaybackService.isPlaying)
             updatePlayerState()
         }
     }
@@ -244,6 +245,10 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                 startActivity(Intent(applicationContext, QueueActivity::class.java))
             }
             activityTrackLike.setOnClickListener { toggleLike() }
+            activityTrackLyricsToggle.setOnClickListener {
+                config.playerShowLyricsLine = !config.playerShowLyricsLine
+                updateLyricsButton()
+            }
             activityTrackMore.setOnClickListener { showMoreMenu(it) }
         }
         setupVolume()
@@ -252,8 +257,12 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private fun updateLikeButton(mediaId: String?) {
         val liked = mediaId != null && config.likedTrackIds.contains(mediaId)
         binding.activityTrackLike.apply {
-            setImageResource(if (liked) R.drawable.ic_player_star_filled else R.drawable.ic_player_star)
-            applyColorFilter(if (liked) getProperPrimaryColor() else getProperTextColor())
+            PlayerIcons.show(
+                this,
+                if (liked) PlayerIcons.LIKED else PlayerIcons.LIKE,
+                if (liked) getProperPrimaryColor() else getProperTextColor(),
+                if (liked) R.drawable.ic_player_star_filled else R.drawable.ic_player_star
+            )
             contentDescription = getString(if (liked) R.string.pl_unlike else R.string.pl_like)
         }
     }
@@ -494,16 +503,109 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             activityTrackVolumeLow.applyColorFilter(textColor)
             activityTrackVolumeHigh.applyColorFilter(textColor)
 
-            // bottom icons: shuffle, queue and repeat in the chosen order
-            val bottomSize = dp(s["icon_bottom"])
-            val bottomViews = listOf(activityTrackToggleShuffle, activityTrackQueue, activityTrackPlaybackSetting)
-            bottomViews.forEach { it.setViewHeight(bottomSize + dp(12)) }
-            activityTrackBottomRow.removeAllViews()
-            PlayerStyle.order(this@TrackActivity).forEach { activityTrackBottomRow.addView(bottomViews[it]) }
+            // bottom pills: lyrics + queue and shuffle + repeat
+            applyPills(s, textColor)
             (activityTrackBottomRow.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = dp(s["pad_bottom"])
             activityTrackBottomRow.setRowMargins(gap, side + dp(s["pad_bottom_sides"]))
             activityTrackBottomRow.moveBy(s["bottom_x"], s["bottom_y"])
-            activityTrackQueue.applyColorFilter(textColor)
+        }
+
+        applyCustomIcons(textColor)
+    }
+
+    private fun applyPills(s: PlayerValues, textColor: Int) {
+        val pillWidth = dp(s["pill_width"])
+        val pillHeight = dp(s["pill_height"])
+        val radius = dp(s["pill_radius"]).toFloat()
+        val divider = s["pill_divider"] == 1
+        val gapPx = dp(s["pill_divider_gap"])
+        val inner = dp(s["pill_divider_radius"]).toFloat()
+        val iconPx = dp(s["icon_bottom"])
+        val fill = ColorUtils.setAlphaComponent(textColor, 40)
+        val ripple = ColorStateList.valueOf(ColorUtils.setAlphaComponent(textColor, 60))
+
+        binding.apply {
+            val pills = listOf(
+                activityTrackPillNav to listOf(activityTrackLyricsToggle, activityTrackQueue),
+                activityTrackPillMode to listOf(activityTrackToggleShuffle, activityTrackPlaybackSetting)
+            )
+            pills.forEach { (pill, buttons) ->
+                pill.layoutParams = pill.layoutParams.also {
+                    it.width = pillWidth
+                    it.height = pillHeight
+                }
+                pill.background = if (divider) {
+                    null
+                } else {
+                    GradientDrawable().apply {
+                        setColor(fill)
+                        cornerRadius = radius
+                    }
+                }
+                pill.clipToOutline = !divider
+
+                val buttonWidth = if (divider) (pillWidth - gapPx) / 2 else pillWidth / 2
+                val padH = max(0, (buttonWidth - iconPx) / 2)
+                val padV = max(0, (pillHeight - iconPx) / 2)
+                buttons.forEachIndexed { index, button ->
+                    button.setPadding(padH, padV, padH, padV)
+                    button.layoutParams = (button.layoutParams as LinearLayout.LayoutParams).also {
+                        it.marginStart = if (divider && index == 1) gapPx else 0
+                    }
+                    val content = if (divider) {
+                        GradientDrawable().apply {
+                            setColor(fill)
+                            cornerRadii = if (index == 0) {
+                                floatArrayOf(radius, radius, inner, inner, inner, inner, radius, radius)
+                            } else {
+                                floatArrayOf(inner, inner, radius, radius, radius, radius, inner, inner)
+                            }
+                        }
+                    } else {
+                        null
+                    }
+                    val mask = if (divider) null else GradientDrawable().apply { setColor(0xFF000000.toInt()) }
+                    button.background = RippleDrawable(ripple, content, mask)
+                }
+            }
+
+            val swapped = s["pill_swap"] == 1
+            activityTrackBottomRow.removeAllViews()
+            activityTrackBottomRow.addView(if (swapped) activityTrackPillMode else activityTrackPillNav)
+            activityTrackBottomRow.addView(Space(this@TrackActivity), LinearLayout.LayoutParams(0, 0, 1f))
+            activityTrackBottomRow.addView(if (swapped) activityTrackPillNav else activityTrackPillMode)
+        }
+    }
+
+    private fun applyCustomIcons(textColor: Int) {
+        binding.apply {
+            PlayerIcons.show(activityTrackMore, PlayerIcons.MORE, textColor)
+            PlayerIcons.show(activityTrackPrevious, PlayerIcons.PREVIOUS, textColor)
+            PlayerIcons.show(activityTrackNext, PlayerIcons.NEXT, textColor)
+            PlayerIcons.show(activityTrackVolumeLow, PlayerIcons.VOLUME_LOW, textColor)
+            PlayerIcons.show(activityTrackVolumeHigh, PlayerIcons.VOLUME_HIGH, textColor)
+            PlayerIcons.show(activityTrackQueue, PlayerIcons.QUEUE, textColor)
+            val isSlow = activityTrackSpeed.tag as? Boolean == true
+            PlayerIcons.show(
+                activityTrackSpeedIcon,
+                PlayerIcons.SPEED,
+                textColor,
+                if (isSlow) R.drawable.ic_playback_speed_slow_vector else R.drawable.ic_playback_speed_vector
+            )
+        }
+        updateLyricsButton()
+        updateLikeButton(PlaybackService.currentMediaItem?.mediaId)
+        setupShuffleButton()
+        setupPlaybackSettingButton()
+        updatePlayPause(PlaybackService.isPlaying)
+    }
+
+    private fun updateLyricsButton() {
+        val shown = config.playerShowLyricsLine
+        binding.activityTrackLyrics.beVisibleIf(shown)
+        binding.activityTrackLyricsToggle.apply {
+            PlayerIcons.show(this, PlayerIcons.LYRICS, if (shown) getProperPrimaryColor() else getProperTextColor())
+            alpha = if (shown) 1f else MEDIUM_ALPHA
         }
     }
 
@@ -620,7 +722,11 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     private fun setupShuffleButton(isShuffleEnabled: Boolean = config.isShuffleEnabled) {
         binding.activityTrackToggleShuffle.apply {
-            applyColorFilter(if (isShuffleEnabled) getProperPrimaryColor() else getProperTextColor())
+            PlayerIcons.show(
+                this,
+                PlayerIcons.SHUFFLE,
+                if (isShuffleEnabled) getProperPrimaryColor() else getProperTextColor()
+            )
             alpha = if (isShuffleEnabled) 1f else MEDIUM_ALPHA
             contentDescription =
                 getString(if (isShuffleEnabled) R.string.disable_shuffle else R.string.enable_shuffle)
@@ -656,12 +762,22 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private fun setupPlaybackSettingButton(playbackSetting: PlaybackSetting = config.playbackSetting) {
         binding.activityTrackPlaybackSetting.apply {
             contentDescription = getString(playbackSetting.contentDescriptionStringRes)
-            setImageResource(playbackSetting.iconRes)
 
             val isRepeatOff = playbackSetting == PlaybackSetting.REPEAT_OFF
+            val color = if (isRepeatOff) getProperTextColor() else getProperPrimaryColor()
 
             alpha = if (isRepeatOff) MEDIUM_ALPHA else 1f
-            applyColorFilter(if (isRepeatOff) getProperTextColor() else getProperPrimaryColor())
+            when (playbackSetting) {
+                PlaybackSetting.REPEAT_TRACK ->
+                    PlayerIcons.show(this, PlayerIcons.REPEAT_ONE, color, playbackSetting.iconRes)
+
+                PlaybackSetting.STOP_AFTER_CURRENT_TRACK -> {
+                    setImageResource(playbackSetting.iconRes)
+                    applyColorFilter(color)
+                }
+
+                else -> PlayerIcons.show(this, PlayerIcons.REPEAT, color, playbackSetting.iconRes)
+            }
         }
     }
 
@@ -697,7 +813,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
             val drawableId =
                 if (isSlow) R.drawable.ic_playback_speed_slow_vector else R.drawable.ic_playback_speed_vector
-            binding.activityTrackSpeedIcon.setImageDrawable(resources.getDrawable(drawableId))
+            PlayerIcons.show(binding.activityTrackSpeedIcon, PlayerIcons.SPEED, getProperTextColor(), drawableId)
         }
 
         @SuppressLint("SetTextI18n")
@@ -780,7 +896,12 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     }
 
     private fun updatePlayPause(isPlaying: Boolean) {
-        binding.activityTrackPlayPause.updatePlayPauseIcon(isPlaying, getProperTextColor())
+        val customId = if (isPlaying) PlayerIcons.PAUSE else PlayerIcons.PLAY
+        if (PlayerIcons.hasCustom(this, customId)) {
+            PlayerIcons.show(binding.activityTrackPlayPause, customId, getProperTextColor())
+        } else {
+            binding.activityTrackPlayPause.updatePlayPauseIcon(isPlaying, getProperTextColor())
+        }
     }
 
     private fun seekToNext() {

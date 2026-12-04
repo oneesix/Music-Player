@@ -1,26 +1,44 @@
 package org.fossify.musicplayer.activities
 
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
 import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.SeekBar
+import android.widget.Switch
 import android.widget.TextView
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.updateTextColors
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.NavigationIcon
 import org.fossify.musicplayer.R
 import org.fossify.musicplayer.databinding.ActivityPlayerSettingsBinding
+import org.fossify.musicplayer.databinding.ItemBarIconBinding
 import org.fossify.musicplayer.databinding.ItemBarSectionBinding
 import org.fossify.musicplayer.databinding.ItemBarSettingBinding
 import org.fossify.musicplayer.extensions.config
+import org.fossify.musicplayer.helpers.BarIcons
+import org.fossify.musicplayer.helpers.PlayerIcons
 import org.fossify.musicplayer.helpers.PlayerStyle
 
 class PlayerSettingsActivity : SimpleControllerActivity() {
 
     private val binding by viewBinding(ActivityPlayerSettingsBinding::inflate)
+    private var pendingIconId: String? = null
+
+    private val pickIcon = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val id = pendingIconId
+        if (uri != null && id != null) {
+            when (PlayerIcons.save(this, id, uri)) {
+                BarIcons.SaveResult.OK -> buildRows()
+                BarIcons.SaveResult.NOT_SQUARE -> toast(R.string.bb_icon_not_square)
+                BarIcons.SaveResult.FAILED -> toast(R.string.bb_icon_failed)
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -76,7 +94,7 @@ class PlayerSettingsActivity : SimpleControllerActivity() {
             holder.addView(row.root)
         }
 
-        addOrderRows()
+        addCustomIconRows()
 
         val reset = Button(this).apply {
             setText(R.string.pl_reset_default)
@@ -90,6 +108,43 @@ class PlayerSettingsActivity : SimpleControllerActivity() {
         updateTextColors(holder)
     }
 
+    private fun addCustomIconRows() {
+        addSection(R.string.pl_group_custom_icons)
+        val holder = binding.playerSettingsHolder
+        val textColor = getProperTextColor()
+        val pad = (16 * resources.displayMetrics.density).toInt()
+
+        val tintSwitch = Switch(this).apply {
+            setText(R.string.pl_tint_icons)
+            setTextColor(textColor)
+            isChecked = config.playerTintIcons
+            setPadding(pad, pad / 2, pad, pad / 2)
+            setOnCheckedChangeListener { _, checked ->
+                config.playerTintIcons = checked
+                buildRows()
+            }
+        }
+        holder.addView(tintSwitch)
+
+        PlayerIcons.all.forEach { icon ->
+            val row = ItemBarIconBinding.inflate(layoutInflater, holder, false)
+            row.barIconLabel.setText(icon.label)
+            row.barIconPreview.setImageResource(icon.defaultRes)
+            PlayerIcons.show(row.barIconPreview, icon.id, textColor)
+            row.barIconHolder.setOnClickListener {
+                pendingIconId = icon.id
+                pickIcon.launch("image/png")
+            }
+            row.barIconReset.setOnClickListener {
+                PlayerIcons.reset(this, icon.id)
+                buildRows()
+            }
+            holder.addView(row.root)
+        }
+    }
+
+    // The old three-icon order is not used by the bottom pills any more. The saved value is kept.
+    @Suppress("unused")
     private fun addOrderRows() {
         addSection(R.string.pl_group_order)
         val holder = binding.playerSettingsHolder
@@ -133,6 +188,7 @@ class PlayerSettingsActivity : SimpleControllerActivity() {
         }
     }
 
+    @Suppress("unused")
     private fun moveIcon(order: MutableList<Int>, from: Int, to: Int) {
         val item = order.removeAt(from)
         order.add(to, item)

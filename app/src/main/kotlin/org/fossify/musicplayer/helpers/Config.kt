@@ -201,6 +201,14 @@ class Config(context: Context) : BaseConfig(context) {
         prefs.edit().putInt("player_$key", value).apply()
     }
 
+    var playerTintIcons: Boolean
+        get() = prefs.getBoolean("player_tint_custom_icons", true)
+        set(value) = prefs.edit().putBoolean("player_tint_custom_icons", value).apply()
+
+    var playerShowLyricsLine: Boolean
+        get() = prefs.getBoolean("player_show_lyrics_line", true)
+        set(value) = prefs.edit().putBoolean("player_show_lyrics_line", value).apply()
+
     var playerIconOrder: String
         get() = prefs.getString("player_icon_order", PlayerStyle.DEFAULT_ORDER) ?: PlayerStyle.DEFAULT_ORDER
         set(value) = prefs.edit().putString("player_icon_order", value).apply()
