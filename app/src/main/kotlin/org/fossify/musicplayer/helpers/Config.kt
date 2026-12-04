@@ -201,6 +201,14 @@ class Config(context: Context) : BaseConfig(context) {
         prefs.edit().putInt("player_$key", value).apply()
     }
 
+    var useSecondTextColor: Boolean
+        get() = prefs.getBoolean("use_second_text_color", false)
+        set(value) = prefs.edit().putBoolean("use_second_text_color", value).apply()
+
+    var secondTextColor: Int
+        get() = prefs.getInt("second_text_color", 0xFFB45309.toInt())
+        set(value) = prefs.edit().putInt("second_text_color", value).apply()
+
     var playerTintIcons: Boolean
         get() = prefs.getBoolean("player_tint_custom_icons", true)
         set(value) = prefs.edit().putBoolean("player_tint_custom_icons", value).apply()

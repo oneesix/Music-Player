@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.adapters
 
+import org.fossify.musicplayer.helpers.applySecondText
 import android.annotation.SuppressLint
 import android.view.Menu
 import android.view.View
@@ -157,9 +158,9 @@ class TracksHeaderAdapter(activity: SimpleActivity, items: ArrayList<ListItem>, 
             @SuppressLint("SetTextI18n")
             albumMeta.text = "$year$tracks • ${header.duration.getFormattedDuration(true)}"
 
-            arrayOf(albumTitle, albumArtist, albumMeta).forEach {
-                it.setTextColor(textColor)
-            }
+            albumTitle.setTextColor(textColor)
+            albumArtist.applySecondText(textColor, 0.8f)
+            albumMeta.applySecondText(textColor, 0.8f)
 
             ensureBackgroundThread {
                 val album = context.audioHelper.getAlbum(header.id)

@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.adapters
 
+import org.fossify.musicplayer.helpers.applySecondText
 import android.view.View
 import android.view.ViewGroup
 import com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
@@ -69,7 +70,7 @@ class FoldersAdapter(
 
             val tracks = resources.getQuantityString(R.plurals.tracks_plural, folder.trackCount, folder.trackCount)
             folderTracks.text = tracks
-            folderTracks.setTextColor(textColor)
+            folderTracks.applySecondText(textColor, 0.8f)
         }
     }
 

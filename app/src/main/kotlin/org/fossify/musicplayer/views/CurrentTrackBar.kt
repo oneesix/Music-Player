@@ -118,7 +118,10 @@ class CurrentTrackBar(context: Context, attributeSet: AttributeSet) : RelativeLa
     private fun updateTextColors() {
         val textColor = context.getProperTextColor()
         binding.currentTrackLabel.setTextColor(textColor)
-        binding.currentTrackArtist.setTextColor(textColor.adjustAlpha(0.7f))
+        val cfg = context.config
+        binding.currentTrackArtist.setTextColor(
+            if (cfg.useSecondTextColor) cfg.secondTextColor else textColor.adjustAlpha(0.7f)
+        )
     }
 
     fun updateCurrentTrack(mediaItem: MediaItem?) {

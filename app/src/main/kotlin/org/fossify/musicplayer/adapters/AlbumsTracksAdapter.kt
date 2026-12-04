@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.adapters
 
+import org.fossify.musicplayer.helpers.applySecondText
 import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
@@ -140,7 +141,7 @@ class AlbumsTracksAdapter(
             albumTitle.text = album.title
             albumTitle.setTextColor(textColor)
             albumTracks.text = resources.getQuantityString(R.plurals.tracks_plural, album.trackCnt, album.trackCnt)
-            albumTracks.setTextColor(textColor)
+            albumTracks.applySecondText(textColor, 0.8f)
 
             context.getAlbumCoverArt(album) { coverArt ->
                 loadImage(albumImage, coverArt, placeholderBig)
@@ -155,7 +156,7 @@ class AlbumsTracksAdapter(
             trackTitle.text = track.title
             trackTitle.setTextColor(textColor)
             trackInfo.text = track.album
-            trackInfo.setTextColor(textColor)
+            trackInfo.applySecondText(textColor, 0.6f)
 
             trackId.beGone()
             trackImage.beVisible()

@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.adapters
 
+import org.fossify.musicplayer.helpers.applySecondText
 import android.annotation.SuppressLint
 import android.view.View
 import android.view.ViewGroup
@@ -90,7 +91,7 @@ class ArtistsAdapter(activity: BaseSimpleActivity, items: ArrayList<Artist>, rec
             val tracks = resources.getQuantityString(R.plurals.tracks_plural, artist.trackCnt, artist.trackCnt)
             @SuppressLint("SetTextI18n")
             artistAlbumsTracks.text = "$albums, $tracks"
-            artistAlbumsTracks.setTextColor(textColor)
+            artistAlbumsTracks.applySecondText(textColor, 0.8f)
 
             context.getArtistCoverArt(artist) { coverArt ->
                 loadImage(artistImage, coverArt, placeholder)

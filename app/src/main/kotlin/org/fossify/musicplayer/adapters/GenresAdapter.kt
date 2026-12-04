@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.adapters
 
+import org.fossify.musicplayer.helpers.applySecondText
 import android.view.View
 import android.view.ViewGroup
 import com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
@@ -91,7 +92,7 @@ class GenresAdapter(activity: BaseSimpleActivity, items: ArrayList<Genre>, recyc
 
             val tracks = resources.getQuantityString(R.plurals.tracks_plural, genre.trackCnt, genre.trackCnt)
             genreTracks.text = tracks
-            genreTracks.setTextColor(textColor)
+            genreTracks.applySecondText(textColor, 0.8f)
 
             activity.getGenreCoverArt(genre) { coverArt ->
                 loadImage(genreImage, coverArt, placeholderBig)

@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.activities
 
+import org.fossify.musicplayer.helpers.applySecondText
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
@@ -156,7 +157,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         super.onResume()
         updateTextColors(binding.activityTrackHolder)
         binding.activityTrackTitle.setTextColor(getProperTextColor())
-        binding.activityTrackArtist.setTextColor(getProperTextColor())
+        binding.activityTrackArtist.applySecondText(getProperTextColor(), 0.8f)
         applyPlayerStyle()
         syncVolume()
         updatePlayerState()

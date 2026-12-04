@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.adapters
 
+import org.fossify.musicplayer.helpers.applySecondText
 import android.annotation.SuppressLint
 import android.view.Menu
 import android.view.MotionEvent
@@ -198,9 +199,10 @@ class TracksAdapter(
                 false
             }
 
-            arrayOf(trackId, trackTitle, trackInfo, trackDuration).forEach {
+            arrayOf(trackId, trackTitle, trackDuration).forEach {
                 it.setTextColor(textColor)
             }
+            trackInfo.applySecondText(textColor, 0.6f)
 
             trackDuration.text = track.duration.getFormattedDuration()
             activity.getTrackCoverArt(track) { coverArt ->

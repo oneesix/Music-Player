@@ -304,6 +304,8 @@
     <string name="pl_icon_repeat">Repeat</string>
     <string name="pl_move_up">Move up (left in the player)</string>
     <string name="pl_move_down">Move down (right in the player)</string>
+    <string name="st_separate">Separate second text color</string>
+    <string name="st_color">Second text color</string>
     <string name="pl_group_volume">Volume bar</string>
     <string name="pl_volume_icon_size">Volume icon size</string>
     <string name="pl_volume_gap">Gap between icons and bar</string>

@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.adapters
 
+import org.fossify.musicplayer.helpers.applySecondText
 import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
@@ -103,7 +104,7 @@ class PlaylistsAdapter(
 
             val tracks = resources.getQuantityString(R.plurals.tracks_plural, playlist.trackCount, playlist.trackCount)
             playlistTracks.text = tracks
-            playlistTracks.setTextColor(textColor)
+            playlistTracks.applySecondText(textColor, 0.8f)
         }
     }
 
