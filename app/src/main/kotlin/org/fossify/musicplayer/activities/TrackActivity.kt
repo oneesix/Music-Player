@@ -496,7 +496,22 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             // volume
             activityTrackVolumeRow.setRowMargins(gap, side + dp(s["pad_volume_sides"]))
             activityTrackVolumeRow.moveBy(s["volume_x"], s["volume_y"])
-            styleSeekBar(activityTrackVolume, barThickness, barHeight)
+            val volumeThickness = dp(s["volume_bar_thickness"])
+            val volumeHeight = max(volumeThickness + dp(20), dp(32))
+            styleSeekBar(activityTrackVolume, volumeThickness, volumeHeight)
+            val volumeGap = dp(s["volume_gap"])
+            (activityTrackVolume.layoutParams as ViewGroup.MarginLayoutParams).also {
+                it.marginStart = volumeGap
+                it.marginEnd = volumeGap
+                activityTrackVolume.layoutParams = it
+            }
+            val volumeIcon = dp(s["volume_icon_size"])
+            listOf(activityTrackVolumeLow, activityTrackVolumeHigh).forEach { icon ->
+                icon.layoutParams = icon.layoutParams.also {
+                    it.width = volumeIcon
+                    it.height = volumeIcon
+                }
+            }
             activityTrackVolumeLow.applyColorFilter(textColor)
             activityTrackVolumeHigh.applyColorFilter(textColor)
 
