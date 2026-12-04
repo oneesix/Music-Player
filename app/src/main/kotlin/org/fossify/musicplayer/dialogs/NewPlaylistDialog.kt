@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.dialogs
 
+import org.fossify.musicplayer.helpers.applyPopupAnimation
 import android.app.Activity
 import androidx.appcompat.app.AlertDialog
 import org.fossify.commons.extensions.*
@@ -26,6 +27,7 @@ class NewPlaylistDialog(val activity: Activity, var playlist: Playlist? = null, 
             .apply {
                 val dialogTitle = if (isNewPlaylist) R.string.create_new_playlist else R.string.rename_playlist
                 activity.setupDialogStuff(binding.root, this, dialogTitle) { alertDialog ->
+                    alertDialog.applyPopupAnimation(activity)
                     alertDialog.showKeyboard(binding.newPlaylistTitle)
                     alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                         val title = binding.newPlaylistTitle.value

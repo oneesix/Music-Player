@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.dialogs
 
+import org.fossify.musicplayer.helpers.applyPopupAnimation
 import androidx.appcompat.app.AlertDialog
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.*
@@ -35,6 +36,7 @@ class EditDialog(val activity: BaseSimpleActivity, val track: Track, val callbac
             .setNegativeButton(org.fossify.commons.R.string.cancel, null)
             .apply {
                 activity.setupDialogStuff(binding.root, this, R.string.rename_song) { alertDialog ->
+                    alertDialog.applyPopupAnimation(activity)
                     alertDialog.showKeyboard(binding.title)
                     alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                         val newTitle = binding.title.value

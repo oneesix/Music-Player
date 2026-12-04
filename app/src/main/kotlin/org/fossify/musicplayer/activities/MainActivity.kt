@@ -76,6 +76,7 @@ class MainActivity : SimpleMusicActivity() {
     private var lastTopInset = -1
     private var mainQuery = ""
     private val subPages = ArrayList<SubPageView>()
+    private var windowTransition: WindowTransition? = null
 
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
@@ -850,8 +851,14 @@ class MainActivity : SimpleMusicActivity() {
         updateBarState()
     }
 
+    /** The screen below a page that opens or closes: the library, or the page under it. */
+    private fun mainBackView(): View = if (currentNav == NAV_HOME) binding.homeBlank else binding.viewPager
+
     private fun pushSubPage(page: SubPageView) {
         hideKeyboard()
+        windowTransition?.finishNow()
+        val style = WindowAnimStyle.from(this)
+        val back: View? = if (style.enabled) subPages.lastOrNull() ?: mainBackView() else null
         subPages.lastOrNull()?.beGone()
         subPages.add(page)
         binding.subPageContainer.addView(
@@ -864,32 +871,66 @@ class MainActivity : SimpleMusicActivity() {
         updateBarState()
         updateContentInsets()
         binding.bottomBars.root.post { updateContentInsets() }
+
+        if (back != null) {
+            // Keep the screen below visible while the page slides in over it.
+            back.visibility = View.VISIBLE
+            windowTransition = WindowTransition(this, page, back, true, style, WindowAnim.viewBackdrop(binding.contentHost)) {
+                windowTransition = null
+                if (back is SubPageView) {
+                    if (subPages.lastOrNull() !== back) {
+                        back.beGone()
+                    }
+                } else {
+                    updateMainContentVisibility()
+                }
+            }
+            windowTransition?.start()
+        }
     }
 
-    private fun popSubPage() {
+    private fun popSubPage(animate: Boolean = true) {
         if (subPages.isEmpty()) {
             return
         }
 
         hideKeyboard()
+        windowTransition?.finishNow()
         val page = subPages.last()
         if (page.isSearchActive) {
             page.consumeBack()
         }
 
+        val style = WindowAnimStyle.from(this)
         subPages.removeAt(subPages.lastIndex)
-        binding.subPageContainer.removeView(page)
+        val back: View? = if (animate && style.enabled) subPages.lastOrNull() ?: mainBackView() else null
+        if (back == null) {
+            binding.subPageContainer.removeView(page)
+        }
         subPages.lastOrNull()?.beVisible()
-        if (subPages.isEmpty()) {
+        if (subPages.isEmpty() && back == null) {
             binding.subPageContainer.beGone()
         }
         updateMainContentVisibility()
         updateBarState()
+
+        if (back != null) {
+            // The page stays on screen until it has slid out.
+            back.visibility = View.VISIBLE
+            windowTransition = WindowTransition(this, page, back, false, style, WindowAnim.viewBackdrop(binding.contentHost)) {
+                windowTransition = null
+                binding.subPageContainer.removeView(page)
+                if (subPages.isEmpty()) {
+                    binding.subPageContainer.beGone()
+                }
+            }
+            windowTransition?.start()
+        }
     }
 
     private fun clearSubPages() {
         while (subPages.isNotEmpty()) {
-            popSubPage()
+            popSubPage(animate = false)
         }
     }
 

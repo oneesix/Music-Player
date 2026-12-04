@@ -189,6 +189,18 @@ class Config(context: Context) : BaseConfig(context) {
         prefs.edit().putInt("haze_top_$key", value).apply()
     }
 
+    fun getWindowAnimValue(key: String, default: Int) = prefs.getInt("wanim_$key", default)
+
+    fun setWindowAnimValue(key: String, value: Int) {
+        prefs.edit().putInt("wanim_$key", value).apply()
+    }
+
+    fun resetWindowAnimValues() {
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("wanim_") }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
     fun resetHazeValues() {
         val editor = prefs.edit()
         HazeBlur.settings.forEach { editor.remove("haze_bottom_${it.key}") }

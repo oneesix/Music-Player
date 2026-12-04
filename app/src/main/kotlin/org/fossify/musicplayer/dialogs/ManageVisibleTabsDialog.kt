@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.dialogs
 
+import org.fossify.musicplayer.helpers.applyPopupAnimation
 import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.setupDialogStuff
@@ -32,7 +33,9 @@ class ManageVisibleTabsDialog(val activity: BaseSimpleActivity, val callback: (r
             .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ -> dialogConfirmed() }
             .setNegativeButton(org.fossify.commons.R.string.cancel, null)
             .apply {
-                activity.setupDialogStuff(binding.root, this)
+                activity.setupDialogStuff(binding.root, this) {
+                    it.applyPopupAnimation(activity)
+                }
             }
     }
 

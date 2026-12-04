@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.dialogs
 
+import org.fossify.musicplayer.helpers.applyPopupAnimation
 import android.app.Activity
 import org.fossify.commons.extensions.getAlertDialogBuilder
 import org.fossify.commons.extensions.setupDialogStuff
@@ -17,7 +18,9 @@ class RemovePlaylistDialog(val activity: Activity, val playlist: Playlist? = nul
             .setPositiveButton(org.fossify.commons.R.string.ok) { _, _ -> callback(binding.removePlaylistCheckbox.isChecked) }
             .setNegativeButton(org.fossify.commons.R.string.cancel, null)
             .apply {
-                activity.setupDialogStuff(binding.root, this, R.string.remove_playlist)
+                activity.setupDialogStuff(binding.root, this, R.string.remove_playlist) {
+                    it.applyPopupAnimation(activity)
+                }
             }
     }
 

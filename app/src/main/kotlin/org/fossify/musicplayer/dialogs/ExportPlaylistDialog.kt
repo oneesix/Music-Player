@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.dialogs
 
+import org.fossify.musicplayer.helpers.applyPopupAnimation
 import androidx.appcompat.app.AlertDialog
 import org.fossify.commons.dialogs.FilePickerDialog
 import org.fossify.commons.extensions.*
@@ -46,6 +47,7 @@ class ExportPlaylistDialog(
             .setNegativeButton(org.fossify.commons.R.string.cancel, null)
             .apply {
                 activity.setupDialogStuff(binding.root, this, R.string.export_playlist) { alertDialog ->
+                    alertDialog.applyPopupAnimation(activity)
                     alertDialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                         val filename = binding.exportPlaylistFilename.value
                         when {

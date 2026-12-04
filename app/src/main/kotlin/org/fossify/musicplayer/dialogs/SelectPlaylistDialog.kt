@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.dialogs
 
+import org.fossify.musicplayer.helpers.applyPopupAnimation
 import android.app.Activity
 import android.view.ViewGroup
 import android.widget.RadioGroup
@@ -59,6 +60,7 @@ class SelectPlaylistDialog(val activity: Activity, val callback: (playlistId: In
 
         activity.getAlertDialogBuilder().apply {
             activity.setupDialogStuff(binding.root, this) { alertDialog ->
+                alertDialog.applyPopupAnimation(activity)
                 dialog = alertDialog
             }
         }

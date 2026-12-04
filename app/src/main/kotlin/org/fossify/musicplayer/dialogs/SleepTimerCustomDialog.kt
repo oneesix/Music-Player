@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.dialogs
 
+import org.fossify.musicplayer.helpers.applyPopupAnimation
 import android.app.Activity
 import androidx.appcompat.app.AlertDialog
 import org.fossify.commons.extensions.*
@@ -16,6 +17,7 @@ class SleepTimerCustomDialog(val activity: Activity, val callback: (seconds: Int
             .setNegativeButton(org.fossify.commons.R.string.cancel, null)
             .apply {
                 activity.setupDialogStuff(binding.root, this, org.fossify.commons.R.string.sleep_timer) { alertDialog ->
+                    alertDialog.applyPopupAnimation(activity)
                     dialog = alertDialog
                     alertDialog.showKeyboard(binding.minutes)
                 }

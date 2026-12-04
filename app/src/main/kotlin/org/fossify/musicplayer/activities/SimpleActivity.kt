@@ -4,6 +4,7 @@ import org.fossify.commons.activities.BaseSimpleActivity
 import org.fossify.musicplayer.R
 import org.fossify.musicplayer.helpers.applyAppFontToTree
 import org.fossify.musicplayer.helpers.REPOSITORY_NAME
+import org.fossify.musicplayer.helpers.WindowAnim
 
 open class SimpleActivity : BaseSimpleActivity() {
     private var fontEpoch = 0
@@ -21,6 +22,13 @@ open class SimpleActivity : BaseSimpleActivity() {
             }
         }
         applyAppFontToTree(window.decorView, fontEpoch)
+        // A window that was closed on top of this one can leave it shrunk or blurred.
+        WindowAnim.clearEffects(this)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        WindowAnim.notePaused(this)
     }
 
     override fun getAppIconIDs() = arrayListOf(

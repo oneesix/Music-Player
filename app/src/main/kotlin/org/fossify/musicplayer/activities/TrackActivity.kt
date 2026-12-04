@@ -15,6 +15,11 @@ import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.app.Activity
+import androidx.lifecycle.Lifecycle
+import org.fossify.musicplayer.helpers.WindowAnim
+import org.fossify.musicplayer.helpers.WindowAnimStyle
+import org.fossify.musicplayer.helpers.WindowTransition
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.ImageView
@@ -122,12 +127,20 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     private val binding by viewBinding(ActivityTrackBinding::inflate)
 
+    private var windowTransition: WindowTransition? = null
+    private var backActivity: Activity? = null
+    private var closeAnimationDone = false
+    private var closeAnimationStarted = false
+
     private var isVolumeTouching = false
     private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
+        if (savedInstanceState == null) {
+            startOpenAnimation()
+        }
         setupEdgeToEdge(
             padTopSystem = listOf(binding.activityTrackColumn),
             padBottomSystem = listOf(binding.activityTrackHolder)
@@ -157,6 +170,45 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             updatePlayPause(PlaybackService.isPlaying)
             updatePlayerState()
         }
+    }
+
+    /** The player slides in over the screen it was opened from, with the settings of the window animation. */
+    private fun startOpenAnimation() {
+        val style = WindowAnimStyle.from(this)
+        val content = findViewById<View>(android.R.id.content)
+        if (!style.enabled || content == null) {
+            return
+        }
+
+        overridePendingTransition(0, 0)
+        backActivity = WindowAnim.activityBelow(this)
+        val back = backActivity?.findViewById<View>(android.R.id.content)
+        windowTransition = WindowTransition(this, content, back, true, style, WindowAnim.playerBackdrop(this, backActivity)) {
+            windowTransition = null
+        }
+        windowTransition?.start()
+    }
+
+    override fun finish() {
+        val style = WindowAnimStyle.from(this)
+        val content = findViewById<View>(android.R.id.content)
+        val canAnimate = style.enabled && content != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        if (closeAnimationDone || closeAnimationStarted || !canAnimate) {
+            super.finish()
+            return
+        }
+
+        closeAnimationStarted = true
+        windowTransition?.finishNow()
+        val below = backActivity?.takeIf { !it.isFinishing && !it.isDestroyed }
+        val back = below?.findViewById<View>(android.R.id.content)
+        windowTransition = WindowTransition(this, content, back, false, style, WindowAnim.playerBackdrop(this, below)) {
+            windowTransition = null
+            closeAnimationDone = true
+            finish()
+            overridePendingTransition(0, 0)
+        }
+        windowTransition?.start()
     }
 
     override fun onResume() {
