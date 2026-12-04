@@ -194,4 +194,25 @@ class Config(context: Context) : BaseConfig(context) {
         BottomBarStyle.settings.forEach { editor.remove("bottom_bar_${it.key}") }
         editor.apply()
     }
+
+    fun getPlayerValue(key: String, default: Int) = prefs.getInt("player_$key", default)
+
+    fun setPlayerValue(key: String, value: Int) {
+        prefs.edit().putInt("player_$key", value).apply()
+    }
+
+    var playerIconOrder: String
+        get() = prefs.getString("player_icon_order", PlayerStyle.DEFAULT_ORDER) ?: PlayerStyle.DEFAULT_ORDER
+        set(value) = prefs.edit().putString("player_icon_order", value).apply()
+
+    var likedTrackIds: Set<String>
+        get() = prefs.getStringSet("liked_track_ids", emptySet()) ?: emptySet()
+        set(value) = prefs.edit().putStringSet("liked_track_ids", HashSet(value)).apply()
+
+    fun resetPlayerValues() {
+        val editor = prefs.edit()
+        PlayerStyle.settings.forEach { editor.remove("player_${it.key}") }
+        editor.remove("player_icon_order")
+        editor.apply()
+    }
 }

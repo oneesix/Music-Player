@@ -128,6 +128,13 @@
             android:parentActivityName=".activities.SettingsActivity" />
 
         <activity
+            android:name=".activities.PlayerSettingsActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/pl_player"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
             android:name=".activities.EqualizerActivity"
             android:configChanges="orientation"
             android:exported="false"

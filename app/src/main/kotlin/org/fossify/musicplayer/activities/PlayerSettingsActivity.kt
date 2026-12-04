@@ -1,0 +1,142 @@
+package org.fossify.musicplayer.activities
+
+import android.os.Bundle
+import android.view.Gravity
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.TextView
+import org.fossify.commons.extensions.getProperPrimaryColor
+import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.updateTextColors
+import org.fossify.commons.extensions.viewBinding
+import org.fossify.commons.helpers.NavigationIcon
+import org.fossify.musicplayer.R
+import org.fossify.musicplayer.databinding.ActivityPlayerSettingsBinding
+import org.fossify.musicplayer.databinding.ItemBarSectionBinding
+import org.fossify.musicplayer.databinding.ItemBarSettingBinding
+import org.fossify.musicplayer.extensions.config
+import org.fossify.musicplayer.helpers.PlayerStyle
+
+class PlayerSettingsActivity : SimpleControllerActivity() {
+
+    private val binding by viewBinding(ActivityPlayerSettingsBinding::inflate)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(binding.root)
+
+        setupEdgeToEdge(padBottomSystem = listOf(binding.playerSettingsScrollview))
+        setupMaterialScrollListener(binding.playerSettingsScrollview, binding.playerSettingsAppbar)
+        buildRows()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        setupTopAppBar(binding.playerSettingsAppbar, NavigationIcon.Arrow)
+    }
+
+    private fun addSection(labelRes: Int) {
+        val section = ItemBarSectionBinding.inflate(layoutInflater, binding.playerSettingsHolder, false)
+        section.barSectionLabel.setText(labelRes)
+        section.barSectionLabel.setTextColor(getProperPrimaryColor())
+        binding.playerSettingsHolder.addView(section.root)
+    }
+
+    private fun buildRows() {
+        val holder = binding.playerSettingsHolder
+        holder.removeAllViews()
+
+        var lastGroup = 0
+        PlayerStyle.settings.forEach { setting ->
+            if (setting.group != lastGroup) {
+                lastGroup = setting.group
+                addSection(setting.group)
+            }
+
+            val row = ItemBarSettingBinding.inflate(layoutInflater, holder, false)
+            row.barSettingLabel.setText(setting.label)
+
+            val current = config.getPlayerValue(setting.key, setting.def)
+            row.barSettingValue.text = PlayerStyle.format(this, setting, current)
+            row.barSettingSeekbar.max = setting.max - setting.min
+            row.barSettingSeekbar.progress = current - setting.min
+            row.barSettingSeekbar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val value = progress + setting.min
+                    config.setPlayerValue(setting.key, value)
+                    row.barSettingValue.text = PlayerStyle.format(this@PlayerSettingsActivity, setting, value)
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+                override fun onStopTrackingTouch(seekBar: SeekBar?) {}
+            })
+
+            holder.addView(row.root)
+        }
+
+        addOrderRows()
+
+        val reset = Button(this).apply {
+            setText(R.string.pl_reset_default)
+            setOnClickListener {
+                config.resetPlayerValues()
+                buildRows()
+            }
+        }
+        holder.addView(reset)
+
+        updateTextColors(holder)
+    }
+
+    private fun addOrderRows() {
+        addSection(R.string.pl_group_order)
+        val holder = binding.playerSettingsHolder
+        val order = PlayerStyle.order(this).toMutableList()
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val labels = mapOf(
+            PlayerStyle.ICON_SHUFFLE to R.string.pl_icon_shuffle,
+            PlayerStyle.ICON_QUEUE to R.string.pl_icon_queue,
+            PlayerStyle.ICON_REPEAT to R.string.pl_icon_repeat
+        )
+
+        order.forEachIndexed { index, iconId ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(pad, pad / 4, pad, pad / 4)
+            }
+
+            val label = TextView(this).apply {
+                text = "${index + 1}. ${getString(labels.getValue(iconId))}"
+                setTextColor(getProperTextColor())
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            row.addView(label)
+
+            val up = Button(this).apply {
+                text = "\u25B2"
+                contentDescription = getString(R.string.pl_move_up)
+                isEnabled = index > 0
+                setOnClickListener { moveIcon(order, index, index - 1) }
+            }
+            val down = Button(this).apply {
+                text = "\u25BC"
+                contentDescription = getString(R.string.pl_move_down)
+                isEnabled = index < order.size - 1
+                setOnClickListener { moveIcon(order, index, index + 1) }
+            }
+            row.addView(up)
+            row.addView(down)
+            holder.addView(row)
+        }
+    }
+
+    private fun moveIcon(order: MutableList<Int>, from: Int, to: Int) {
+        val item = order.removeAt(from)
+        order.add(to, item)
+        config.playerIconOrder = order.joinToString(",")
+        buildRows()
+    }
+}

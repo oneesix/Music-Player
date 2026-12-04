@@ -40,6 +40,7 @@ class SettingsActivity : SimpleControllerActivity() {
         setupCustomizeWidgetColors()
         setupTopBar()
         setupBottomBar()
+        setupPlayerSettings()
         setupLiquidGlass()
         setupHazeBlur()
         setupUseEnglish()
@@ -95,6 +96,12 @@ class SettingsActivity : SimpleControllerActivity() {
     private fun setupHazeBlur() {
         binding.settingsHazeBlurHolder.setOnClickListener {
             startActivity(Intent(this, HazeSettingsActivity::class.java))
+        }
+    }
+
+    private fun setupPlayerSettings() {
+        binding.settingsPlayerHolder.setOnClickListener {
+            startActivity(Intent(this, PlayerSettingsActivity::class.java))
         }
     }
 

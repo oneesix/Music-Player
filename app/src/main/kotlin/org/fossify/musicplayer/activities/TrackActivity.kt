@@ -1,7 +1,29 @@
 package org.fossify.musicplayer.activities
 
 import android.annotation.SuppressLint
+import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
+import android.media.AudioManager
+import android.os.Build
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.ImageView
+import android.widget.LinearLayout
+import androidx.appcompat.widget.PopupMenu
+import androidx.core.graphics.ColorUtils
+import androidx.core.widget.TextViewCompat
+import org.fossify.commons.extensions.beVisibleIf
+import org.fossify.musicplayer.extensions.addTracksToPlaylist
+import org.fossify.musicplayer.extensions.shareFiles
+import org.fossify.musicplayer.helpers.PlayerStyle
+import kotlin.math.roundToInt
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Bundle
@@ -86,13 +108,21 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     private val binding by viewBinding(ActivityTrackBinding::inflate)
 
+    private var isVolumeTouching = false
+    private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
-        setupEdgeToEdge(padBottomSystem = listOf(binding.nextTrackHolder))
+        setupEdgeToEdge(
+            padTopSystem = listOf(binding.activityTrackColumn),
+            padBottomSystem = listOf(binding.activityTrackHolder)
+        )
         nextTrackPlaceholder =
             resources.getColoredDrawableWithColor(R.drawable.ic_headset, getProperTextColor())
         setupButtons()
+        setupPlayerExtras()
+        applyPlayerStyle()
         setupFlingListener()
 
         binding.apply {
@@ -123,6 +153,8 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         updateTextColors(binding.activityTrackHolder)
         binding.activityTrackTitle.setTextColor(getProperTextColor())
         binding.activityTrackArtist.setTextColor(getProperTextColor())
+        applyPlayerStyle()
+        syncVolume()
         updatePlayerState()
         updateTrackInfo()
     }
@@ -153,6 +185,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         val track = item?.toTrack() ?: return
 
         setupTopArt(track)
+        updateLikeButton(item?.mediaId)
         binding.apply {
             activityTrackTitle.text = track.title
             activityTrackArtist.text = track.artist
@@ -202,9 +235,252 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         }
     }
 
+    private fun setupPlayerExtras() {
+        binding.apply {
+            activityTrackQueue.setOnClickListener {
+                startActivity(Intent(applicationContext, QueueActivity::class.java))
+            }
+            activityTrackLike.setOnClickListener { toggleLike() }
+            activityTrackMore.setOnClickListener { showMoreMenu(it) }
+        }
+        setupVolume()
+    }
+
+    private fun updateLikeButton(mediaId: String?) {
+        val liked = mediaId != null && config.likedTrackIds.contains(mediaId)
+        binding.activityTrackLike.apply {
+            setImageResource(if (liked) R.drawable.ic_player_star_filled else R.drawable.ic_player_star)
+            applyColorFilter(if (liked) getProperPrimaryColor() else getProperTextColor())
+            contentDescription = getString(if (liked) R.string.pl_unlike else R.string.pl_like)
+        }
+    }
+
+    private fun toggleLike() {
+        val id = PlaybackService.currentMediaItem?.mediaId ?: return
+        val liked = config.likedTrackIds.toMutableSet()
+        val nowLiked = if (liked.contains(id)) {
+            liked.remove(id)
+            false
+        } else {
+            liked.add(id)
+            true
+        }
+
+        config.likedTrackIds = liked
+        toast(if (nowLiked) R.string.pl_liked else R.string.pl_unliked)
+        updateLikeButton(id)
+    }
+
+    private fun showMoreMenu(anchor: View) {
+        val track = PlaybackService.currentMediaItem?.toTrack() ?: return
+        PopupMenu(this, anchor).apply {
+            menuInflater.inflate(R.menu.menu_player_more, menu)
+            setOnMenuItemClickListener { menuItem ->
+                when (menuItem.itemId) {
+                    R.id.player_share -> {
+                        shareFiles(listOf(track))
+                        true
+                    }
+
+                    R.id.player_add_to_playlist -> {
+                        addTracksToPlaylist(listOf(track)) { toast(R.string.pl_added_to_playlist) }
+                        true
+                    }
+
+                    else -> false
+                }
+            }
+            show()
+        }
+    }
+
+    private fun setupVolume() {
+        volumeControlStream = AudioManager.STREAM_MUSIC
+        binding.apply {
+            activityTrackVolume.max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+            syncVolume()
+            activityTrackVolume.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, progress, 0)
+                    }
+                }
+
+                override fun onStartTrackingTouch(seekBar: SeekBar) {
+                    isVolumeTouching = true
+                }
+
+                override fun onStopTrackingTouch(seekBar: SeekBar) {
+                    isVolumeTouching = false
+                }
+            })
+            activityTrackVolumeLow.setOnClickListener { setVolume(0) }
+            activityTrackVolumeHigh.setOnClickListener { setVolume(activityTrackVolume.max) }
+        }
+    }
+
+    private fun setVolume(volume: Int) {
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, volume, 0)
+        syncVolume()
+    }
+
+    private fun syncVolume() {
+        if (!isVolumeTouching) {
+            binding.activityTrackVolume.progress = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        }
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+
+    private fun View.moveBy(x: Int, y: Int) {
+        translationX = dp(x).toFloat()
+        translationY = dp(y).toFloat()
+    }
+
+    private fun View.setRowMargins(top: Int, sides: Int) {
+        (layoutParams as? ViewGroup.MarginLayoutParams)?.let {
+            it.topMargin = top
+            it.marginStart = sides
+            it.marginEnd = sides
+            layoutParams = it
+        }
+    }
+
+    private fun View.setViewHeight(height: Int) {
+        layoutParams = layoutParams.also { it.height = height }
+    }
+
+    private fun horizontalGravity(position: Int) = when (position) {
+        0 -> Gravity.START
+        2 -> Gravity.END
+        else -> Gravity.CENTER_HORIZONTAL
+    }
+
+    private fun applyPlayerStyle() {
+        val s = PlayerStyle.values(this)
+        val textColor = getProperTextColor()
+        val side = dp(s["side_padding"])
+        val gap = dp(s["rows_gap"])
+
+        binding.apply {
+            // album art
+            val albumPx = min(dp(s["album_size"]), resources.displayMetrics.widthPixels - side * 2)
+            (activityTrackAlbumCard.layoutParams as LinearLayout.LayoutParams).also {
+                it.width = albumPx
+                it.height = albumPx
+                it.gravity = horizontalGravity(s["album_position"])
+                it.setMargins(side, dp(s["pad_top"]) + dp(s["album_padding"]), side, dp(s["album_padding"]))
+                activityTrackAlbumCard.layoutParams = it
+            }
+            val radiusPx = dp(s["album_radius"]).toFloat()
+            val strokePx = (s["album_outline_width"] / 10f * resources.displayMetrics.density).roundToInt()
+            activityTrackAlbumCard.apply {
+                background = GradientDrawable().apply {
+                    setColor(getProperBackgroundColor())
+                    cornerRadius = radiusPx
+                    setStroke(strokePx, ColorUtils.setAlphaComponent(textColor, 255 * s["album_outline_strength"] / 100))
+                }
+                setPadding(strokePx, strokePx, strokePx, strokePx)
+                clipToOutline = true
+                outlineProvider = object : ViewOutlineProvider() {
+                    override fun getOutline(view: View, outline: Outline) {
+                        outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                    }
+                }
+                elevation = dp(s["album_shadow_size"]).toFloat()
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    val shadowColor = Color.argb(255 * s["album_shadow_strength"] / 100, 0, 0, 0)
+                    outlineAmbientShadowColor = shadowColor
+                    outlineSpotShadowColor = shadowColor
+                }
+            }
+            activityTrackAlbumCard.moveBy(s["album_x"], s["album_y"])
+
+            // title, artist, like and more
+            activityTrackInfoRow.setRowMargins(dp(s["pad_title_top"]), side)
+            val textPad = dp(s["pad_text_sides"])
+            activityTrackTitle.apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, s["title_size"].toFloat())
+                gravity = horizontalGravity(s["title_position"])
+                setPadding(textPad, 0, textPad, 0)
+                moveBy(s["title_x"], s["title_y"])
+            }
+            activityTrackArtist.apply {
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, s["artist_size"].toFloat())
+                gravity = horizontalGravity(s["artist_position"])
+                setPadding(textPad, 0, textPad, 0)
+                moveBy(s["artist_x"], s["artist_y"])
+            }
+
+            val likeIcon = dp(s["icon_like"])
+            val circle = (likeIcon * 1.6f).roundToInt()
+            val circlePad = (circle - likeIcon) / 2
+            listOf(activityTrackLike, activityTrackMore).forEach { button ->
+                button.layoutParams = button.layoutParams.also {
+                    it.width = circle
+                    it.height = circle
+                }
+                button.setPadding(circlePad, circlePad, circlePad, circlePad)
+                button.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(ColorUtils.setAlphaComponent(textColor, 40))
+                }
+            }
+            activityTrackMore.applyColorFilter(textColor)
+            activityTrackLike.moveBy(s["like_x"], s["like_y"])
+            activityTrackMore.moveBy(s["more_x"], s["more_y"])
+            updateLikeButton(PlaybackService.currentMediaItem?.mediaId)
+
+            // lyrics line (lyrics are not supported yet)
+            val lyricsPad = dp(s["pad_lyrics_sides"])
+            activityTrackLyrics.apply {
+                setRowMargins(dp(s["pad_lyrics_top"]), side)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, s["lyrics_size"].toFloat())
+                setPadding(lyricsPad, 0, lyricsPad, 0)
+                setTextColor(textColor)
+                alpha = 0.8f
+                TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(textColor))
+                moveBy(s["lyrics_x"], s["lyrics_y"])
+            }
+
+            // progress bar, times and speed
+            activityTrackProgressRow.setRowMargins(gap / 2, side + dp(s["pad_progress_sides"]))
+            activityTrackProgressRow.moveBy(s["progress_x"], s["progress_y"])
+            val showSpeed = s["show_speed"] == 1
+            activityTrackSpeed.beVisibleIf(showSpeed)
+            activityTrackSpeedIcon.beVisibleIf(showSpeed)
+            activityTrackSpeedClickArea.beVisibleIf(showSpeed)
+
+            // previous, play, next
+            val controlsSize = dp(s["icon_controls"])
+            activityTrackControlsRow.setRowMargins(gap, side + dp(s["pad_controls_sides"]))
+            activityTrackControlsRow.moveBy(s["controls_x"], s["controls_y"])
+            activityTrackPrevious.setViewHeight(controlsSize)
+            activityTrackNext.setViewHeight(controlsSize)
+            activityTrackPlayPause.setViewHeight((controlsSize * 1.25f).roundToInt())
+
+            // volume
+            activityTrackVolumeRow.setRowMargins(gap, side + dp(s["pad_volume_sides"]))
+            activityTrackVolumeRow.moveBy(s["volume_x"], s["volume_y"])
+            activityTrackVolumeLow.applyColorFilter(textColor)
+            activityTrackVolumeHigh.applyColorFilter(textColor)
+
+            // bottom icons: shuffle, queue and repeat in the chosen order
+            val bottomSize = dp(s["icon_bottom"])
+            val bottomViews = listOf(activityTrackToggleShuffle, activityTrackQueue, activityTrackPlaybackSetting)
+            bottomViews.forEach { it.setViewHeight(bottomSize + dp(12)) }
+            activityTrackBottomRow.removeAllViews()
+            PlayerStyle.order(this@TrackActivity).forEach { activityTrackBottomRow.addView(bottomViews[it]) }
+            (activityTrackBottomRow.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = dp(s["pad_bottom"])
+            activityTrackBottomRow.setRowMargins(gap, side + dp(s["pad_bottom_sides"]))
+            activityTrackBottomRow.moveBy(s["bottom_x"], s["bottom_y"])
+            activityTrackQueue.applyColorFilter(textColor)
+        }
+    }
+
     private fun setupNextTrackInfo(item: MediaItem?) {
         val track = item?.toTrack()
-        if (track == null) {
+        if (track == null || PlayerStyle.values(this)["show_next"] == 0) {
             binding.nextTrackHolder.beGone()
             return
         }
@@ -247,32 +523,27 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     private fun setupTopArt(track: Track) {
         getTrackCoverArt(track) { coverArt ->
-            var wantedHeight = resources.getCoverArtHeight()
-            wantedHeight = min(wantedHeight, realScreenSize.y / 2)
-            val wantedWidth = realScreenSize.x
+            val albumSize = binding.activityTrackAlbumCard.layoutParams.width
+            val wantedSize = if (albumSize > 0) albumSize else min(resources.getCoverArtHeight(), realScreenSize.x)
 
             // change cover image manually only once loaded successfully to avoid blinking at fails and placeholders
             loadGlideResource(
                 model = coverArt,
-                // show full "audiobook" covers
-                options = RequestOptions().fitCenter(),
-                size = Size(wantedWidth, wantedHeight),
+                options = RequestOptions().centerCrop(),
+                size = Size(wantedSize, wantedSize),
                 onLoadFailed = {
                     val drawable = resources.getDrawable(R.drawable.ic_headset)
-                    val placeholder = getResizedDrawable(drawable, wantedHeight)
+                    val placeholder = getResizedDrawable(drawable, wantedSize)
                     placeholder.applyColorFilter(getProperTextColor())
 
                     runOnUiThread {
+                        binding.activityTrackImage.scaleType = ImageView.ScaleType.CENTER_INSIDE
                         binding.activityTrackImage.setImageDrawable(placeholder)
                     }
                 },
                 onResourceReady = {
-                    val coverHeight = it.intrinsicHeight
-                    if (coverHeight > 0 && binding.activityTrackImage.height != coverHeight) {
-                        binding.activityTrackImage.layoutParams.height = coverHeight
-                    }
-
                     runOnUiThread {
+                        binding.activityTrackImage.scaleType = ImageView.ScaleType.CENTER_CROP
                         binding.activityTrackImage.setImageDrawable(it)
                     }
                 }
@@ -474,6 +745,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     }
 
     private fun updateProgress(currentPosition: Long) {
+        syncVolume()
         binding.activityTrackProgressbar.progress =
             currentPosition.milliseconds.inWholeSeconds.toInt()
     }
