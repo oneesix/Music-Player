@@ -221,6 +221,7 @@ class MainActivity : SimpleMusicActivity() {
         binding.mainHolder.viewTreeObserver.addOnGlobalLayoutListener {
             if (binding.mainHolder.paddingTop != lastTopInset) {
                 updateTopBarStyle()
+                updateContentInsets()
             } else {
                 refreshTopBarTexts()
             }
@@ -366,7 +367,8 @@ class MainActivity : SimpleMusicActivity() {
         val belowTop = statusInset + areaHeight
         listOf<View>(binding.viewPager, binding.subPageContainer).forEach { view ->
             (view.layoutParams as FrameLayout.LayoutParams).let {
-                it.topMargin = if (glass.extendsContent || !style.bgEnabled) statusInset else belowTop
+                // The glass layer already starts at the top of the screen, so the content runs from 0 (under the status bar too).
+                it.topMargin = if (glass.extendsContent || !style.bgEnabled) 0 else belowTop
                 view.layoutParams = it
             }
         }
@@ -617,7 +619,7 @@ class MainActivity : SimpleMusicActivity() {
     private fun updateContentInsets() {
         val barsParams = binding.bottomBars.root.layoutParams as? ViewGroup.MarginLayoutParams
         contentBottomInset = binding.bottomBars.root.height + (barsParams?.bottomMargin ?: 0)
-        contentTopInset = if (glassStyle?.extendsContent == true || topBgOff) topAreaHeight else 0
+        contentTopInset = if (glassStyle?.extendsContent == true || topBgOff) lastTopInset.coerceAtLeast(0) + topAreaHeight else 0
         getAllFragments().forEach { applyContentInsets(it) }
         subPages.forEach {
             it.setTopInset(contentTopInset)
