@@ -1,0 +1,36 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+index a9d03fb..fe7a290 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+@@ -268,6 +268,13 @@ class MainActivity : SimpleMusicActivity() {
+         showNav(NAV_LIBRARY)
+     }
+ 
++    /** The saved glass style. With "Show background and container" off, the glass container is off too. */
++    private fun currentGlassStyle(): GlassStyle {
++        val glass = GlassStyle.from(this)
++        val bgOn = config.getTopValue(TopBarStyle.KEY_BG_ENABLED, 1) == 1
++        return if (bgOn) glass else glass.copy(strip = false)
++    }
++
+     private fun updateTopBarStyle() {
+         val style = TopStyle.from(this)
+         binding.topBar.applyTopStyle(style)
+@@ -296,7 +303,7 @@ class MainActivity : SimpleMusicActivity() {
+ 
+         topBgOff = !style.bgEnabled
+         binding.topBarBorder.setBorder(if (style.bgEnabled) style.borderWidth else 0, style.borderColor(this), style.contentRadius)
+-        val glass = GlassStyle.from(this)
++        val glass = currentGlassStyle()
+         listOf(binding.viewPager, binding.homeBlank, binding.subPageContainer).forEach {
+             it.setBackgroundColor(getProperBackgroundColor())
+             val underStrip = (it === binding.viewPager || it === binding.subPageContainer) && (glass.extendsContent || topBgOff)
+@@ -505,7 +512,7 @@ class MainActivity : SimpleMusicActivity() {
+         updateTopBarStyle()
+         val style = BarStyle.from(this)
+         barStyle = style
+-        val glass = GlassStyle.from(this)
++        val glass = currentGlassStyle()
+         glassStyle = glass
+         hazeStyle = HazeBottomStyle.from(this)
+         hazeTopStyle = HazeBottomStyle.fromTop(this)
