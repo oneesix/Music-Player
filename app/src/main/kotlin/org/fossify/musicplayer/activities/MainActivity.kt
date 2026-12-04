@@ -484,7 +484,7 @@ class MainActivity : SimpleMusicActivity() {
             }
         }
 
-        binding.topBar.setTopBarTexts(title, count, canSort)
+        binding.topBar.setTopBarTexts(title, count, canSort, keepCountVisible = page != null)
     }
 
     private fun updateBarStyle() {

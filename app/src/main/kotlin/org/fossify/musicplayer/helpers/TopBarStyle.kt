@@ -310,16 +310,23 @@ fun ViewTopBarBinding.setSearchMode(on: Boolean) {
  * Moves the title text between the start (0) and the end (100) of its space.
  */
 fun ViewTopBarBinding.positionTitle(style: TopStyle) {
-    val density = root.resources.displayMetrics.density
-    val base = ((if (style.showPill) 16 else 4) * density).roundToInt()
-    topTitle.post {
-        val textWidth = topTitle.paint.measureText(topTitle.text.toString())
-        val free = max(0f, topTitle.width - 2f * base - textWidth)
-        topTitle.setPadding(base + (free * style.textPosition).roundToInt(), 0, base, 0)
-    }
+    topTitle.post { applyTitlePadding(style) }
 }
 
-fun ViewTopBarBinding.setTopBarTexts(title: String, count: Int?, canSort: Boolean) {
+/** Sets the title padding for the text it has right now. */
+private fun ViewTopBarBinding.applyTitlePadding(style: TopStyle) {
+    val density = root.resources.displayMetrics.density
+    val base = ((if (style.showPill) 16 else 4) * density).roundToInt()
+    val textWidth = topTitle.paint.measureText(topTitle.text.toString())
+    val free = max(0f, topTitle.width - 2f * base - textWidth)
+    topTitle.setPadding(base + (free * style.textPosition).roundToInt(), 0, base, 0)
+}
+
+/**
+ * Only changes the texts. The title and its padding change together, so a new (long) title does not
+ * show for one frame with the spacing of the old one. [keepCountVisible] keeps the count bubble while the count is not known yet.
+ */
+fun ViewTopBarBinding.setTopBarTexts(title: String, count: Int?, canSort: Boolean, keepCountVisible: Boolean = false) {
     val countText = count?.toString().orEmpty()
     var titleChanged = false
     if (topTitle.text.toString() != title) {
@@ -331,10 +338,10 @@ fun ViewTopBarBinding.setTopBarTexts(title: String, count: Int?, canSort: Boolea
         topCount.text = countText
     }
 
-    topCount.visibility = if (count == null) View.INVISIBLE else View.VISIBLE
+    topCount.visibility = if (count == null && !keepCountVisible) View.INVISIBLE else View.VISIBLE
     topSort.visibility = if (canSort) View.VISIBLE else View.INVISIBLE
 
     if (titleChanged) {
-        (root.tag as? TopStyle)?.let { positionTitle(it) }
+        (root.tag as? TopStyle)?.let { applyTitlePadding(it) }
     }
 }
