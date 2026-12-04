@@ -1,0 +1,221 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/SimpleActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/SimpleActivity.kt
+index 250443e..ec74064 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/SimpleActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/SimpleActivity.kt
+@@ -2,9 +2,27 @@ package org.fossify.musicplayer.activities
+ 
+ import org.fossify.commons.activities.BaseSimpleActivity
+ import org.fossify.musicplayer.R
++import org.fossify.musicplayer.helpers.applyAppFontToTree
+ import org.fossify.musicplayer.helpers.REPOSITORY_NAME
+ 
+ open class SimpleActivity : BaseSimpleActivity() {
++    private var fontEpoch = 0
++    private var fontWalkerAdded = false
++
++    override fun onResume() {
++        super.onResume()
++        // A new round, so a font changed in the settings reaches every text again.
++        fontEpoch++
++        if (!fontWalkerAdded) {
++            fontWalkerAdded = true
++            // New texts (list rows, pages, bars) get the app font when they are laid out.
++            window.decorView.viewTreeObserver.addOnGlobalLayoutListener {
++                applyAppFontToTree(window.decorView, fontEpoch)
++            }
++        }
++        applyAppFontToTree(window.decorView, fontEpoch)
++    }
++
+     override fun getAppIconIDs() = arrayListOf(
+         R.mipmap.ic_launcher_red,
+         R.mipmap.ic_launcher_pink,
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+index 3b88606..7e0b1f8 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+@@ -1,6 +1,7 @@
+ package org.fossify.musicplayer.activities
+ 
+ import org.fossify.musicplayer.helpers.applySecondText
++import org.fossify.musicplayer.helpers.applyAppFont
+ import android.annotation.SuppressLint
+ import android.content.Context
+ import android.content.Intent
+@@ -423,7 +424,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+             val textPad = dp(s["pad_text_sides"])
+             activityTrackTitle.apply {
+                 setTextSize(TypedValue.COMPLEX_UNIT_SP, s["title_size"].toFloat())
+-                setTypeface(Typeface.DEFAULT, if (s["title_bold"] == 1) Typeface.BOLD else Typeface.NORMAL)
++                applyAppFont(s["title_bold"] == 1)
+                 gravity = horizontalGravity(s["title_position"])
+                 setPadding(textPad, 0, textPad, 0)
+                 moveBy(s["title_x"], s["title_y"])
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/AppFont.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AppFont.kt
+new file mode 100644
+index 0000000..4490335
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AppFont.kt
+@@ -0,0 +1,53 @@
++package org.fossify.musicplayer.helpers
++
++import android.content.Context
++import android.graphics.Typeface
++import android.view.View
++import android.view.ViewGroup
++import android.widget.TextView
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.remember
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.text.font.FontFamily
++import org.fossify.commons.extensions.applyFontToTextView
++import org.fossify.musicplayer.R
++
++/**
++ * Puts the app font (Customize appearance - App font) on this text. [bold] null keeps the bold or
++ * italic style the text has now.
++ */
++fun TextView.applyAppFont(bold: Boolean? = null) {
++    val style = when (bold) {
++        null -> typeface?.style ?: Typeface.NORMAL
++        true -> Typeface.BOLD
++        false -> Typeface.NORMAL
++    }
++    context.applyFontToTextView(this)
++    setTypeface(typeface, style)
++}
++
++/** The app font as a Typeface, taken from a TextView the commons font code has styled. */
++fun Context.appTypeface(): Typeface {
++    val view = TextView(this)
++    applyFontToTextView(view)
++    return view.typeface ?: Typeface.DEFAULT
++}
++
++@Composable
++fun rememberAppFontFamily(): FontFamily {
++    val context = LocalContext.current
++    return remember(context) { FontFamily(context.appTypeface()) }
++}
++
++/** Gives every text in the tree the app font once per [epoch]. */
++fun applyAppFontToTree(root: View, epoch: Int) {
++    if (root is TextView && root.getTag(R.id.app_font_epoch) != epoch) {
++        root.applyAppFont()
++        root.setTag(R.id.app_font_epoch, epoch)
++    }
++    if (root is ViewGroup) {
++        for (i in 0 until root.childCount) {
++            applyAppFontToTree(root.getChildAt(i), epoch)
++        }
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt
+index 4039623..087b3b2 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt
+@@ -387,9 +387,7 @@ fun Context.showBarMenu(anchor: View, items: List<Pair<String, () -> Unit>>, che
+             textSize = 16f
+             minWidth = (200 * density).toInt()
+             setPadding((14 * density).toInt(), (12 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
+-            if (index == checkedIndex) {
+-                typeface = Typeface.DEFAULT_BOLD
+-            }
++            applyAppFont(index == checkedIndex)
+             setOnClickListener {
+                 popup.dismiss()
+                 action()
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/TopBarStyle.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/TopBarStyle.kt
+index 85c2a30..2dc6be5 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/TopBarStyle.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/TopBarStyle.kt
+@@ -264,7 +264,7 @@ fun ViewTopBarBinding.applyTopStyle(style: TopStyle) {
+     style.applyShadow(topCount)
+     topCount.setTextColor(textColor)
+     topCount.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.countSizeSp)
+-    topCount.typeface = Typeface.DEFAULT_BOLD
++    topCount.applyAppFont(true)
+ 
+     val available = context.resources.displayMetrics.widthPixels - 2 * style.margin - 2 * style.circle - 2 * style.gap
+     val titleWidth = if (style.showPill) min(style.pillWidth, max(available, 0)) else ViewGroup.LayoutParams.MATCH_PARENT
+@@ -273,7 +273,7 @@ fun ViewTopBarBinding.applyTopStyle(style: TopStyle) {
+     topTitleHolder.minimumHeight = style.barHeight
+     topTitle.setTextColor(textColor)
+     topTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.titleSizeSp)
+-    topTitle.typeface = if (style.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
++    topTitle.applyAppFont(style.bold)
+     if (style.showPill) {
+         topTitle.background = style.fillDrawable(context, style.pillRadius)
+         style.applyShadow(topTitle)
+@@ -286,7 +286,7 @@ fun ViewTopBarBinding.applyTopStyle(style: TopStyle) {
+     topSearch.setTextColor(textColor)
+     topSearch.setHintTextColor(ColorUtils.setAlphaComponent(textColor, 150))
+     topSearch.setTextSize(TypedValue.COMPLEX_UNIT_SP, style.titleSizeSp)
+-    topSearch.typeface = if (style.bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
++    topSearch.applyAppFont(style.bold)
+     val searchPadding = ((if (style.showPill) 16 else 4) * context.resources.displayMetrics.density).roundToInt()
+     topSearch.setPadding(searchPadding, 0, searchPadding, 0)
+     topSearch.gravity = Gravity.CENTER_VERTICAL or when {
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt
+index 84e3367..0b1c741 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt
+@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.res.dimensionResource
+ import androidx.compose.ui.text.SpanStyle
+ import androidx.compose.ui.text.TextStyle
++import org.fossify.musicplayer.helpers.rememberAppFontFamily
+ import androidx.compose.ui.text.buildAnnotatedString
+ import androidx.compose.ui.text.font.FontStyle
+ import androidx.compose.ui.text.style.TextAlign
+@@ -135,6 +136,7 @@ fun AlbumsScreen(
+                     .padding(dimensionResource(org.fossify.commons.R.dimen.activity_margin))
+                     .graphicsLayer { alpha = 0.8f },
+                 style = TextStyle(
++                    fontFamily = rememberAppFontFamily(),
+                     color = Color(ui.textColor),
+                     fontSize = messageSize,
+                     fontStyle = FontStyle.Italic,
+@@ -217,6 +219,7 @@ private fun AlbumRow(
+                 .padding(margin)
+         ) {
+             AlbumCover(album, ui.textColor, imageSize)
++            val appFont = rememberAppFontFamily()
+             Column(
+                 Modifier
+                     .weight(1f)
+@@ -228,13 +231,13 @@ private fun AlbumRow(
+                     text = title,
+                     maxLines = 3,
+                     overflow = TextOverflow.Ellipsis,
+-                    style = TextStyle(color = textColor, fontSize = titleSize)
++                    style = TextStyle(fontFamily = appFont, color = textColor, fontSize = titleSize)
+                 )
+                 BasicText(
+                     text = tracks,
+                     maxLines = 1,
+                     overflow = TextOverflow.Ellipsis,
+-                    style = TextStyle(color = secondColor, fontSize = infoSize)
++                    style = TextStyle(fontFamily = appFont, color = secondColor, fontSize = infoSize)
+                 )
+             }
+         }
+@@ -393,7 +396,7 @@ private fun AlbumsFastScroller(
+                         .offset { IntOffset(-bubbleOffset, handleY) }
+                         .background(primary, RoundedCornerShape(12.dp))
+                         .padding(horizontal = 14.dp, vertical = 8.dp),
+-                    style = TextStyle(color = if (primary.luminance() > 0.5f) Color.Black else Color.White)
++                    style = TextStyle(fontFamily = rememberAppFontFamily(), color = if (primary.luminance() > 0.5f) Color.Black else Color.White)
+                 )
+             }
+         }
+diff --git a/app/src/main/res/values/ids_app_font.xml b/app/src/main/res/values/ids_app_font.xml
+new file mode 100644
+index 0000000..1bf5fef
+--- /dev/null
++++ b/app/src/main/res/values/ids_app_font.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <item name="app_font_epoch" type="id" />
++</resources>
