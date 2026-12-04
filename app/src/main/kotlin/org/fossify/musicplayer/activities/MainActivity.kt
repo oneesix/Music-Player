@@ -34,6 +34,7 @@ import org.fossify.musicplayer.dialogs.NewPlaylistDialog
 import org.fossify.musicplayer.dialogs.SelectPlaylistDialog
 import org.fossify.musicplayer.dialogs.SleepTimerCustomDialog
 import org.fossify.musicplayer.extensions.*
+import org.fossify.musicplayer.fragments.MyViewPagerFragment
 import org.fossify.musicplayer.helpers.*
 import org.fossify.musicplayer.helpers.M3uImporter.ImportResult
 import org.fossify.musicplayer.models.Album
@@ -439,6 +440,11 @@ class MainActivity : SimpleMusicActivity() {
         view.invalidateOutline()
     }
 
+    /** A tab changed its list (loaded, searched, sorted), so the count in the top bar must follow. */
+    fun onTabContentChanged() {
+        refreshTopBarTexts()
+    }
+
     private fun refreshTopBarTexts() {
         val page = subPages.lastOrNull()
         val title: String
@@ -465,9 +471,14 @@ class MainActivity : SimpleMusicActivity() {
                     tab?.let { getTabLabel(it) }.orEmpty()
                 }
                 count = getCurrentFragment()?.let { fragment ->
-                    val lists = mutableListOf<RecyclerView>()
-                    collectRecyclerViews(fragment, lists)
-                    lists.firstOrNull()?.adapter?.itemCount
+                    val own = fragment.itemCount
+                    if (own != null) {
+                        own
+                    } else {
+                        val lists = mutableListOf<RecyclerView>()
+                        collectRecyclerViews(fragment, lists)
+                        lists.firstOrNull()?.adapter?.itemCount
+                    }
                 }
                 canSort = true
             }
@@ -604,6 +615,9 @@ class MainActivity : SimpleMusicActivity() {
     }
 
     private fun applyContentInsets(root: View) {
+        if (root is MyViewPagerFragment) {
+            root.setContentInsets(contentTopInset, contentBottomInset)
+        }
         val lists = mutableListOf<RecyclerView>()
         collectRecyclerViews(root, lists)
         lists.forEach {

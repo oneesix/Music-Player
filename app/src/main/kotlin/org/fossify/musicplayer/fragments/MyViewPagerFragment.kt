@@ -21,6 +21,12 @@ abstract class MyViewPagerFragment(context: Context, attributeSet: AttributeSet)
 
     abstract fun setupColors(textColor: Int, adjustedPrimaryColor: Int)
 
+    /** Number of items for the top bar. Null when the page is a normal RecyclerView list. */
+    open val itemCount: Int? get() = null
+
+    /** Space the list keeps free under the floating bars. Only for pages that are not RecyclerView lists. */
+    open fun setContentInsets(top: Int, bottom: Int) {}
+
     fun prepareAndPlay(tracks: List<Track>, startIndex: Int = 0, startPositionMs: Long = 0, startActivity: Boolean = false) {
         (context as SimpleControllerActivity).prepareAndPlay(tracks, startIndex, startPositionMs, startActivity)
     }
