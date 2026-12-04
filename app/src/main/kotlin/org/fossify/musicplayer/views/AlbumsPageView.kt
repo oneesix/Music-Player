@@ -22,6 +22,7 @@ class AlbumsPageView(
 ) : SubPageView(host) {
 
     private val binding = ViewAlbumsPageBinding.inflate(LayoutInflater.from(host), this)
+    private var topInset = 0
     private var bottomInset = 0
     private var trackCount: Int? = null
 
@@ -88,10 +89,19 @@ class AlbumsPageView(
         host.showBarMenu(anchor, host.commonBarMenuItems())
     }
 
+    override fun setTopInset(px: Int) {
+        topInset = px
+        applyListPadding()
+    }
+
     override fun setBottomInset(px: Int) {
         bottomInset = px
+        applyListPadding()
+    }
+
+    private fun applyListPadding() {
         binding.albumsList.clipToPadding = false
-        binding.albumsList.setPadding(binding.albumsList.paddingLeft, 0, binding.albumsList.paddingRight, px)
+        binding.albumsList.setPadding(binding.albumsList.paddingLeft, topInset, binding.albumsList.paddingRight, bottomInset)
     }
 
     override fun applyStyle(style: BarStyle) {

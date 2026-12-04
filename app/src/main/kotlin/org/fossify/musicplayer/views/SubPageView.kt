@@ -38,6 +38,9 @@ abstract class SubPageView(context: Context) : RelativeLayout(context) {
 
     open fun toggleSearch() {}
 
+    /** Space at the top that the top glass covers, so the list can scroll behind it. */
+    open fun setTopInset(px: Int) {}
+
     abstract fun setBottomInset(px: Int)
 
     abstract fun applyStyle(style: BarStyle)

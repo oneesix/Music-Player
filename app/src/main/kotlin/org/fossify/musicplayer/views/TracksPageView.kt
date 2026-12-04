@@ -148,6 +148,11 @@ class TracksPageView(
         binding.tracksList.setPadding(binding.tracksList.paddingLeft, topInset, binding.tracksList.paddingRight, bottomInset)
     }
 
+    override fun setTopInset(px: Int) {
+        topInset = px
+        applyListPadding()
+    }
+
     override fun setBottomInset(px: Int) {
         bottomInset = px
         applyListPadding()

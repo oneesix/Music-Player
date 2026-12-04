@@ -111,6 +111,8 @@ fun HazeBottomContent(model: HazeModel, layer: View, sources: () -> List<View>) 
                             (location[0] - layerLocation[0]).toFloat(),
                             (location[1] - layerLocation[1]).toFloat()
                         )
+                        // View.draw() ignores the view own scroll. Without this a ViewPager always shows its first page.
+                        canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
                         view.draw(canvas)
                         canvas.restore()
                     }

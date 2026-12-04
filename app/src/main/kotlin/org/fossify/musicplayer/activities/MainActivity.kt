@@ -308,7 +308,8 @@ class MainActivity : SimpleMusicActivity() {
         val glass = GlassStyle.from(this)
         listOf(binding.viewPager, binding.homeBlank, binding.subPageContainer).forEach {
             it.setBackgroundColor(getProperBackgroundColor())
-            roundTopCorners(it, if (it === binding.viewPager && glass.extendsContent) 0 else style.contentRadius)
+            val underStrip = (it === binding.viewPager || it === binding.subPageContainer) && glass.extendsContent
+            roundTopCorners(it, if (underStrip) 0 else style.contentRadius)
         }
 
         applyTopGlass(glass, style, areaHeight, statusInset)
@@ -375,15 +376,18 @@ class MainActivity : SimpleMusicActivity() {
         }
 
         // With a glass container the content runs behind it, so the glass has something to blur.
-        (binding.viewPager.layoutParams as ConstraintLayout.LayoutParams).let {
-            if (glass.extendsContent) {
-                it.topToBottom = ConstraintLayout.LayoutParams.UNSET
-                it.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
-            } else {
-                it.topToTop = ConstraintLayout.LayoutParams.UNSET
-                it.topToBottom = R.id.top_bar_space
+        // The opened sub pages (album, artist...) do the same as the pager, because the pager is hidden under them.
+        listOf<View>(binding.viewPager, binding.subPageContainer).forEach { view ->
+            (view.layoutParams as ConstraintLayout.LayoutParams).let {
+                if (glass.extendsContent) {
+                    it.topToBottom = ConstraintLayout.LayoutParams.UNSET
+                    it.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+                } else {
+                    it.topToTop = ConstraintLayout.LayoutParams.UNSET
+                    it.topToBottom = R.id.top_bar_space
+                }
+                view.layoutParams = it
             }
-            binding.viewPager.layoutParams = it
         }
 
         updateContentInsets()
@@ -566,8 +570,7 @@ class MainActivity : SimpleMusicActivity() {
         val wasSearch = currentNav == NAV_SEARCH
         currentNav = nav
 
-        binding.homeBlank.beVisibleIf(nav == NAV_HOME)
-        binding.viewPager.beVisibleIf(nav != NAV_HOME)
+        updateMainContentVisibility()
         updateSearchMode()
 
         if (nav == NAV_SEARCH) {
@@ -587,6 +590,19 @@ class MainActivity : SimpleMusicActivity() {
     }
 
     /**
+     * Only one screen is visible at a time. The pager is hidden while a sub page is open,
+     * so it can not be seen or touched through the top glass, and the glass and haze do not draw it.
+     */
+    private fun updateMainContentVisibility() {
+        binding.homeBlank.beVisibleIf(currentNav == NAV_HOME)
+        binding.viewPager.visibility = when {
+            currentNav == NAV_HOME -> View.GONE
+            subPages.isNotEmpty() -> View.INVISIBLE
+            else -> View.VISIBLE
+        }
+    }
+
+    /**
      * The lists run behind the floating bars, so give them padding to scroll past the bars.
      */
     private fun updateContentInsets() {
@@ -594,7 +610,10 @@ class MainActivity : SimpleMusicActivity() {
         contentBottomInset = binding.bottomBars.root.height + (barsParams?.bottomMargin ?: 0)
         contentTopInset = if (glassStyle?.extendsContent == true) topAreaHeight else 0
         getAllFragments().forEach { applyContentInsets(it) }
-        subPages.forEach { it.setBottomInset(contentBottomInset) }
+        subPages.forEach {
+            it.setTopInset(contentTopInset)
+            it.setBottomInset(contentBottomInset)
+        }
         refreshGlassRects()
         refreshHaze()
     }
@@ -827,6 +846,7 @@ class MainActivity : SimpleMusicActivity() {
             ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
         binding.subPageContainer.beVisible()
+        updateMainContentVisibility()
         updateBarStyle()
         updateContentInsets()
         binding.bottomBars.root.post { updateContentInsets() }
@@ -849,6 +869,7 @@ class MainActivity : SimpleMusicActivity() {
         if (subPages.isEmpty()) {
             binding.subPageContainer.beGone()
         }
+        updateMainContentVisibility()
         updateBarStyle()
     }
 

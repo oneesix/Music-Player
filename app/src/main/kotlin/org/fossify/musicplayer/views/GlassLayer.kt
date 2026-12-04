@@ -108,6 +108,8 @@ class ViewBackdrop(
             view.getLocationInWindow(location)
             canvas.save()
             canvas.translate((location[0] - glassLocation[0]).toFloat(), (location[1] - glassLocation[1]).toFloat())
+            // View.draw() ignores the view own scroll. Without this a ViewPager always shows its first page.
+            canvas.translate(-view.scrollX.toFloat(), -view.scrollY.toFloat())
             view.draw(canvas)
             canvas.restore()
         }
