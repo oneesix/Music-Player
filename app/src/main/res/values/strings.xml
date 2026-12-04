@@ -250,7 +250,7 @@
     <string name="pl_artist_position">Artist position (left, center, right)</string>
     <string name="pl_icon_like">Star and 3 dots icon size</string>
     <string name="pl_icon_controls">Previous, play, next icon size</string>
-    <string name="pl_icon_bottom">Bottom pills icon size</string>
+    <string name="pl_icon_bottom">Pill icon size</string>
     <string name="pl_rows_gap">Space between rows</string>
     <string name="pl_show_speed">Show playback speed</string>
     <string name="pl_show_next">Show next track bar</string>
@@ -312,7 +312,7 @@
     <string name="pl_pill_divider_gap">Divider gap</string>
     <string name="pl_pill_divider_radius">Divider inner radius</string>
     <string name="pl_pill_swap">Swap pill positions</string>
-    <string name="pl_lyrics_toggle">Show or hide the lyrics line</string>
+    <string name="pl_lyrics_toggle">Open lyrics</string>
     <string name="pl_group_custom_icons">Custom icons (PNG, 1:1)</string>
     <string name="pl_tint_icons">Tint custom icons with theme color</string>
     <string name="pl_ci_like">Like (star)</string>

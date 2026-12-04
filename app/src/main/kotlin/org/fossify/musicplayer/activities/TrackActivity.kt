@@ -245,10 +245,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                 startActivity(Intent(applicationContext, QueueActivity::class.java))
             }
             activityTrackLike.setOnClickListener { toggleLike() }
-            activityTrackLyricsToggle.setOnClickListener {
-                config.playerShowLyricsLine = !config.playerShowLyricsLine
-                updateLyricsButton()
-            }
+            activityTrackLyricsToggle.setOnClickListener { showLyricsWindow() }
             activityTrackMore.setOnClickListener { showMoreMenu(it) }
         }
         setupVolume()
@@ -593,20 +590,20 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                 if (isSlow) R.drawable.ic_playback_speed_slow_vector else R.drawable.ic_playback_speed_vector
             )
         }
-        updateLyricsButton()
+        PlayerIcons.show(binding.activityTrackLyricsToggle, PlayerIcons.LYRICS, textColor)
         updateLikeButton(PlaybackService.currentMediaItem?.mediaId)
         setupShuffleButton()
         setupPlaybackSettingButton()
         updatePlayPause(PlaybackService.isPlaying)
     }
 
-    private fun updateLyricsButton() {
-        val shown = config.playerShowLyricsLine
-        binding.activityTrackLyrics.beVisibleIf(shown)
-        binding.activityTrackLyricsToggle.apply {
-            PlayerIcons.show(this, PlayerIcons.LYRICS, if (shown) getProperPrimaryColor() else getProperTextColor())
-            alpha = if (shown) 1f else MEDIUM_ALPHA
-        }
+    // Placeholder lyrics window. Replace the message with real lyrics once lyrics are supported.
+    private fun showLyricsWindow() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle(R.string.pl_ci_lyrics)
+            .setMessage(R.string.pl_lyrics_unavailable)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     private fun setupNextTrackInfo(item: MediaItem?) {
