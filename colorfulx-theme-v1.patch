@@ -1,0 +1,1933 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 67729fd..cadcbe6 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -134,6 +134,20 @@
+             android:label="@string/bb_bottom_bar"
+             android:parentActivityName=".activities.SettingsActivity" />
+ 
++        <activity
++            android:name=".activities.ThemeColorsActivity"
++            android:configChanges="orientation"
++            android:exported="false"
++            android:label="@string/tc_title"
++            android:parentActivityName=".activities.SettingsActivity" />
++
++        <activity
++            android:name=".activities.ColorfulXSongsActivity"
++            android:configChanges="orientation"
++            android:exported="false"
++            android:label="@string/tc_songs_title"
++            android:parentActivityName=".activities.ThemeColorsActivity" />
++
+         <activity
+             android:name=".activities.PlayerSettingsActivity"
+             android:configChanges="orientation"
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/ColorfulXSongsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/ColorfulXSongsActivity.kt
+new file mode 100644
+index 0000000..5a78bdb
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/ColorfulXSongsActivity.kt
+@@ -0,0 +1,85 @@
++package org.fossify.musicplayer.activities
++
++import android.os.Bundle
++import android.view.Gravity
++import android.widget.Button
++import android.widget.LinearLayout
++import android.widget.TextView
++import org.fossify.commons.extensions.getProperTextColor
++import org.fossify.commons.extensions.viewBinding
++import org.fossify.commons.helpers.NavigationIcon
++import org.fossify.musicplayer.R
++import org.fossify.musicplayer.databinding.ActivityCxSongsBinding
++import org.fossify.musicplayer.helpers.CxSongs
++
++/** Lists the songs whose ColorfulX colors were changed by hand. */
++class ColorfulXSongsActivity : SimpleControllerActivity() {
++
++    private val binding by viewBinding(ActivityCxSongsBinding::inflate)
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        setContentView(binding.root)
++        setupEdgeToEdge(padBottomSystem = listOf(binding.cxSongsScrollview))
++        setupMaterialScrollListener(binding.cxSongsScrollview, binding.cxSongsAppbar)
++    }
++
++    override fun onResume() {
++        super.onResume()
++        setupTopAppBar(binding.cxSongsAppbar, NavigationIcon.Arrow)
++        build()
++    }
++
++    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
++
++    private fun build() {
++        val holder = binding.cxSongsHolder
++        holder.removeAllViews()
++        val songs = CxSongs.all(this)
++        val textColor = getProperTextColor()
++
++        if (songs.isEmpty()) {
++            val empty = TextView(this).apply {
++                setText(R.string.tc_songs_empty)
++                setTextColor(textColor)
++                setPadding(dp(16), dp(24), dp(16), dp(24))
++            }
++            holder.addView(empty)
++            return
++        }
++
++        songs.forEach { (key, song) ->
++            val row = LinearLayout(this).apply {
++                orientation = LinearLayout.HORIZONTAL
++                gravity = Gravity.CENTER_VERTICAL
++                setPadding(dp(16), dp(10), dp(16), dp(10))
++            }
++            val info = LinearLayout(this).apply {
++                orientation = LinearLayout.VERTICAL
++                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
++            }
++            val title = TextView(this).apply {
++                text = song.title.ifEmpty { key }
++                setTextColor(textColor)
++            }
++            val detail = TextView(this).apply {
++                text = listOf(song.artist, song.summary()).filter { it.isNotEmpty() }.joinToString(" · ")
++                setTextColor(textColor)
++                alpha = 0.7f
++                textSize = 13f
++            }
++            info.addView(title)
++            info.addView(detail)
++            val remove = Button(this).apply {
++                setText(R.string.tc_remove)
++                setOnClickListener {
++                    CxSongs.remove(this@ColorfulXSongsActivity, key)
++                    build()
++                }
++            }
++            row.addView(info)
++            row.addView(remove)
++            holder.addView(row)
++        }
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt
+index ebd00ed..52f07ff 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt
+@@ -1,7 +1,5 @@
+ package org.fossify.musicplayer.activities
+ 
+-import org.fossify.commons.dialogs.ColorPickerDialog
+-import android.graphics.drawable.GradientDrawable
+ import android.content.Intent
+ import android.os.Bundle
+ import org.fossify.commons.dialogs.RadioGroupDialog
+@@ -39,7 +37,6 @@ class SettingsActivity : SimpleControllerActivity() {
+         setupTopAppBar(binding.settingsAppbar, NavigationIcon.Arrow)
+ 
+         setupCustomizeColors()
+-        setupSecondTextColor()
+         setupCustomizeWidgetColors()
+         setupTopBar()
+         setupBottomBar()
+@@ -66,41 +63,10 @@ class SettingsActivity : SimpleControllerActivity() {
+ 
+     private fun setupCustomizeColors() = binding.apply {
+         settingsColorCustomizationHolder.setOnClickListener {
+-            startCustomizationActivity()
++            startActivity(Intent(this@SettingsActivity, ThemeColorsActivity::class.java))
+         }
+     }
+ 
+-    private fun setupSecondTextColor() = binding.apply {
+-        settingsSecondText.isChecked = config.useSecondTextColor
+-        updateSecondTextColorRow()
+-        settingsSecondTextHolder.setOnClickListener {
+-            settingsSecondText.toggle()
+-            config.useSecondTextColor = settingsSecondText.isChecked
+-            updateSecondTextColorRow()
+-        }
+-        settingsSecondTextColorHolder.setOnClickListener {
+-            ColorPickerDialog(this@SettingsActivity, config.secondTextColor) { wasPositivePressed, color ->
+-                if (wasPositivePressed) {
+-                    config.secondTextColor = color
+-                    updateSecondTextColorRow()
+-                }
+-            }
+-        }
+-    }
+-
+-    private fun updateSecondTextColorRow() {
+-        val enabled = config.useSecondTextColor
+-        binding.settingsSecondTextColorHolder.isEnabled = enabled
+-        binding.settingsSecondTextColorHolder.alpha = if (enabled) 1f else 0.4f
+-        binding.settingsSecondTextColorPreview.setImageDrawable(
+-            GradientDrawable().apply {
+-                shape = GradientDrawable.OVAL
+-                setColor(config.secondTextColor)
+-                setStroke((2 * resources.displayMetrics.density).toInt(), getProperTextColor())
+-            }
+-        )
+-    }
+-
+     private fun setupCustomizeWidgetColors() {
+         binding.settingsWidgetColorCustomizationHolder.setOnClickListener {
+             Intent(this, WidgetConfigureActivity::class.java).apply {
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt
+new file mode 100644
+index 0000000..a3bdd32
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt
+@@ -0,0 +1,392 @@
++package org.fossify.musicplayer.activities
++
++import android.content.Intent
++import android.graphics.Bitmap
++import android.graphics.drawable.GradientDrawable
++import android.os.Bundle
++import android.view.Gravity
++import android.view.View
++import android.widget.Button
++import android.widget.LinearLayout
++import android.widget.SeekBar
++import android.widget.Switch
++import android.widget.TextView
++import org.fossify.commons.dialogs.ColorPickerDialog
++import org.fossify.commons.dialogs.RadioGroupDialog
++import org.fossify.commons.extensions.*
++import org.fossify.commons.helpers.NavigationIcon
++import org.fossify.commons.models.RadioItem
++import org.fossify.musicplayer.R
++import org.fossify.musicplayer.databinding.ActivityThemeColorsBinding
++import org.fossify.musicplayer.databinding.ItemBarSectionBinding
++import org.fossify.musicplayer.databinding.ItemBarSettingBinding
++import org.fossify.musicplayer.dialogs.CxShadeDialog
++import org.fossify.musicplayer.extensions.config
++import org.fossify.musicplayer.extensions.toTrack
++import org.fossify.musicplayer.helpers.ColorfulX
++import org.fossify.musicplayer.helpers.CxSong
++import org.fossify.musicplayer.helpers.CxSongs
++import org.fossify.musicplayer.models.Track
++import org.fossify.musicplayer.playback.PlaybackService
++
++/**
++ * Theme & colors: the library color screen, the second text color and the ColorfulX theme.
++ * With a song loaded, color changes are saved for that song (switch) or as the default.
++ */
++class ThemeColorsActivity : SimpleControllerActivity() {
++
++    private val binding by viewBinding(ActivityThemeColorsBinding::inflate)
++    private val holder get() = binding.themeColorsHolder
++
++    private var track: Track? = null
++    private var cover: Bitmap? = null
++    private var perSong = true
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        setContentView(binding.root)
++        setupEdgeToEdge(padBottomSystem = listOf(binding.themeColorsScrollview))
++        setupMaterialScrollListener(binding.themeColorsScrollview, binding.themeColorsAppbar)
++    }
++
++    override fun onResume() {
++        super.onResume()
++        setupTopAppBar(binding.themeColorsAppbar, NavigationIcon.Arrow)
++        track = PlaybackService.currentMediaItem?.toTrack()
++        cover = null
++        build()
++        val current = track ?: return
++        ColorfulX.loadCover(this, current) { bitmap ->
++            if (!isDestroyed && track?.mediaStoreId == current.mediaStoreId) {
++                cover = bitmap
++                build()
++            }
++        }
++    }
++
++    private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
++
++    private fun currentSong(): CxSong? {
++        val t = track ?: return null
++        if (!perSong) {
++            return null
++        }
++        return CxSongs.get(this, CxSongs.key(t)) ?: CxSong(t.title, t.artist)
++    }
++
++    private fun saveSong(song: CxSong) {
++        val t = track ?: return
++        CxSongs.put(this, CxSongs.key(t), song)
++    }
++
++    private fun setAdjust(index: Int, value: Float) {
++        val song = currentSong()
++        if (song != null) {
++            val values = (song.adj ?: ColorfulX.globalAdjust(this)).copyOf()
++            values[index] = value
++            song.adj = values
++            saveSong(song)
++        } else {
++            config.setCx(ColorfulX.ADJ_KEYS[index], value)
++        }
++    }
++
++    private fun themeColorValue(key: String): Int? {
++        val song = currentSong()
++        val own = when (key) {
++            "text" -> song?.text
++            "primary" -> song?.primary
++            else -> song?.second
++        }
++        return own ?: config.getCxColor(key)
++    }
++
++    private fun setThemeColor(key: String, color: Int?) {
++        val song = currentSong()
++        if (song != null) {
++            when (key) {
++                "text" -> song.text = color
++                "primary" -> song.primary = color
++                else -> song.second = color
++            }
++            saveSong(song)
++        } else {
++            config.setCxColor(key, color)
++        }
++    }
++
++    private fun build() {
++        holder.removeAllViews()
++        val cfg = config
++
++        addSection(R.string.tc_section_colors)
++        addClickRow(getString(org.fossify.commons.R.string.customize_colors), null, null) { startCustomizationActivity() }
++        addSwitch(getString(R.string.st_separate), cfg.useSecondTextColor) {
++            cfg.useSecondTextColor = it
++            build()
++        }
++        addClickRow(getString(R.string.st_color), null, cfg.secondTextColor, cfg.useSecondTextColor) {
++            ColorPickerDialog(this, cfg.secondTextColor) { wasPositivePressed, color ->
++                if (wasPositivePressed) {
++                    cfg.secondTextColor = color
++                    build()
++                }
++            }
++        }
++
++        addSection(R.string.tc_cx_section)
++        addSwitch(getString(R.string.tc_cx_use), cfg.colorfulXEnabled) {
++            cfg.colorfulXEnabled = it
++            build()
++        }
++        if (cfg.colorfulXEnabled) {
++            buildColorfulX()
++        }
++        updateTextColors(holder)
++    }
++
++    private fun buildColorfulX() {
++        val cfg = config
++        val t = track
++        if (t != null) {
++            addSwitch(getString(R.string.tc_cx_song_only) + ": " + t.title, perSong) {
++                perSong = it
++                build()
++            }
++        }
++
++        addClickRow(
++            getString(R.string.tc_cx_source),
++            getString(if (cfg.cxSourcePreset) R.string.tc_cx_source_preset else R.string.tc_cx_source_album),
++            null
++        ) {
++            val items = arrayListOf(
++                RadioItem(0, getString(R.string.tc_cx_source_album)),
++                RadioItem(1, getString(R.string.tc_cx_source_preset))
++            )
++            RadioGroupDialog(this, items, if (cfg.cxSourcePreset) 1 else 0) {
++                cfg.cxSourcePreset = (it as Int) == 1
++                build()
++            }
++        }
++        if (cfg.cxSourcePreset) {
++            addClickRow(getString(R.string.tc_cx_preset), ColorfulX.presetLabel(cfg.cxPreset), null) {
++                val keys = ColorfulX.presets.keys.toList()
++                val items = ArrayList(keys.mapIndexed { i, k -> RadioItem(i, ColorfulX.presetLabel(k)) })
++                RadioGroupDialog(this, items, keys.indexOf(cfg.cxPreset).coerceAtLeast(0)) {
++                    cfg.cxPreset = keys[it as Int]
++                    build()
++                }
++            }
++        }
++
++        addSlider(getString(R.string.tc_cx_speed), 0f, 10f, 0.1f, cfg.getCx("speed", 1f), "%.1f") { cfg.setCx("speed", it) }
++        addSlider(getString(R.string.tc_cx_bias), 0.00001f, 0.01f, 0.00001f, cfg.getCx("bias", 0.01f), "%.5f") { cfg.setCx("bias", it) }
++        addSlider(getString(R.string.tc_cx_noise), 0f, 64f, 1f, cfg.getCx("noise", 1f), "%.0f") { cfg.setCx("noise", it) }
++        addSlider(getString(R.string.tc_cx_transition), 0f, 10f, 0.1f, cfg.getCx("transition", 3.5f), "%.1f") { cfg.setCx("transition", it) }
++        addSlider(getString(R.string.tc_cx_scale), 0.001f, 2f, 0.001f, cfg.getCx("scale", 1f), "%.3f") { cfg.setCx("scale", it) }
++
++        val limits = intArrayOf(0, 15, 30, 60, 120)
++        addClickRow(
++            getString(R.string.tc_cx_frame),
++            if (cfg.cxFrameLimit == 0) getString(R.string.tc_cx_unlimited) else cfg.cxFrameLimit.toString(),
++            null
++        ) {
++            val items = ArrayList(limits.mapIndexed { i, v -> RadioItem(i, if (v == 0) getString(R.string.tc_cx_unlimited) else v.toString()) })
++            RadioGroupDialog(this, items, limits.indexOf(cfg.cxFrameLimit).coerceAtLeast(0)) {
++                cfg.cxFrameLimit = limits[it as Int]
++                build()
++            }
++        }
++        addSwitch(getString(R.string.tc_cx_repeat), cfg.cxRepeat) { cfg.cxRepeat = it }
++        addSwitch(getString(R.string.tc_cx_freeze), cfg.cxFreeze) { cfg.cxFreeze = it }
++        addSwitch(getString(R.string.tc_cx_autotext), cfg.cxAutoText) {
++            cfg.cxAutoText = it
++            build()
++        }
++
++        addSection(R.string.tc_adj_section)
++        val adj = currentSong()?.adj ?: ColorfulX.globalAdjust(this)
++        addSlider(getString(R.string.tc_adj_light), -1f, 1f, 0.01f, adj[0], "%.2f") { setAdjust(0, it) }
++        addSlider(getString(R.string.tc_adj_sat), 0f, 2f, 0.01f, adj[1], "%.2f") { setAdjust(1, it) }
++        addSlider(getString(R.string.tc_adj_vib), -1f, 1f, 0.01f, adj[2], "%.2f") { setAdjust(2, it) }
++        addSlider(getString(R.string.tc_adj_con), 0.5f, 1.5f, 0.01f, adj[3], "%.2f") { setAdjust(3, it) }
++        addSlider(getString(R.string.tc_adj_hue), -180f, 180f, 1f, adj[4], "%.0f") { setAdjust(4, it) }
++
++        val extracted = cover?.let { ColorfulX.extractPalette(it) }
++        val resolved = ColorfulX.resolve(this, extracted, currentSong())
++
++        addSection(R.string.tc_theme_section)
++        listOf(
++            "text" to R.string.tc_text,
++            "primary" to R.string.tc_primary,
++            "second" to R.string.tc_second
++        ).forEach { (key, label) ->
++            val color = when (key) {
++                "text" -> resolved.theme.text
++                "primary" -> resolved.theme.primary
++                else -> resolved.theme.second
++            }
++            val custom = themeColorValue(key) != null
++            addClickRow(getString(label), getString(if (custom) R.string.tc_custom else R.string.tc_auto), color) {
++                CxShadeDialog(
++                    this, resolved.palette, cover,
++                    { picked ->
++                        setThemeColor(key, picked)
++                        build()
++                    },
++                    {
++                        setThemeColor(key, null)
++                        build()
++                    }
++                )
++            }
++        }
++
++        val song = currentSong()
++        if (song != null && extracted != null && !cfg.cxSourcePreset) {
++            addSection(R.string.tc_palette_section)
++            addPaletteRow(extracted, resolved.palette, song)
++        }
++
++        addSection(R.string.tc_songs_title)
++        addClickRow(getString(R.string.tc_songs), CxSongs.all(this).size.toString(), null) {
++            startActivity(Intent(this, ColorfulXSongsActivity::class.java))
++        }
++        if (t != null && CxSongs.get(this, CxSongs.key(t)) != null) {
++            addButton(R.string.tc_reset_song) {
++                CxSongs.remove(this, CxSongs.key(t))
++                build()
++            }
++        }
++        addButton(R.string.tc_reset_all) {
++            cfg.resetColorfulX()
++            build()
++        }
++    }
++
++    private fun addPaletteRow(extracted: List<Int>, shown: List<Int>, song: CxSong) {
++        val row = LinearLayout(this).apply {
++            orientation = LinearLayout.HORIZONTAL
++            setPadding(dp(16), dp(8), dp(16), dp(8))
++        }
++        for (i in 0 until minOf(5, shown.size)) {
++            val swatch = View(this).apply {
++                background = GradientDrawable().apply {
++                    shape = GradientDrawable.RECTANGLE
++                    cornerRadius = dp(8).toFloat()
++                    setColor(shown[i])
++                    setStroke(dp(2), getProperTextColor())
++                }
++                layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(3), 0, dp(3), 0) }
++                setOnClickListener {
++                    CxShadeDialog(
++                        this@ThemeColorsActivity, listOf(extracted[i]), cover,
++                        { picked ->
++                            song.palette[i] = picked
++                            saveSong(song)
++                            build()
++                        },
++                        {
++                            song.palette[i] = null
++                            saveSong(song)
++                            build()
++                        }
++                    )
++                }
++            }
++            row.addView(swatch)
++        }
++        holder.addView(row)
++    }
++
++    private fun addSection(labelRes: Int) {
++        val section = ItemBarSectionBinding.inflate(layoutInflater, holder, false)
++        section.barSectionLabel.setText(labelRes)
++        section.barSectionLabel.setTextColor(getProperPrimaryColor())
++        holder.addView(section.root)
++    }
++
++    private fun addButton(textRes: Int, onClick: () -> Unit) {
++        val button = Button(this).apply {
++            setText(textRes)
++            setOnClickListener { onClick() }
++        }
++        holder.addView(button)
++    }
++
++    private fun addSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
++        val toggle = Switch(this).apply {
++            text = label
++            setTextColor(getProperTextColor())
++            isChecked = checked
++            setPadding(dp(16), dp(10), dp(16), dp(10))
++            setOnCheckedChangeListener { _, value -> onChange(value) }
++        }
++        holder.addView(toggle)
++    }
++
++    private fun addClickRow(label: String, value: String?, swatch: Int?, enabled: Boolean = true, onClick: () -> Unit) {
++        val row = LinearLayout(this).apply {
++            orientation = LinearLayout.HORIZONTAL
++            gravity = Gravity.CENTER_VERTICAL
++            setPadding(dp(16), dp(14), dp(16), dp(14))
++            alpha = if (enabled) 1f else 0.4f
++            setOnClickListener {
++                if (enabled) {
++                    onClick()
++                }
++            }
++        }
++        val labelView = TextView(this).apply {
++            text = label
++            setTextColor(getProperTextColor())
++            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
++        }
++        row.addView(labelView)
++        if (value != null) {
++            val valueView = TextView(this).apply {
++                text = value
++                alpha = 0.7f
++                setTextColor(getProperTextColor())
++            }
++            row.addView(valueView)
++        }
++        if (swatch != null) {
++            val dot = View(this).apply {
++                background = GradientDrawable().apply {
++                    shape = GradientDrawable.OVAL
++                    setColor(swatch)
++                    setStroke(dp(2), getProperTextColor())
++                }
++                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
++            }
++            row.addView(dot)
++        }
++        holder.addView(row)
++    }
++
++    private fun addSlider(label: String, min: Float, max: Float, step: Float, value: Float, format: String, onChange: (Float) -> Unit) {
++        val row = ItemBarSettingBinding.inflate(layoutInflater, holder, false)
++        val steps = Math.round((max - min) / step)
++        row.barSettingLabel.text = label
++        row.barSettingSeekbar.max = steps
++        row.barSettingSeekbar.progress = Math.round((value - min) / step).coerceIn(0, steps)
++        row.barSettingValue.text = String.format(format, value)
++        row.barSettingSeekbar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
++            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
++                if (!fromUser) {
++                    return
++                }
++                val v = min + progress * step
++                row.barSettingValue.text = String.format(format, v)
++                onChange(v)
++            }
++
++            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
++
++            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
++        })
++        holder.addView(row.root)
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+index 9523cc5..7999715 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+@@ -1,6 +1,12 @@
+ package org.fossify.musicplayer.activities
+ 
++import org.fossify.musicplayer.helpers.ColorfulX
++import org.fossify.musicplayer.helpers.CxSettings
++import org.fossify.musicplayer.helpers.CxSongs
+ import org.fossify.musicplayer.helpers.applySecondText
++import org.fossify.musicplayer.views.ColorfulXView
++import androidx.core.graphics.drawable.toBitmap
++import android.graphics.Bitmap
+ import org.fossify.musicplayer.helpers.applyAppFont
+ import android.annotation.SuppressLint
+ import android.content.Context
+@@ -135,6 +141,94 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+     private var isVolumeTouching = false
+     private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
+ 
++    private var cxView: ColorfulXView? = null
++    private var cxText: Int? = null
++    private var cxPrimary: Int? = null
++    private var cxSecond: Int? = null
++    private var cxCover: Bitmap? = null
++    private var cxTrack: Track? = null
++
++    private fun playerText(): Int = cxText ?: getProperTextColor()
++
++    private fun playerPrimary(): Int = cxPrimary ?: getProperPrimaryColor()
++
++    /** Adds or removes the ColorfulX background behind the player, depending on the setting. */
++    private fun refreshColorfulX() {
++        if (!config.colorfulXEnabled) {
++            cxView?.let {
++                it.stop()
++                (it.parent as? ViewGroup)?.removeView(it)
++            }
++            cxView = null
++            if (cxText != null || cxPrimary != null || cxSecond != null) {
++                cxText = null
++                cxPrimary = null
++                cxSecond = null
++                applyPlayerColors()
++            }
++            return
++        }
++
++        var view = cxView
++        if (view == null) {
++            view = ColorfulXView(this)
++            val parent = binding.root.parent as? ViewGroup
++            if (parent == null) {
++                return
++            }
++            parent.addView(view, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
++            cxView = view
++        }
++        view.configure(CxSettings.from(config))
++        applyColorfulXPalette()
++        view.start()
++    }
++
++    private fun applyColorfulXPalette() {
++        val view = cxView ?: return
++        val song = cxTrack?.let { CxSongs.get(this, CxSongs.key(it)) }
++        val extracted = cxCover?.let { ColorfulX.extractPalette(it) }
++        val resolved = ColorfulX.resolve(this, extracted, song)
++        view.setPalette(resolved.palette)
++        cxText = resolved.theme.text
++        cxPrimary = resolved.theme.primary
++        cxSecond = resolved.theme.second
++        applyPlayerColors()
++    }
++
++    private fun applyPlayerColors() {
++        binding.activityTrackTitle.setTextColor(playerText())
++        binding.activityTrackArtist.applySecondText(playerText(), 0.8f)
++        cxSecond?.let {
++            binding.activityTrackArtist.setTextColor(it)
++            binding.activityTrackArtist.alpha = 1f
++        }
++        if (cxText != null) {
++            binding.activityTrackProgressCurrent.setTextColor(playerText())
++            binding.activityTrackProgressMax.setTextColor(playerText())
++            binding.activityTrackSpeed.setTextColor(playerText())
++        }
++        applyPlayerStyle()
++    }
++
++    private fun onCoverReady(track: Track, drawable: Drawable?) {
++        cxTrack = track
++        if (!config.colorfulXEnabled) {
++            cxCover = null
++            return
++        }
++        cxCover = if (drawable == null) {
++            null
++        } else {
++            try {
++                drawable.toBitmap(96, 96, Bitmap.Config.ARGB_8888)
++            } catch (e: Exception) {
++                null
++            }
++        }
++        applyColorfulXPalette()
++    }
++
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
+         setContentView(binding.root)
+@@ -146,7 +240,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+             padBottomSystem = listOf(binding.activityTrackHolder)
+         )
+         nextTrackPlaceholder =
+-            resources.getColoredDrawableWithColor(R.drawable.ic_headset, getProperTextColor())
++            resources.getColoredDrawableWithColor(R.drawable.ic_headset, playerText())
+         setupButtons()
+         setupPlayerExtras()
+         applyPlayerStyle()
+@@ -214,8 +308,9 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+     override fun onResume() {
+         super.onResume()
+         updateTextColors(binding.activityTrackHolder)
+-        binding.activityTrackTitle.setTextColor(getProperTextColor())
+-        binding.activityTrackArtist.applySecondText(getProperTextColor(), 0.8f)
++        binding.activityTrackTitle.setTextColor(playerText())
++        binding.activityTrackArtist.applySecondText(playerText(), 0.8f)
++        refreshColorfulX()
+         applyPlayerStyle()
+         syncVolume()
+         updatePlayerState()
+@@ -224,6 +319,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+ 
+     override fun onPause() {
+         super.onPause()
++        cxView?.stop()
+         cancelProgressUpdate()
+     }
+ 
+@@ -295,7 +391,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+         setupSeekbar()
+ 
+         arrayOf(activityTrackPrevious, activityTrackPlayPause, activityTrackNext).forEach {
+-            it.applyColorFilter(getProperTextColor())
++            it.applyColorFilter(playerText())
+         }
+     }
+ 
+@@ -317,7 +413,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+             PlayerIcons.show(
+                 this,
+                 if (liked) PlayerIcons.LIKED else PlayerIcons.LIKE,
+-                if (liked) getProperPrimaryColor() else getProperTextColor(),
++                if (liked) playerPrimary() else playerText(),
+                 if (liked) R.drawable.ic_player_star_filled else R.drawable.ic_player_star
+             )
+             contentDescription = getString(if (liked) R.string.pl_unlike else R.string.pl_like)
+@@ -420,7 +516,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+     }
+ 
+     private fun styleSeekBar(bar: SeekBar, thickness: Int, height: Int) {
+-        val accent = getProperPrimaryColor()
++        val accent = playerPrimary()
+         bar.progressDrawable = RoundedBarDrawable(
+             thickness = thickness.toFloat(),
+             trackColor = ColorUtils.setAlphaComponent(accent, 70),
+@@ -439,7 +535,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+ 
+     private fun applyPlayerStyle() {
+         val s = PlayerStyle.values(this)
+-        val textColor = getProperTextColor()
++        val textColor = playerText()
+         val side = dp(s["side_padding"])
+         val gap = dp(s["rows_gap"])
+ 
+@@ -751,12 +847,13 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+                 onLoadFailed = {
+                     val drawable = resources.getDrawable(R.drawable.ic_headset)
+                     val placeholder = getResizedDrawable(drawable, wantedSize)
+-                    placeholder.applyColorFilter(getProperTextColor())
++                    placeholder.applyColorFilter(playerText())
+ 
+                     runOnUiThread {
+                         if (requestId == coverRequestId) {
+                             binding.activityTrackImage.scaleType = ImageView.ScaleType.CENTER_INSIDE
+                             binding.activityTrackImage.setImageDrawable(placeholder)
++                            onCoverReady(track, null)
+                         }
+                     }
+                 },
+@@ -765,6 +862,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+                         if (requestId == coverRequestId) {
+                             binding.activityTrackImage.scaleType = ImageView.ScaleType.CENTER_CROP
+                             binding.activityTrackImage.setImageDrawable(it)
++                            onCoverReady(track, it)
+                         }
+                     }
+                 }
+@@ -815,7 +913,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+             PlayerIcons.show(
+                 this,
+                 PlayerIcons.SHUFFLE,
+-                if (isShuffleEnabled) getProperPrimaryColor() else getProperTextColor()
++                if (isShuffleEnabled) playerPrimary() else playerText()
+             )
+             alpha = if (isShuffleEnabled) 1f else MEDIUM_ALPHA
+             contentDescription =
+@@ -854,7 +952,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+             contentDescription = getString(playbackSetting.contentDescriptionStringRes)
+ 
+             val isRepeatOff = playbackSetting == PlaybackSetting.REPEAT_OFF
+-            val color = if (isRepeatOff) getProperTextColor() else getProperPrimaryColor()
++            val color = if (isRepeatOff) playerText() else playerPrimary()
+ 
+             alpha = if (isRepeatOff) MEDIUM_ALPHA else 1f
+             when (playbackSetting) {
+@@ -872,7 +970,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+     }
+ 
+     private fun setupSeekbar() {
+-        binding.activityTrackSpeedIcon.applyColorFilter(getProperTextColor())
++        binding.activityTrackSpeedIcon.applyColorFilter(playerText())
+         updatePlaybackSpeed(config.playbackSpeed)
+ 
+         binding.activityTrackProgressbar.setOnSeekBarChangeListener(
+@@ -903,7 +1001,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+ 
+             val drawableId =
+                 if (isSlow) R.drawable.ic_playback_speed_slow_vector else R.drawable.ic_playback_speed_vector
+-            PlayerIcons.show(binding.activityTrackSpeedIcon, PlayerIcons.SPEED, getProperTextColor(), drawableId)
++            PlayerIcons.show(binding.activityTrackSpeedIcon, PlayerIcons.SPEED, playerText(), drawableId)
+         }
+ 
+         @SuppressLint("SetTextI18n")
+@@ -988,9 +1086,9 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+     private fun updatePlayPause(isPlaying: Boolean) {
+         val customId = if (isPlaying) PlayerIcons.PAUSE else PlayerIcons.PLAY
+         if (PlayerIcons.hasCustom(this, customId)) {
+-            PlayerIcons.show(binding.activityTrackPlayPause, customId, getProperTextColor())
++            PlayerIcons.show(binding.activityTrackPlayPause, customId, playerText())
+         } else {
+-            binding.activityTrackPlayPause.updatePlayPauseIcon(isPlaying, getProperTextColor())
++            binding.activityTrackPlayPause.updatePlayPauseIcon(isPlaying, playerText())
+         }
+     }
+ 
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/dialogs/CxShadeDialog.kt b/app/src/main/kotlin/org/fossify/musicplayer/dialogs/CxShadeDialog.kt
+new file mode 100644
+index 0000000..4c027fe
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/dialogs/CxShadeDialog.kt
+@@ -0,0 +1,151 @@
++package org.fossify.musicplayer.dialogs
++
++import android.app.Activity
++import android.graphics.Bitmap
++import android.graphics.Matrix
++import android.graphics.drawable.GradientDrawable
++import android.view.Gravity
++import android.view.MotionEvent
++import android.view.View
++import android.view.ViewGroup
++import android.widget.ImageView
++import android.widget.LinearLayout
++import android.widget.ScrollView
++import android.widget.TextView
++import androidx.appcompat.app.AlertDialog
++import org.fossify.musicplayer.R
++import org.fossify.musicplayer.helpers.ColorfulX
++
++/**
++ * Shows each given tone as a column with 9 shades. A tap on a shade picks it.
++ * With a cover given, "Pick from cover" lets the user tap any spot on the album cover.
++ * "Reset" goes back to the automatic color.
++ */
++class CxShadeDialog(
++    private val activity: Activity,
++    private val tones: List<Int>,
++    private val cover: Bitmap?,
++    private val onPick: (Int) -> Unit,
++    private val onReset: () -> Unit
++) {
++    init {
++        val dp = activity.resources.displayMetrics.density
++        val row = LinearLayout(activity).apply {
++            orientation = LinearLayout.HORIZONTAL
++            setPadding((12 * dp).toInt(), (8 * dp).toInt(), (12 * dp).toInt(), (8 * dp).toInt())
++        }
++        var dialog: AlertDialog? = null
++
++        tones.take(5).forEach { tone ->
++            val column = LinearLayout(activity).apply {
++                orientation = LinearLayout.VERTICAL
++                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
++            }
++            for (i in 0 until 9) {
++                val shade = ColorfulX.shade(tone, i)
++                val swatch = View(activity).apply {
++                    background = GradientDrawable().apply {
++                        shape = GradientDrawable.RECTANGLE
++                        cornerRadius = 6 * dp
++                        setColor(shade)
++                    }
++                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (30 * dp).toInt()).apply {
++                        setMargins((3 * dp).toInt(), (2 * dp).toInt(), (3 * dp).toInt(), (2 * dp).toInt())
++                    }
++                    setOnClickListener {
++                        onPick(shade)
++                        dialog?.dismiss()
++                    }
++                }
++                column.addView(swatch)
++            }
++            row.addView(column)
++        }
++
++        val scroll = ScrollView(activity).apply { addView(row) }
++        val builder = AlertDialog.Builder(activity)
++            .setTitle(R.string.tc_pick_shade)
++            .setView(scroll)
++            .setNeutralButton(R.string.tc_reset) { _, _ -> onReset() }
++            .setNegativeButton(android.R.string.cancel, null)
++        if (cover != null) {
++            builder.setPositiveButton(R.string.tc_from_cover) { _, _ -> CxCoverPickDialog(activity, cover, onPick, onReset) }
++        }
++        val created = builder.create()
++        dialog = created
++        created.show()
++    }
++}
++
++/** The album cover is shown big. Tap or drag on it to pick the color under the finger. */
++class CxCoverPickDialog(
++    activity: Activity,
++    private val bitmap: Bitmap,
++    onPick: (Int) -> Unit,
++    onReset: () -> Unit
++) {
++    init {
++        val dp = activity.resources.displayMetrics.density
++        var picked: Int? = null
++
++        val previewBackground = GradientDrawable().apply {
++            shape = GradientDrawable.OVAL
++            setColor(0xFF888888.toInt())
++        }
++        val preview = View(activity).apply {
++            background = previewBackground
++            layoutParams = LinearLayout.LayoutParams((36 * dp).toInt(), (36 * dp).toInt())
++        }
++        val hex = TextView(activity).apply {
++            setPadding((12 * dp).toInt(), 0, 0, 0)
++            setText(R.string.tc_cover_hint)
++        }
++
++        val image = ImageView(activity).apply {
++            setImageBitmap(bitmap)
++            scaleType = ImageView.ScaleType.FIT_CENTER
++            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (320 * dp).toInt())
++        }
++        image.setOnTouchListener { v, e ->
++            if (e.actionMasked == MotionEvent.ACTION_DOWN || e.actionMasked == MotionEvent.ACTION_MOVE) {
++                val inverse = Matrix()
++                if (image.imageMatrix.invert(inverse)) {
++                    val p = floatArrayOf(e.x, e.y)
++                    inverse.mapPoints(p)
++                    val x = p[0].toInt()
++                    val y = p[1].toInt()
++                    if (x in 0 until bitmap.width && y in 0 until bitmap.height) {
++                        val color = bitmap.getPixel(x, y) or 0xFF000000.toInt()
++                        picked = color
++                        previewBackground.setColor(color)
++                        hex.text = String.format("#%06X", color and 0xFFFFFF)
++                    }
++                }
++                v.parent?.requestDisallowInterceptTouchEvent(true)
++            }
++            true
++        }
++
++        val bottom = LinearLayout(activity).apply {
++            orientation = LinearLayout.HORIZONTAL
++            gravity = Gravity.CENTER_VERTICAL
++            setPadding(0, (8 * dp).toInt(), 0, 0)
++            addView(preview)
++            addView(hex)
++        }
++        val content = LinearLayout(activity).apply {
++            orientation = LinearLayout.VERTICAL
++            setPadding((16 * dp).toInt(), (8 * dp).toInt(), (16 * dp).toInt(), 0)
++            addView(image)
++            addView(bottom)
++        }
++
++        AlertDialog.Builder(activity)
++            .setTitle(R.string.tc_from_cover)
++            .setView(content)
++            .setPositiveButton(R.string.tc_use_color) { _, _ -> picked?.let(onPick) }
++            .setNeutralButton(R.string.tc_reset) { _, _ -> onReset() }
++            .setNegativeButton(android.R.string.cancel, null)
++            .show()
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/ColorfulX.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/ColorfulX.kt
+new file mode 100644
+index 0000000..48800c3
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/ColorfulX.kt
+@@ -0,0 +1,361 @@
++package org.fossify.musicplayer.helpers
++
++import android.content.Context
++import android.graphics.Bitmap
++import android.graphics.Color
++import android.os.Handler
++import android.os.Looper
++import android.util.Size
++import androidx.core.graphics.ColorUtils
++import androidx.core.graphics.drawable.toBitmap
++import com.bumptech.glide.request.RequestOptions
++import org.fossify.musicplayer.extensions.config
++import org.fossify.musicplayer.extensions.getTrackCoverArt
++import org.fossify.musicplayer.extensions.loadGlideResource
++import org.fossify.musicplayer.models.Track
++import org.json.JSONArray
++import org.json.JSONObject
++import kotlin.math.abs
++import kotlin.math.cos
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.roundToInt
++import kotlin.math.sin
++
++/** Engine settings that are shared by every song. */
++class CxSettings(
++    val speed: Float,
++    val bias: Float,
++    val noise: Float,
++    val transition: Float,
++    val scale: Float,
++    val frameLimit: Int,
++    val repeat: Boolean,
++    val freeze: Boolean
++) {
++    companion object {
++        fun from(config: Config) = CxSettings(
++            speed = config.getCx("speed", 1f),
++            bias = config.getCx("bias", 0.01f),
++            noise = config.getCx("noise", 1f),
++            transition = config.getCx("transition", 3.5f),
++            scale = config.getCx("scale", 1f),
++            frameLimit = config.cxFrameLimit,
++            repeat = config.cxRepeat,
++            freeze = config.cxFreeze
++        )
++    }
++}
++
++/** Light, saturation, vibrancy, contrast and hue shift. */
++class CxAdjust(val values: FloatArray) {
++    val light get() = values[0]
++    val saturation get() = values[1]
++    val vibrancy get() = values[2]
++    val contrast get() = values[3]
++    val hue get() = values[4]
++}
++
++class CxTheme(val text: Int, val primary: Int, val second: Int)
++
++class CxResolved(val palette: List<Int>, val theme: CxTheme)
++
++/** What was changed by hand for one song. A null value means "automatic". */
++class CxSong(
++    var title: String,
++    var artist: String,
++    val palette: Array<Int?> = arrayOfNulls(5),
++    var text: Int? = null,
++    var primary: Int? = null,
++    var second: Int? = null,
++    var adj: FloatArray? = null
++) {
++    fun isEmpty() = palette.all { it == null } && text == null && primary == null && second == null && adj == null
++
++    fun summary(): String {
++        val parts = ArrayList<String>()
++        val colors = palette.count { it != null }
++        if (colors > 0) parts.add("$colors colors")
++        if (text != null) parts.add("text")
++        if (primary != null) parts.add("primary")
++        if (second != null) parts.add("second text")
++        if (adj != null) parts.add("adjustments")
++        return parts.joinToString(", ")
++    }
++}
++
++object ColorfulX {
++    val DEFAULT_ADJ = floatArrayOf(0f, 1f, 0f, 1f, 0f)
++    val ADJ_KEYS = arrayOf("adj_light", "adj_sat", "adj_vib", "adj_con", "adj_hue")
++
++    private fun c(vararg v: Int) = IntArray(v.size / 3) { Color.rgb(v[it * 3], v[it * 3 + 1], v[it * 3 + 2]) }
++
++    val presets: LinkedHashMap<String, IntArray> = linkedMapOf(
++        "sunrise" to c(186, 143, 181, 231, 157, 175, 248, 181, 169, 254, 227, 169),
++        "sunset" to c(233, 129, 28, 244, 172, 86, 169, 31, 43, 208, 63, 29),
++        "love" to c(254, 116, 97, 243, 8, 32, 250, 193, 208, 193, 123, 126),
++        "ocean" to c(224, 244, 233, 128, 193, 184, 14, 179, 171, 3, 144, 150),
++        "barbie" to c(254, 143, 229, 255, 126, 179, 254, 144, 195, 230, 96, 160),
++        "starry" to c(244, 245, 168, 108, 137, 198, 44, 59, 108, 22, 30, 45),
++        "jelly" to c(54, 151, 174, 19, 49, 75, 178, 133, 193, 237, 210, 233),
++        "lavandula" to c(164, 149, 211, 190, 138, 198, 67, 15, 129, 168, 144, 181),
++        "watermelon" to c(203, 18, 25, 255, 103, 112, 233, 167, 80, 162, 183, 4),
++        "dandelion" to c(227, 213, 186, 240, 242, 230, 181, 230, 220, 104, 154, 141),
++        "lemon" to c(233, 227, 140, 207, 217, 187, 212, 231, 238, 127, 186, 216),
++        "spring" to c(254, 109, 170, 254, 169, 199, 252, 250, 246, 99, 147, 164),
++        "summer" to c(65, 71, 42, 232, 222, 106, 105, 129, 70, 79, 100, 52),
++        "autumn" to c(251, 176, 57, 239, 122, 51, 231, 82, 44, 189, 60, 43),
++        "winter" to c(190, 212, 240, 129, 152, 205, 196, 181, 215, 243, 243, 243),
++        "neon" to c(22, 4, 74, 240, 54, 248, 79, 216, 248, 74, 0, 217),
++        "aurora" to c(0, 209, 172, 0, 150, 150, 4, 76, 112, 23, 38, 69),
++        "ai" to c(239, 176, 76, 233, 128, 86, 234, 75, 107, 230, 97, 165, 223, 138, 233, 192, 160, 245, 100, 181, 245, 126, 201, 238),
++        "colorful" to c(244, 168, 215, 222, 184, 238, 190, 200, 252, 112, 228, 250, 89, 238, 231, 142, 249, 176)
++    )
++
++    fun presetLabel(key: String) = if (key == "ai") "AI" else key.replaceFirstChar { it.uppercase() }
++
++    fun lum(color: Int) = 0.299f * Color.red(color) + 0.587f * Color.green(color) + 0.114f * Color.blue(color)
++
++    private fun dist(a: Int, b: Int): Float {
++        val dr = (Color.red(a) - Color.red(b)).toFloat()
++        val dg = (Color.green(a) - Color.green(b)).toFloat()
++        val db = (Color.blue(a) - Color.blue(b)).toFloat()
++        return kotlin.math.sqrt(dr * dr + dg * dg + db * db)
++    }
++
++    /** Always returns 5 colors. The bitmap has to be a software bitmap. */
++    fun extractPalette(source: Bitmap): List<Int> {
++        val small = Bitmap.createScaledBitmap(source, 24, 24, true)
++        val buckets = HashMap<Int, IntArray>()
++        for (y in 0 until 24) {
++            for (x in 0 until 24) {
++                val p = small.getPixel(x, y)
++                val key = ((Color.red(p) shr 5) shl 6) or ((Color.green(p) shr 5) shl 3) or (Color.blue(p) shr 5)
++                val a = buckets.getOrPut(key) { IntArray(4) }
++                a[0] += Color.red(p)
++                a[1] += Color.green(p)
++                a[2] += Color.blue(p)
++                a[3]++
++            }
++        }
++        if (small !== source) small.recycle()
++
++        val sorted = buckets.values.sortedByDescending { it[3] }.map { Color.rgb(it[0] / it[3], it[1] / it[3], it[2] / it[3]) }
++        val out = ArrayList<Int>()
++        for (threshold in intArrayOf(60, 40, 25, 0)) {
++            for (color in sorted) {
++                if (out.size < 5 && out.none { it == color } && out.all { dist(it, color) > threshold }) {
++                    out.add(color)
++                }
++            }
++        }
++        if (out.isEmpty()) {
++            return presets.getValue("aurora").toList().take(4) + presets.getValue("aurora")[0]
++        }
++        var i = 0
++        while (out.size < 5) {
++            out.add(out[i % out.size])
++            i++
++        }
++        return out
++    }
++
++    /** 9 shades from light (0) to dark (8). Shade 4 is the color itself. */
++    fun shade(color: Int, index: Int): Int {
++        val f = (index - 4) / 4f
++        return if (f < 0f) ColorUtils.blendARGB(color, Color.WHITE, -f * 0.85f) else ColorUtils.blendARGB(color, Color.BLACK, f * 0.75f)
++    }
++
++    fun adjust(color: Int, a: CxAdjust): Int {
++        var r = Color.red(color) / 255f
++        var g = Color.green(color) / 255f
++        var b = Color.blue(color) / 255f
++        val gray = 0.299f * r + 0.587f * g + 0.114f * b
++
++        r = gray + (r - gray) * a.saturation
++        g = gray + (g - gray) * a.saturation
++        b = gray + (b - gray) * a.saturation
++
++        val chroma = max(r, max(g, b)) - min(r, min(g, b))
++        val vib = 1f + a.vibrancy * (1f - chroma)
++        r = gray + (r - gray) * vib
++        g = gray + (g - gray) * vib
++        b = gray + (b - gray) * vib
++
++        val angle = Math.toRadians(a.hue.toDouble())
++        val cs = cos(angle).toFloat()
++        val sn = sin(angle).toFloat()
++        val nr = r * (0.299f + 0.701f * cs + 0.168f * sn) + g * (0.587f - 0.587f * cs + 0.330f * sn) + b * (0.114f - 0.114f * cs - 0.497f * sn)
++        val ng = r * (0.299f - 0.299f * cs - 0.328f * sn) + g * (0.587f + 0.413f * cs + 0.035f * sn) + b * (0.114f - 0.114f * cs + 0.292f * sn)
++        val nb = r * (0.299f - 0.300f * cs + 1.250f * sn) + g * (0.587f - 0.588f * cs - 1.050f * sn) + b * (0.114f + 0.886f * cs - 0.203f * sn)
++
++        fun finish(v: Float): Int {
++            var x = (v - 0.5f) * a.contrast + 0.5f
++            x = if (a.light > 0f) x + (1f - x) * a.light else x * (1f + a.light)
++            return (x.coerceIn(0f, 1f) * 255f).roundToInt()
++        }
++        return Color.rgb(finish(nr), finish(ng), finish(nb))
++    }
++
++    fun autoTheme(palette: List<Int>, autoText: Boolean): CxTheme {
++        var r = 0
++        var g = 0
++        var b = 0
++        palette.forEach { r += Color.red(it); g += Color.green(it); b += Color.blue(it) }
++        val n = max(1, palette.size)
++        val avg = Color.rgb(r / n, g / n, b / n)
++        val dark = palette.minByOrNull { lum(it) } ?: avg
++        val light = palette.maxByOrNull { lum(it) } ?: avg
++        val vivid = palette.maxByOrNull { max(Color.red(it), max(Color.green(it), Color.blue(it))) - min(Color.red(it), min(Color.green(it), Color.blue(it))) } ?: avg
++        val text = if (autoText) {
++            if (lum(avg) > 150f) ColorUtils.blendARGB(dark, Color.BLACK, 0.7f) else ColorUtils.blendARGB(light, Color.WHITE, 0.8f)
++        } else {
++            light
++        }
++        return CxTheme(text, vivid, ColorUtils.blendARGB(text, avg, 0.4f))
++    }
++
++    fun globalAdjust(context: Context): FloatArray {
++        val cfg = context.config
++        return FloatArray(5) { cfg.getCx(ADJ_KEYS[it], DEFAULT_ADJ[it]) }
++    }
++
++    /** The colors a song starts from, before any hand edit. */
++    fun basePalette(context: Context, extracted: List<Int>?): List<Int> {
++        val cfg = context.config
++        return if (cfg.cxSourcePreset || extracted == null) {
++            presets[cfg.cxPreset]?.toList() ?: presets.getValue("aurora").toList()
++        } else {
++            extracted
++        }
++    }
++
++    fun resolve(context: Context, extracted: List<Int>?, song: CxSong?): CxResolved {
++        val cfg = context.config
++        val base = basePalette(context, extracted)
++        val edited = base.mapIndexed { i, color -> if (i < 5) song?.palette?.get(i) ?: color else color }
++        val adj = CxAdjust(song?.adj ?: globalAdjust(context))
++        val shown = edited.map { adjust(it, adj) }
++        val auto = autoTheme(shown, cfg.cxAutoText)
++        val theme = CxTheme(
++            song?.text ?: cfg.getCxColor("text") ?: auto.text,
++            song?.primary ?: cfg.getCxColor("primary") ?: auto.primary,
++            song?.second ?: cfg.getCxColor("second") ?: auto.second
++        )
++        return CxResolved(shown, theme)
++    }
++
++    /** Loads the cover of a track as a software bitmap and calls back on the main thread. */
++    fun loadCover(context: Context, track: Track, callback: (Bitmap?) -> Unit) {
++        val main = Handler(Looper.getMainLooper())
++        context.getTrackCoverArt(track) { art ->
++            if (art == null) {
++                callback(null)
++                return@getTrackCoverArt
++            }
++            context.loadGlideResource(
++                model = art,
++                options = RequestOptions().centerCrop(),
++                size = Size(512, 512),
++                onLoadFailed = { main.post { callback(null) } },
++                onResourceReady = { drawable ->
++                    val bitmap = try {
++                        drawable.toBitmap(512, 512, Bitmap.Config.ARGB_8888)
++                    } catch (e: Exception) {
++                        null
++                    }
++                    main.post { callback(bitmap) }
++                }
++            )
++        }
++    }
++}
++
++/** Songs whose colors were changed by hand. Saved as one JSON text in the settings. */
++object CxSongs {
++    fun key(track: Track) = track.mediaStoreId.toString()
++
++    fun all(context: Context): LinkedHashMap<String, CxSong> {
++        val out = LinkedHashMap<String, CxSong>()
++        try {
++            val root = JSONObject(context.config.cxSongs)
++            val keys = root.keys()
++            while (keys.hasNext()) {
++                val k = keys.next()
++                out[k] = read(root.getJSONObject(k))
++            }
++        } catch (ignored: Exception) {
++        }
++        return out
++    }
++
++    fun get(context: Context, key: String): CxSong? = all(context)[key]
++
++    fun put(context: Context, key: String, song: CxSong) {
++        val map = all(context)
++        if (song.isEmpty()) map.remove(key) else map[key] = song
++        save(context, map)
++    }
++
++    fun remove(context: Context, key: String) {
++        val map = all(context)
++        map.remove(key)
++        save(context, map)
++    }
++
++    private fun save(context: Context, map: Map<String, CxSong>) {
++        val root = JSONObject()
++        map.forEach { (k, song) -> root.put(k, write(song)) }
++        context.config.cxSongs = root.toString()
++    }
++
++    private fun write(song: CxSong): JSONObject {
++        val o = JSONObject()
++        o.put("t", song.title)
++        o.put("a", song.artist)
++        val p = JSONArray()
++        song.palette.forEach { p.put(it ?: JSONObject.NULL) }
++        o.put("p", p)
++        o.put("x", song.text ?: JSONObject.NULL)
++        o.put("y", song.primary ?: JSONObject.NULL)
++        o.put("z", song.second ?: JSONObject.NULL)
++        val adj = song.adj
++        if (adj == null) {
++            o.put("j", JSONObject.NULL)
++        } else {
++            val j = JSONArray()
++            adj.forEach { j.put(it.toDouble()) }
++            o.put("j", j)
++        }
++        return o
++    }
++
++    private fun read(o: JSONObject): CxSong {
++        val song = CxSong(o.optString("t"), o.optString("a"))
++        val p = o.optJSONArray("p")
++        if (p != null) {
++            for (i in 0 until min(5, p.length())) {
++                song.palette[i] = if (p.isNull(i)) null else p.getInt(i)
++            }
++        }
++        song.text = if (o.isNull("x")) null else o.getInt("x")
++        song.primary = if (o.isNull("y")) null else o.getInt("y")
++        song.second = if (o.isNull("z")) null else o.getInt("z")
++        val j = o.optJSONArray("j")
++        if (j != null && j.length() == 5) {
++            song.adj = FloatArray(5) { j.getDouble(it).toFloat() }
++        }
++        return song
++    }
++}
++
++/** Used by the engine view. Kept here so the view stays small. */
++internal fun cxLab(color: Int): FloatArray {
++    val tmp = DoubleArray(3)
++    ColorUtils.colorToLAB(color, tmp)
++    return floatArrayOf(tmp[0].toFloat(), tmp[1].toFloat(), tmp[2].toFloat())
++}
++
++internal fun cxFromLab(lab: FloatArray): Int = ColorUtils.LABToColor(lab[0].toDouble(), lab[1].toDouble(), lab[2].toDouble())
++
++internal fun cxClose(a: Float, b: Float) = abs(a - b) < 0.125f
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+index 3f56e8b..9a9367f 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+@@ -246,4 +246,59 @@ class Config(context: Context) : BaseConfig(context) {
+         editor.remove("player_icon_order")
+         editor.apply()
+     }
++
++    fun getCx(key: String, default: Float) = prefs.getFloat("cx_$key", default)
++
++    fun setCx(key: String, value: Float) {
++        prefs.edit().putFloat("cx_$key", value).apply()
++    }
++
++    fun getCxColor(key: String): Int? = if (prefs.contains("cx_c_$key")) prefs.getInt("cx_c_$key", 0) else null
++
++    fun setCxColor(key: String, value: Int?) {
++        val editor = prefs.edit()
++        if (value == null) editor.remove("cx_c_$key") else editor.putInt("cx_c_$key", value)
++        editor.apply()
++    }
++
++    var colorfulXEnabled: Boolean
++        get() = prefs.getBoolean("cx_enabled", false)
++        set(value) = prefs.edit().putBoolean("cx_enabled", value).apply()
++
++    var cxSourcePreset: Boolean
++        get() = prefs.getBoolean("cx_source_preset", false)
++        set(value) = prefs.edit().putBoolean("cx_source_preset", value).apply()
++
++    var cxPreset: String
++        get() = prefs.getString("cx_preset", "aurora") ?: "aurora"
++        set(value) = prefs.edit().putString("cx_preset", value).apply()
++
++    var cxRepeat: Boolean
++        get() = prefs.getBoolean("cx_repeat", true)
++        set(value) = prefs.edit().putBoolean("cx_repeat", value).apply()
++
++    var cxFreeze: Boolean
++        get() = prefs.getBoolean("cx_freeze", false)
++        set(value) = prefs.edit().putBoolean("cx_freeze", value).apply()
++
++    var cxAutoText: Boolean
++        get() = prefs.getBoolean("cx_auto_text", true)
++        set(value) = prefs.edit().putBoolean("cx_auto_text", value).apply()
++
++    var cxFrameLimit: Int
++        get() = prefs.getInt("cx_frame_limit", 60)
++        set(value) = prefs.edit().putInt("cx_frame_limit", value).apply()
++
++    var cxSongs: String
++        get() = prefs.getString("cx_songs", "{}") ?: "{}"
++        set(value) = prefs.edit().putString("cx_songs", value).apply()
++
++    /** Resets the ColorfulX defaults. The enabled switch and the saved songs are kept. */
++    fun resetColorfulX() {
++        val editor = prefs.edit()
++        prefs.all.keys
++            .filter { it.startsWith("cx_") && it != "cx_enabled" && it != "cx_songs" }
++            .forEach { editor.remove(it) }
++        editor.apply()
++    }
+ }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/ColorfulXView.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/ColorfulXView.kt
+new file mode 100644
+index 0000000..263c071
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/ColorfulXView.kt
+@@ -0,0 +1,314 @@
++package org.fossify.musicplayer.views
++
++import android.content.Context
++import android.graphics.Canvas
++import android.graphics.Paint
++import android.graphics.RadialGradient
++import android.graphics.RenderNode
++import android.graphics.RuntimeShader
++import android.graphics.Shader
++import android.os.Build
++import android.view.Choreographer
++import android.view.View
++import androidx.annotation.RequiresApi
++import androidx.core.graphics.ColorUtils
++import org.fossify.musicplayer.helpers.CxSettings
++import org.fossify.musicplayer.helpers.cxClose
++import org.fossify.musicplayer.helpers.cxFromLab
++import org.fossify.musicplayer.helpers.cxLab
++import java.util.Random
++import kotlin.math.max
++import kotlin.math.min
++
++/**
++ * ColorfulX background: up to 8 color points glide around and are blended in LAB space
++ * (inverse distance weights, power 4). The animation only runs between [start] and [stop].
++ * Android 13+ draws it with an AGSL shader. Older versions use a simpler gradient look.
++ */
++class ColorfulXView(context: Context) : View(context) {
++
++    private class Speck {
++        var px = 0f
++        var py = 0f
++        var tx = 0f
++        var ty = 0f
++        var from = floatArrayOf(50f, 0f, 0f)
++        var to = floatArrayOf(50f, 0f, 0f)
++        var k = 1f
++        var active = false
++    }
++
++    private val random = Random()
++    private val specks = Array(8) {
++        Speck().apply {
++            px = random.nextFloat()
++            py = random.nextFloat()
++            tx = random.nextFloat()
++            ty = random.nextFloat()
++        }
++    }
++
++    private var settings = CxSettings(1f, 0.01f, 1f, 3.5f, 1f, 60, true, false)
++    private var colors: List<Int> = emptyList()
++    private var running = false
++    private var lastNs = 0L
++    private var acc = 0f
++    private var agsl: Any? = null
++    private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
++
++    private val frameCallback = object : Choreographer.FrameCallback {
++        override fun doFrame(frameTimeNanos: Long) {
++            if (!running) {
++                return
++            }
++            val dt = if (lastNs == 0L) 0f else ((frameTimeNanos - lastNs) / 1e9f).coerceAtMost(0.1f)
++            lastNs = frameTimeNanos
++
++            val limit = settings.frameLimit
++            if (limit > 0) {
++                acc += dt
++                if (acc < 1f / limit - 0.001f) {
++                    Choreographer.getInstance().postFrameCallback(this)
++                    return
++                }
++                step(acc)
++                acc = 0f
++            } else {
++                step(dt)
++            }
++
++            invalidate()
++            if (!settings.freeze) {
++                Choreographer.getInstance().postFrameCallback(this)
++            }
++        }
++    }
++
++    fun configure(newSettings: CxSettings) {
++        val repeatChanged = newSettings.repeat != settings.repeat
++        settings = newSettings
++        if (repeatChanged && colors.isNotEmpty()) {
++            setPalette(colors)
++        }
++        if (running) {
++            start()
++        } else {
++            invalidate()
++        }
++    }
++
++    fun setPalette(newColors: List<Int>) {
++        val hadColors = colors.isNotEmpty()
++        colors = newColors
++        if (newColors.isEmpty()) {
++            specks.forEach { it.active = false }
++            invalidate()
++            return
++        }
++        val used = if (settings.repeat) List(8) { newColors[it % newColors.size] } else newColors.take(8)
++        val animate = hadColors && settings.transition > 0f && !settings.freeze
++        specks.forEachIndexed { i, sp ->
++            if (i < used.size) {
++                val target = cxLab(used[i])
++                if (sp.active && animate) {
++                    sp.from = lerp(sp.from, sp.to, sp.k)
++                    sp.k = 0f
++                } else {
++                    sp.from = target
++                    sp.k = 1f
++                }
++                sp.to = target
++                sp.active = true
++            } else {
++                sp.active = false
++            }
++        }
++        invalidate()
++    }
++
++    /** Starts the animation. Call it when the screen is shown. */
++    fun start() {
++        running = true
++        lastNs = 0L
++        acc = 0f
++        Choreographer.getInstance().removeFrameCallback(frameCallback)
++        if (settings.freeze) {
++            invalidate()
++        } else {
++            Choreographer.getInstance().postFrameCallback(frameCallback)
++        }
++    }
++
++    /** Stops the animation. Call it when the screen is hidden. */
++    fun stop() {
++        running = false
++        Choreographer.getInstance().removeFrameCallback(frameCallback)
++    }
++
++    override fun onDetachedFromWindow() {
++        stop()
++        super.onDetachedFromWindow()
++    }
++
++    private fun lerp(a: FloatArray, b: FloatArray, k: Float) =
++        floatArrayOf(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k)
++
++    private fun step(dt: Float) {
++        val move = if (settings.freeze) 0f else dt * settings.speed * 0.5f
++        for (sp in specks) {
++            if (!sp.active) {
++                continue
++            }
++            sp.k = if (settings.transition > 0f && !settings.freeze) min(1f, sp.k + dt * settings.transition * 0.35f) else 1f
++            if (move > 0f) {
++                val f = min(1f, move * 1.2f)
++                sp.px += (sp.tx - sp.px) * f
++                sp.py += (sp.ty - sp.py) * f
++            }
++            if (cxClose(sp.px, sp.tx) || cxClose(sp.py, sp.ty)) {
++                sp.tx = random.nextFloat()
++                sp.ty = random.nextFloat()
++            }
++        }
++    }
++
++    override fun onDraw(canvas: Canvas) {
++        if (width <= 0 || height <= 0) {
++            return
++        }
++        val active = specks.filter { it.active }
++        if (active.isEmpty()) {
++            return
++        }
++        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
++            drawShader(canvas, active)
++        } else {
++            drawFallback(canvas, active)
++        }
++    }
++
++    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
++    private fun drawShader(canvas: Canvas, active: List<Speck>) {
++        val renderer = (agsl as? AgslRenderer) ?: AgslRenderer().also { agsl = it }
++        val scale = settings.scale
++        val small = scale < 0.999f && canvas.isHardwareAccelerated
++        val w = if (small) max(8f, width * scale) else width.toFloat()
++        val h = if (small) max(8f, height * scale) else height.toFloat()
++        renderer.update(w, h, active, settings)
++
++        if (small) {
++            val node = renderer.node
++            node.setPosition(0, 0, w.toInt(), h.toInt())
++            val rc = node.beginRecording(w.toInt(), h.toInt())
++            rc.drawRect(0f, 0f, w, h, renderer.paint)
++            node.endRecording()
++            node.setUseCompositingLayer(true, null)
++            canvas.save()
++            canvas.scale(width / w, height / h)
++            canvas.drawRenderNode(node)
++            canvas.restore()
++        } else {
++            canvas.drawRect(0f, 0f, w, h, renderer.paint)
++        }
++    }
++
++    private fun drawFallback(canvas: Canvas, active: List<Speck>) {
++        val w = width.toFloat()
++        val h = height.toFloat()
++        val now = active.map { cxFromLab(lerp(it.from, it.to, it.k)) }
++        var r = 0
++        var g = 0
++        var b = 0
++        now.forEach { r += android.graphics.Color.red(it); g += android.graphics.Color.green(it); b += android.graphics.Color.blue(it) }
++        canvas.drawColor(android.graphics.Color.rgb(r / now.size, g / now.size, b / now.size))
++        val radius = max(w, h) * 0.75f
++        active.forEachIndexed { i, sp ->
++            val color = now[i]
++            fallbackPaint.shader = RadialGradient(
++                sp.px * w, sp.py * h, radius,
++                ColorUtils.setAlphaComponent(color, 230), ColorUtils.setAlphaComponent(color, 0),
++                Shader.TileMode.CLAMP
++            )
++            canvas.drawRect(0f, 0f, w, h, fallbackPaint)
++        }
++    }
++
++    @RequiresApi(Build.VERSION_CODES.TIRAMISU)
++    private class AgslRenderer {
++        val shader = RuntimeShader(SOURCE)
++        val paint = Paint().also { it.shader = shader }
++        val node = RenderNode("colorfulx")
++        private val pts = FloatArray(16)
++        private val cols = FloatArray(24)
++
++        fun update(w: Float, h: Float, active: List<Speck>, s: CxSettings) {
++            active.forEachIndexed { i, sp ->
++                pts[i * 2] = sp.px
++                pts[i * 2 + 1] = sp.py
++                val k = sp.k
++                cols[i * 3] = sp.from[0] + (sp.to[0] - sp.from[0]) * k
++                cols[i * 3 + 1] = sp.from[1] + (sp.to[1] - sp.from[1]) * k
++                cols[i * 3 + 2] = sp.from[2] + (sp.to[2] - sp.from[2]) * k
++            }
++            shader.setFloatUniform("res", w, h)
++            shader.setIntUniform("n", active.size)
++            shader.setFloatUniform("bias", s.bias)
++            shader.setFloatUniform("noise", s.noise)
++            shader.setFloatUniform("pts", pts)
++            shader.setFloatUniform("cols", cols)
++        }
++
++        companion object {
++            const val SOURCE = """
++uniform float2 res;
++uniform int n;
++uniform float bias;
++uniform float noise;
++uniform float2 pts[8];
++uniform float3 cols[8];
++
++float2 h23(float3 p) {
++    p = fract(p * float3(443.897, 441.423, 0.0973));
++    p += dot(p, p.yzx + 19.19);
++    return fract((p.xx + p.yz) * p.zy);
++}
++float labInv(float t) {
++    float c = t * t * t;
++    return c > 0.008856 ? c : (t - 0.137931034) / 7.787;
++}
++float gam(float v) {
++    return v > 0.0031308 ? 1.055 * pow(v, 0.41666667) - 0.055 : 12.92 * v;
++}
++float3 labToRgb(float3 l) {
++    float y = (l.x + 16.0) / 116.0;
++    float x = l.y / 500.0 + y;
++    float z = y - l.z / 200.0;
++    float3 q = float3(95.047 * labInv(x), 100.0 * labInv(y), 108.883 * labInv(z)) / 100.0;
++    return float3(
++        gam(q.x * 3.2406 + q.y * -1.5372 + q.z * -0.4986),
++        gam(q.x * -0.9689 + q.y * 1.8758 + q.z * 0.0415),
++        gam(q.x * 0.0557 + q.y * -0.2040 + q.z * 1.0570));
++}
++half4 main(float2 fc) {
++    float2 nz = h23(float3(fc / float2(res.x, res.x), 0.0));
++    float2 uv = (fc + float2(sin(nz.x * 6.2831853), sin(nz.y * 6.2831853)) * noise) / float2(res.x, res.x);
++    float tot = 0.0;
++    for (int i = 0; i < 8; i++) {
++        if (i < n) {
++            float2 q = uv - pts[i] * float2(1.0, res.y / res.x);
++            tot += 1.0 / (bias + pow(length(q), 4.0));
++        }
++    }
++    float3 col = float3(0.0);
++    for (int i = 0; i < 8; i++) {
++        if (i < n) {
++            float2 q = uv - pts[i] * float2(1.0, res.y / res.x);
++            col += cols[i] * ((1.0 / (bias + pow(length(q), 4.0))) / tot);
++        }
++    }
++    return half4(half3(clamp(labToRgb(col), 0.0, 1.0)), 1.0);
++}
++"""
++        }
++    }
++}
+diff --git a/app/src/main/res/layout/activity_cx_songs.xml b/app/src/main/res/layout/activity_cx_songs.xml
+new file mode 100644
+index 0000000..00fc7f1
+--- /dev/null
++++ b/app/src/main/res/layout/activity_cx_songs.xml
+@@ -0,0 +1,38 @@
++<?xml version="1.0" encoding="utf-8"?>
++<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:id="@+id/cx_songs_coordinator"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent">
++
++    <org.fossify.commons.views.MyAppBarLayout
++        android:id="@+id/cx_songs_appbar"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content">
++
++        <com.google.android.material.appbar.MaterialToolbar
++            android:id="@+id/cx_songs_toolbar"
++            android:layout_width="match_parent"
++            android:layout_height="?attr/actionBarSize"
++            android:background="@color/color_primary"
++            app:title="@string/tc_songs_title"
++            app:titleTextAppearance="@style/AppTheme.ActionBar.TitleTextStyle" />
++
++    </org.fossify.commons.views.MyAppBarLayout>
++
++    <androidx.core.widget.NestedScrollView
++        android:id="@+id/cx_songs_scrollview"
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:fillViewport="true"
++        android:scrollbars="none"
++        app:layout_behavior="@string/appbar_scrolling_view_behavior">
++
++        <LinearLayout
++            android:id="@+id/cx_songs_holder"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:orientation="vertical" />
++
++    </androidx.core.widget.NestedScrollView>
++</androidx.coordinatorlayout.widget.CoordinatorLayout>
+diff --git a/app/src/main/res/layout/activity_settings.xml b/app/src/main/res/layout/activity_settings.xml
+index 152318e..c683eaa 100644
+--- a/app/src/main/res/layout/activity_settings.xml
++++ b/app/src/main/res/layout/activity_settings.xml
+@@ -53,54 +53,12 @@
+                     style="@style/SettingsTextLabelStyle"
+                     android:layout_width="wrap_content"
+                     android:layout_height="wrap_content"
+-                    android:text="@string/customize_colors"
++                    android:text="@string/tc_title"
+                     app:layout_constraintStart_toStartOf="parent"
+                     app:layout_constraintTop_toTopOf="parent" />
+ 
+             </androidx.constraintlayout.widget.ConstraintLayout>
+ 
+-            <RelativeLayout
+-                android:id="@+id/settings_second_text_holder"
+-                style="@style/SettingsHolderSwitchStyle"
+-                android:layout_width="match_parent"
+-                android:layout_height="wrap_content">
+-
+-                <org.fossify.commons.views.MyMaterialSwitch
+-                    android:id="@+id/settings_second_text"
+-                    style="@style/SettingsSwitchStyle"
+-                    android:layout_width="match_parent"
+-                    android:layout_height="wrap_content"
+-                    android:text="@string/st_separate" />
+-
+-            </RelativeLayout>
+-
+-            <androidx.constraintlayout.widget.ConstraintLayout
+-                android:id="@+id/settings_second_text_color_holder"
+-                style="@style/SettingsHolderTextViewOneLinerStyle"
+-                android:layout_width="match_parent"
+-                android:layout_height="wrap_content">
+-
+-                <org.fossify.commons.views.MyTextView
+-                    android:id="@+id/settings_second_text_color_label"
+-                    style="@style/SettingsTextLabelStyle"
+-                    android:layout_width="wrap_content"
+-                    android:layout_height="wrap_content"
+-                    android:text="@string/st_color"
+-                    app:layout_constraintBottom_toBottomOf="parent"
+-                    app:layout_constraintStart_toStartOf="parent"
+-                    app:layout_constraintTop_toTopOf="parent" />
+-
+-                <ImageView
+-                    android:id="@+id/settings_second_text_color_preview"
+-                    android:layout_width="28dp"
+-                    android:layout_height="28dp"
+-                    android:importantForAccessibility="no"
+-                    app:layout_constraintBottom_toBottomOf="parent"
+-                    app:layout_constraintEnd_toEndOf="parent"
+-                    app:layout_constraintTop_toTopOf="parent" />
+-
+-            </androidx.constraintlayout.widget.ConstraintLayout>
+-
+             <androidx.constraintlayout.widget.ConstraintLayout
+                 android:id="@+id/settings_widget_color_customization_holder"
+                 style="@style/SettingsHolderTextViewOneLinerStyle"
+diff --git a/app/src/main/res/layout/activity_theme_colors.xml b/app/src/main/res/layout/activity_theme_colors.xml
+new file mode 100644
+index 0000000..824d42e
+--- /dev/null
++++ b/app/src/main/res/layout/activity_theme_colors.xml
+@@ -0,0 +1,38 @@
++<?xml version="1.0" encoding="utf-8"?>
++<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:id="@+id/theme_colors_coordinator"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent">
++
++    <org.fossify.commons.views.MyAppBarLayout
++        android:id="@+id/theme_colors_appbar"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content">
++
++        <com.google.android.material.appbar.MaterialToolbar
++            android:id="@+id/theme_colors_toolbar"
++            android:layout_width="match_parent"
++            android:layout_height="?attr/actionBarSize"
++            android:background="@color/color_primary"
++            app:title="@string/tc_title"
++            app:titleTextAppearance="@style/AppTheme.ActionBar.TitleTextStyle" />
++
++    </org.fossify.commons.views.MyAppBarLayout>
++
++    <androidx.core.widget.NestedScrollView
++        android:id="@+id/theme_colors_scrollview"
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:fillViewport="true"
++        android:scrollbars="none"
++        app:layout_behavior="@string/appbar_scrolling_view_behavior">
++
++        <LinearLayout
++            android:id="@+id/theme_colors_holder"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:orientation="vertical" />
++
++    </androidx.core.widget.NestedScrollView>
++</androidx.coordinatorlayout.widget.CoordinatorLayout>
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index fd46680..382762d 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -393,4 +393,47 @@
+     <string name="pl_volume_low">Mute</string>
+     <string name="pl_volume_high">Maximum volume</string>
+     <string name="pl_added_to_playlist">Added to playlist</string>
++    <string name="tc_title">Theme &amp; colors</string>
++    <string name="tc_section_colors">Colors</string>
++    <string name="tc_cx_section">ColorfulX theme</string>
++    <string name="tc_cx_use">Use ColorfulX theme (player background)</string>
++    <string name="tc_cx_song_only">Save changes for this song only</string>
++    <string name="tc_cx_source">Color source</string>
++    <string name="tc_cx_source_album">Album cover</string>
++    <string name="tc_cx_source_preset">Preset</string>
++    <string name="tc_cx_preset">Preset</string>
++    <string name="tc_cx_speed">Speed</string>
++    <string name="tc_cx_bias">Bias</string>
++    <string name="tc_cx_noise">Noise</string>
++    <string name="tc_cx_transition">Transition</string>
++    <string name="tc_cx_scale">Render scale</string>
++    <string name="tc_cx_frame">Frame limit</string>
++    <string name="tc_cx_unlimited">Unlimited</string>
++    <string name="tc_cx_repeat">Repeat colors</string>
++    <string name="tc_cx_freeze">Freeze frame (turns off the animation)</string>
++    <string name="tc_cx_autotext">Auto text color</string>
++    <string name="tc_adj_section">Player color adjustments</string>
++    <string name="tc_adj_light">Light</string>
++    <string name="tc_adj_sat">Saturation</string>
++    <string name="tc_adj_vib">Vibrancy</string>
++    <string name="tc_adj_con">Contrast</string>
++    <string name="tc_adj_hue">Hue shift</string>
++    <string name="tc_theme_section">Theme colors</string>
++    <string name="tc_text">Text color</string>
++    <string name="tc_primary">Primary color</string>
++    <string name="tc_second">Second text color</string>
++    <string name="tc_auto">Auto</string>
++    <string name="tc_custom">Custom</string>
++    <string name="tc_palette_section">Colors in use (this song)</string>
++    <string name="tc_songs_title">Songs with custom colors</string>
++    <string name="tc_songs">Songs changed by hand</string>
++    <string name="tc_songs_empty">No songs changed yet</string>
++    <string name="tc_remove">Remove</string>
++    <string name="tc_pick_shade">Pick a shade</string>
++    <string name="tc_from_cover">Pick from cover</string>
++    <string name="tc_reset">Reset</string>
++    <string name="tc_use_color">Use color</string>
++    <string name="tc_cover_hint">Tap or drag on the cover</string>
++    <string name="tc_reset_song">Reset this song</string>
++    <string name="tc_reset_all">Reset ColorfulX settings</string>
+ </resources>
