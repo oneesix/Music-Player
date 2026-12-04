@@ -103,7 +103,6 @@
                 android:id="@+id/activity_track_lyrics"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:drawableEnd="@drawable/ic_player_chevron"
                 android:gravity="center_vertical"
                 android:maxLines="1"
                 android:text="@string/pl_lyrics_unavailable" />

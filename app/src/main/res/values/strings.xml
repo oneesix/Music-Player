@@ -285,6 +285,15 @@
     <string name="pl_volume_y">Volume bar up / down</string>
     <string name="pl_bottom_x">Bottom icons left / right</string>
     <string name="pl_bottom_y">Bottom icons up / down</string>
+    <string name="pl_group_time">Time numbers</string>
+    <string name="pl_group_bars">Bars</string>
+    <string name="pl_title_bold">Title bold</string>
+    <string name="pl_time_size">Time number size</string>
+    <string name="pl_time_current_x">Current time left / right</string>
+    <string name="pl_time_current_y">Current time up / down</string>
+    <string name="pl_time_total_x">Total time left / right</string>
+    <string name="pl_time_total_y">Total time up / down</string>
+    <string name="pl_bar_thickness">Bar thickness (progress and volume)</string>
     <string name="pl_left">Left</string>
     <string name="pl_center">Center</string>
     <string name="pl_right">Right</string>

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Outline
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioManager
 import android.os.Build
@@ -23,6 +24,8 @@ import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.musicplayer.extensions.addTracksToPlaylist
 import org.fossify.musicplayer.extensions.shareFiles
 import org.fossify.musicplayer.helpers.PlayerStyle
+import org.fossify.musicplayer.views.RoundedBarDrawable
+import kotlin.math.max
 import kotlin.math.roundToInt
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
@@ -350,6 +353,18 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         layoutParams = layoutParams.also { it.height = height }
     }
 
+    private fun styleSeekBar(bar: SeekBar, thickness: Int, height: Int) {
+        val accent = getProperPrimaryColor()
+        bar.progressDrawable = RoundedBarDrawable(
+            thickness = thickness.toFloat(),
+            trackColor = ColorUtils.setAlphaComponent(accent, 70),
+            fillColor = accent
+        )
+        bar.thumb = null
+        bar.setPadding(0, 0, 0, 0)
+        bar.layoutParams = bar.layoutParams.also { it.height = height }
+    }
+
     private fun horizontalGravity(position: Int) = when (position) {
         0 -> Gravity.START
         2 -> Gravity.END
@@ -401,6 +416,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             val textPad = dp(s["pad_text_sides"])
             activityTrackTitle.apply {
                 setTextSize(TypedValue.COMPLEX_UNIT_SP, s["title_size"].toFloat())
+                setTypeface(Typeface.DEFAULT, if (s["title_bold"] == 1) Typeface.BOLD else Typeface.NORMAL)
                 gravity = horizontalGravity(s["title_position"])
                 setPadding(textPad, 0, textPad, 0)
                 moveBy(s["title_x"], s["title_y"])
@@ -439,13 +455,25 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                 setPadding(lyricsPad, 0, lyricsPad, 0)
                 setTextColor(textColor)
                 alpha = 0.8f
-                TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(textColor))
                 moveBy(s["lyrics_x"], s["lyrics_y"])
             }
 
             // progress bar, times and speed
-            activityTrackProgressRow.setRowMargins(gap / 2, side + dp(s["pad_progress_sides"]))
-            activityTrackProgressRow.moveBy(s["progress_x"], s["progress_y"])
+            activityTrackProgressRow.setRowMargins(gap / 2, side)
+            val barThickness = dp(s["bar_thickness"])
+            val barHeight = max(barThickness + dp(20), dp(32))
+            styleSeekBar(activityTrackProgressbar, barThickness, barHeight)
+            (activityTrackProgressbar.layoutParams as ViewGroup.MarginLayoutParams).also {
+                it.marginStart = dp(s["pad_progress_sides"])
+                it.marginEnd = dp(s["pad_progress_sides"])
+                activityTrackProgressbar.layoutParams = it
+            }
+            activityTrackProgressbar.moveBy(s["progress_x"], s["progress_y"])
+            listOf(activityTrackProgressCurrent, activityTrackProgressMax).forEach {
+                it.setTextSize(TypedValue.COMPLEX_UNIT_SP, s["time_size"].toFloat())
+            }
+            activityTrackProgressCurrent.moveBy(s["time_current_x"], s["time_current_y"])
+            activityTrackProgressMax.moveBy(s["time_total_x"], s["time_total_y"])
             val showSpeed = s["show_speed"] == 1
             activityTrackSpeed.beVisibleIf(showSpeed)
             activityTrackSpeedIcon.beVisibleIf(showSpeed)
@@ -462,6 +490,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             // volume
             activityTrackVolumeRow.setRowMargins(gap, side + dp(s["pad_volume_sides"]))
             activityTrackVolumeRow.moveBy(s["volume_x"], s["volume_y"])
+            styleSeekBar(activityTrackVolume, barThickness, barHeight)
             activityTrackVolumeLow.applyColorFilter(textColor)
             activityTrackVolumeHigh.applyColorFilter(textColor)
 
