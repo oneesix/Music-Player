@@ -183,9 +183,16 @@ class Config(context: Context) : BaseConfig(context) {
         prefs.edit().putInt("haze_bottom_$key", value).apply()
     }
 
+    fun getHazeTopValue(key: String, default: Int) = prefs.getInt("haze_top_$key", default)
+
+    fun setHazeTopValue(key: String, value: Int) {
+        prefs.edit().putInt("haze_top_$key", value).apply()
+    }
+
     fun resetHazeValues() {
         val editor = prefs.edit()
         HazeBlur.settings.forEach { editor.remove("haze_bottom_${it.key}") }
+        HazeBlur.topSettings.forEach { editor.remove("haze_top_${it.key}") }
         editor.apply()
     }
 

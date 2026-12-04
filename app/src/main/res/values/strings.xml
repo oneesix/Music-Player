@@ -139,6 +139,10 @@
     <string name="hz_group_bottom">Bottom haze blur</string>
     <string name="hz_group_progressive">Progressive blur</string>
     <string name="hz_enabled">Bottom haze blur</string>
+    <string name="hz_group_top">Top haze blur</string>
+    <string name="hz_group_progressive_top">Top progressive blur</string>
+    <string name="hz_enabled_top">Top haze blur</string>
+    <string name="tb_bg_enabled">Show background and container</string>
     <string name="hz_blur">Blur radius</string>
     <string name="hz_tint">Tint opacity</string>
     <string name="hz_noise">Noise</string>

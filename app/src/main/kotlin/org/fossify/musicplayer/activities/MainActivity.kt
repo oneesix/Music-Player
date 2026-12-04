@@ -70,6 +70,8 @@ class MainActivity : SimpleMusicActivity() {
     private val glassModel = GlassModel()
     private val hazeModel = HazeModel()
     private var hazeStyle: HazeBottomStyle? = null
+    private var hazeTopStyle: HazeBottomStyle? = null
+    private var topBgOff = false
     private var barStyle: BarStyle? = null
     private var lastTopInset = -1
     private var mainQuery = ""
@@ -291,12 +293,13 @@ class MainActivity : SimpleMusicActivity() {
             binding.topBar.root.layoutParams = it
         }
 
-        binding.topBarBorder.setBorder(style.borderWidth, style.borderColor(this), style.contentRadius)
+        topBgOff = !style.bgEnabled
+        binding.topBarBorder.setBorder(if (style.bgEnabled) style.borderWidth else 0, style.borderColor(this), style.contentRadius)
         val glass = GlassStyle.from(this)
         listOf(binding.viewPager, binding.homeBlank, binding.subPageContainer).forEach {
             it.setBackgroundColor(getProperBackgroundColor())
-            val underStrip = (it === binding.viewPager || it === binding.subPageContainer) && glass.extendsContent
-            roundTopCorners(it, if (underStrip) 0 else style.contentRadius)
+            val underStrip = (it === binding.viewPager || it === binding.subPageContainer) && (glass.extendsContent || topBgOff)
+            roundTopCorners(it, if (underStrip || topBgOff) 0 else style.contentRadius)
         }
 
         applyTopGlass(glass, style, areaHeight, statusInset)
@@ -304,6 +307,15 @@ class MainActivity : SimpleMusicActivity() {
     }
 
     private fun refreshHaze() {
+        val topHaze = hazeTopStyle
+        if (topHaze == null || !topHaze.enabled) {
+            hazeModel.topStyle = null
+            hazeModel.topHeightPx = 0f
+        } else {
+            val topExtra = topHaze.heightOffsetDp * resources.displayMetrics.density
+            hazeModel.topHeightPx = (lastTopInset.coerceAtLeast(0) + topAreaHeight + topExtra).coerceAtLeast(0f)
+            hazeModel.topStyle = topHaze
+        }
         val haze = hazeStyle
         if (haze == null || !haze.enabled) {
             hazeModel.style = null
@@ -354,7 +366,7 @@ class MainActivity : SimpleMusicActivity() {
         val belowTop = statusInset + areaHeight
         listOf<View>(binding.viewPager, binding.subPageContainer).forEach { view ->
             (view.layoutParams as FrameLayout.LayoutParams).let {
-                it.topMargin = if (glass.extendsContent) statusInset else belowTop
+                it.topMargin = if (glass.extendsContent || !style.bgEnabled) statusInset else belowTop
                 view.layoutParams = it
             }
         }
@@ -494,6 +506,7 @@ class MainActivity : SimpleMusicActivity() {
         val glass = GlassStyle.from(this)
         glassStyle = glass
         hazeStyle = HazeBottomStyle.from(this)
+        hazeTopStyle = HazeBottomStyle.fromTop(this)
         binding.bottomBars.currentTrackBar.root.transparentBackground = glass.active && glass.bottom
         val topPage = subPages.lastOrNull()
         val selectedNav = when {
@@ -604,7 +617,7 @@ class MainActivity : SimpleMusicActivity() {
     private fun updateContentInsets() {
         val barsParams = binding.bottomBars.root.layoutParams as? ViewGroup.MarginLayoutParams
         contentBottomInset = binding.bottomBars.root.height + (barsParams?.bottomMargin ?: 0)
-        contentTopInset = if (glassStyle?.extendsContent == true) topAreaHeight else 0
+        contentTopInset = if (glassStyle?.extendsContent == true || topBgOff) topAreaHeight else 0
         getAllFragments().forEach { applyContentInsets(it) }
         subPages.forEach {
             it.setTopInset(contentTopInset)

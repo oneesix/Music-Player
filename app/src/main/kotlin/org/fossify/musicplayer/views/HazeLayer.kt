@@ -44,13 +44,28 @@ class HazeModel {
 
     /** Height of the haze area in pixels, from the bottom edge of the layer. */
     var heightPx by mutableFloatStateOf(0f)
+
+    /** The haze blur behind the top bar, and its height in pixels from the top edge of the layer. */
+    var topStyle by mutableStateOf<HazeBottomStyle?>(null)
+    var topHeightPx by mutableFloatStateOf(0f)
 }
 
 private fun HazeEffectScope.applyHaze(style: HazeBottomStyle, heightPx: Float) {
     blurRadius = style.blurDp.dp
     tints = listOf(HazeTint(Color(style.tintColor).copy(alpha = style.tint)))
     noiseFactor = style.noise
-    progressive = if (style.progressive) {
+    progressive = if (style.progressive && style.fromTop) {
+        // Start and end are counted from the top, like Haze does.
+        val full = heightPx * style.startPercent / 100f
+        val none = heightPx * style.endPercent / 100f
+        HazeProgressive.verticalGradient(
+            easing = LinearEasing,
+            startY = full,
+            startIntensity = 1f,
+            endY = if (none > full) none else full + 1f,
+            endIntensity = 0f
+        )
+    } else if (style.progressive) {
         // Start and end are counted from the bottom, Haze counts from the top of the area.
         val full = heightPx * (1f - style.startPercent / 100f)
         val none = heightPx * (1f - style.endPercent / 100f)
@@ -80,6 +95,27 @@ fun HazeBottomEffect(model: HazeModel, hazeState: HazeState) {
         Box(
             Modifier
                 .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(with(density) { heightPx.toDp() })
+                .hazeEffect(hazeState) { applyHaze(style, heightPx) }
+        )
+    }
+}
+
+/** The blur at the top, behind the status bar and the top bar. */
+@Composable
+fun HazeTopEffect(model: HazeModel, hazeState: HazeState) {
+    val style = model.topStyle ?: return
+    val heightPx = model.topHeightPx
+    if (heightPx <= 0f) {
+        return
+    }
+    val density = LocalDensity.current
+
+    Box(Modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
                 .height(with(density) { heightPx.toDp() })
                 .hazeEffect(hazeState) { applyHaze(style, heightPx) }
@@ -151,6 +187,17 @@ fun HazePreviewContent(model: HazeModel) {
                     .fillMaxWidth()
                     .height(with(density) { heightPx.toDp() })
                     .hazeEffect(hazeState) { applyHaze(style, heightPx) }
+            )
+        }
+        val top = model.topStyle
+        val topHeight = model.topHeightPx
+        if (top != null && top.enabled && topHeight > 0f) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(with(density) { topHeight.toDp() })
+                    .hazeEffect(hazeState) { applyHaze(top, topHeight) }
             )
         }
     }

@@ -53,6 +53,10 @@ class HazeSettingsActivity : SimpleControllerActivity() {
         bars.currentTrackBar.root.showPreview(getString(R.string.bb_sample_title), getString(R.string.bb_sample_artist))
         val style = HazeBottomStyle.from(this)
         previewModel.style = style
+        val topStyle = HazeBottomStyle.fromTop(this)
+        previewModel.topStyle = topStyle
+        val topExtra = topStyle.heightOffsetDp * resources.displayMetrics.density
+        previewModel.topHeightPx = (80 * resources.displayMetrics.density + topExtra).coerceAtLeast(0f)
         bars.root.post {
             val extra = style.heightOffsetDp * resources.displayMetrics.density
             previewModel.heightPx = (bars.root.height + extra).coerceAtLeast(0f)
@@ -87,7 +91,16 @@ class HazeSettingsActivity : SimpleControllerActivity() {
                 addSection(setting.group)
             }
             holder.addView(
-                if (setting.type == GlassSetting.SWITCH) buildSwitch(setting, pad) else buildSlider(setting)
+                if (setting.type == GlassSetting.SWITCH) buildSwitch(setting, pad, false) else buildSlider(setting, false)
+            )
+        }
+        HazeBlur.topSettings.forEach { setting ->
+            if (setting.group != lastGroup) {
+                lastGroup = setting.group
+                addSection(setting.group)
+            }
+            holder.addView(
+                if (setting.type == GlassSetting.SWITCH) buildSwitch(setting, pad, true) else buildSlider(setting, true)
             )
         }
 
@@ -104,30 +117,30 @@ class HazeSettingsActivity : SimpleControllerActivity() {
         updateTextColors(holder)
     }
 
-    private fun buildSwitch(setting: GlassSetting, pad: Int): View {
+    private fun buildSwitch(setting: GlassSetting, pad: Int, top: Boolean): View {
         return Switch(this).apply {
             setText(setting.label)
             setTextColor(getProperTextColor())
-            isChecked = config.getHazeValue(setting.key, setting.def) == 1
+            isChecked = (if (top) config.getHazeTopValue(setting.key, setting.def) else config.getHazeValue(setting.key, setting.def)) == 1
             setPadding(pad, pad / 2, pad, pad / 2)
             setOnCheckedChangeListener { _, checked ->
-                config.setHazeValue(setting.key, if (checked) 1 else 0)
+                if (top) config.setHazeTopValue(setting.key, if (checked) 1 else 0) else config.setHazeValue(setting.key, if (checked) 1 else 0)
                 refreshPreview()
             }
         }
     }
 
-    private fun buildSlider(setting: GlassSetting): View {
+    private fun buildSlider(setting: GlassSetting, top: Boolean): View {
         val row = ItemBarSettingBinding.inflate(layoutInflater, binding.hzSettingsHolder, false)
         row.barSettingLabel.setText(setting.label)
-        val current = config.getHazeValue(setting.key, setting.def)
+        val current = if (top) config.getHazeTopValue(setting.key, setting.def) else config.getHazeValue(setting.key, setting.def)
         row.barSettingValue.text = "$current${setting.unit}"
         row.barSettingSeekbar.max = setting.max - setting.min
         row.barSettingSeekbar.progress = current - setting.min
         row.barSettingSeekbar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val value = progress + setting.min
-                config.setHazeValue(setting.key, value)
+                if (top) config.setHazeTopValue(setting.key, value) else config.setHazeValue(setting.key, value)
                 row.barSettingValue.text = "$value${setting.unit}"
                 refreshPreview()
             }

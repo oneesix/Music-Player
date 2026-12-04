@@ -52,6 +52,7 @@ object TopBarStyle {
     const val KEY_OUTLINE_STRENGTH = "outline_strength"
     const val KEY_SHADOW_SIZE = "shadow_size"
     const val KEY_SHADOW_STRENGTH = "shadow_strength"
+    const val KEY_BG_ENABLED = "bg_enabled"
     const val KEY_BG_OPACITY = "bg_opacity"
     const val KEY_BOTTOM_PADDING = "bottom_padding"
     const val KEY_CONTENT_RADIUS = "content_radius"
@@ -81,6 +82,7 @@ object TopBarStyle {
         TopSetting(KEY_OUTLINE_STRENGTH, R.string.bb_outline_strength, 0, 100, 25, "%", R.string.bb_group_style),
         TopSetting(KEY_SHADOW_SIZE, R.string.bb_shadow_size, 0, 30, 8, "dp", R.string.bb_group_style),
         TopSetting(KEY_SHADOW_STRENGTH, R.string.bb_shadow_strength, 0, 60, 14, "%", R.string.bb_group_style),
+        TopSetting(KEY_BG_ENABLED, R.string.tb_bg_enabled, 0, 1, 1, "", R.string.tb_group_background, isSwitch = true),
         TopSetting(KEY_BG_OPACITY, R.string.tb_bg_opacity, 0, 100, 100, "%", R.string.tb_group_background),
         TopSetting(KEY_BOTTOM_PADDING, R.string.tb_bottom_padding, 0, 30, 12, "dp", R.string.tb_group_background),
         TopSetting(KEY_CONTENT_RADIUS, R.string.tb_content_radius, 0, 40, 28, "dp", R.string.tb_group_background),
@@ -129,6 +131,7 @@ class TopStyle(
     val outlineAlpha: Int,
     val shadowSize: Float,
     val shadowAlpha: Int,
+    val bgEnabled: Boolean,
     val bgOpacity: Float,
     val bottomPadding: Int,
     val contentRadius: Int,
@@ -173,6 +176,9 @@ class TopStyle(
     }
 
     fun stripColor(context: Context): Int {
+        if (!bgEnabled) {
+            return Color.TRANSPARENT
+        }
         val base = ColorUtils.blendARGB(context.getProperBackgroundColor(), context.getProperTextColor(), 0.07f)
         return ColorUtils.setAlphaComponent(base, (bgOpacity * 255).roundToInt().coerceIn(0, 255))
     }
@@ -219,6 +225,7 @@ class TopStyle(
                 outlineAlpha = value(TopBarStyle.KEY_OUTLINE_STRENGTH),
                 shadowSize = value(TopBarStyle.KEY_SHADOW_SIZE) * density,
                 shadowAlpha = value(TopBarStyle.KEY_SHADOW_STRENGTH),
+                bgEnabled = value(TopBarStyle.KEY_BG_ENABLED) == 1,
                 bgOpacity = value(TopBarStyle.KEY_BG_OPACITY) / 100f,
                 bottomPadding = px(TopBarStyle.KEY_BOTTOM_PADDING),
                 contentRadius = px(TopBarStyle.KEY_CONTENT_RADIUS),

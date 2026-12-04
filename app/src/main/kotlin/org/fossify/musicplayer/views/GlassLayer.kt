@@ -89,7 +89,8 @@ fun LiveContent(host: View, glassModel: GlassModel, hazeModel: HazeModel) {
     val hazeState = rememberHazeState()
     // Record the content only for the effects that are on.
     val glassOn = glassModel.style != null
-    val hazeOn = hazeModel.style != null && hazeModel.heightPx > 0f
+    val hazeOn = (hazeModel.style != null && hazeModel.heightPx > 0f) ||
+        (hazeModel.topStyle != null && hazeModel.topHeightPx > 0f)
     Box(Modifier.fillMaxSize()) {
         Box(
             Modifier
@@ -101,6 +102,7 @@ fun LiveContent(host: View, glassModel: GlassModel, hazeModel: HazeModel) {
         }
         // The haze goes first, so the glass is drawn above it and stays visible.
         HazeBottomEffect(hazeModel, hazeState)
+        HazeTopEffect(hazeModel, hazeState)
         GlassContent(glassModel, backdrop)
     }
 }
