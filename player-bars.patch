@@ -1,0 +1,217 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+index 421b5f4..b3a2b5d 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+@@ -6,6 +6,7 @@ import android.content.Intent
+ import android.content.res.ColorStateList
+ import android.graphics.Color
+ import android.graphics.Outline
++import android.graphics.Typeface
+ import android.graphics.drawable.GradientDrawable
+ import android.media.AudioManager
+ import android.os.Build
+@@ -23,6 +24,8 @@ import org.fossify.commons.extensions.beVisibleIf
+ import org.fossify.musicplayer.extensions.addTracksToPlaylist
+ import org.fossify.musicplayer.extensions.shareFiles
+ import org.fossify.musicplayer.helpers.PlayerStyle
++import org.fossify.musicplayer.views.RoundedBarDrawable
++import kotlin.math.max
+ import kotlin.math.roundToInt
+ import android.graphics.drawable.BitmapDrawable
+ import android.graphics.drawable.Drawable
+@@ -350,6 +353,18 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+         layoutParams = layoutParams.also { it.height = height }
+     }
+ 
++    private fun styleSeekBar(bar: SeekBar, thickness: Int, height: Int) {
++        val accent = getProperPrimaryColor()
++        bar.progressDrawable = RoundedBarDrawable(
++            thickness = thickness.toFloat(),
++            trackColor = ColorUtils.setAlphaComponent(accent, 70),
++            fillColor = accent
++        )
++        bar.thumb = null
++        bar.setPadding(0, 0, 0, 0)
++        bar.layoutParams = bar.layoutParams.also { it.height = height }
++    }
++
+     private fun horizontalGravity(position: Int) = when (position) {
+         0 -> Gravity.START
+         2 -> Gravity.END
+@@ -401,6 +416,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+             val textPad = dp(s["pad_text_sides"])
+             activityTrackTitle.apply {
+                 setTextSize(TypedValue.COMPLEX_UNIT_SP, s["title_size"].toFloat())
++                setTypeface(Typeface.DEFAULT, if (s["title_bold"] == 1) Typeface.BOLD else Typeface.NORMAL)
+                 gravity = horizontalGravity(s["title_position"])
+                 setPadding(textPad, 0, textPad, 0)
+                 moveBy(s["title_x"], s["title_y"])
+@@ -439,13 +455,25 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+                 setPadding(lyricsPad, 0, lyricsPad, 0)
+                 setTextColor(textColor)
+                 alpha = 0.8f
+-                TextViewCompat.setCompoundDrawableTintList(this, ColorStateList.valueOf(textColor))
+                 moveBy(s["lyrics_x"], s["lyrics_y"])
+             }
+ 
+             // progress bar, times and speed
+-            activityTrackProgressRow.setRowMargins(gap / 2, side + dp(s["pad_progress_sides"]))
+-            activityTrackProgressRow.moveBy(s["progress_x"], s["progress_y"])
++            activityTrackProgressRow.setRowMargins(gap / 2, side)
++            val barThickness = dp(s["bar_thickness"])
++            val barHeight = max(barThickness + dp(20), dp(32))
++            styleSeekBar(activityTrackProgressbar, barThickness, barHeight)
++            (activityTrackProgressbar.layoutParams as ViewGroup.MarginLayoutParams).also {
++                it.marginStart = dp(s["pad_progress_sides"])
++                it.marginEnd = dp(s["pad_progress_sides"])
++                activityTrackProgressbar.layoutParams = it
++            }
++            activityTrackProgressbar.moveBy(s["progress_x"], s["progress_y"])
++            listOf(activityTrackProgressCurrent, activityTrackProgressMax).forEach {
++                it.setTextSize(TypedValue.COMPLEX_UNIT_SP, s["time_size"].toFloat())
++            }
++            activityTrackProgressCurrent.moveBy(s["time_current_x"], s["time_current_y"])
++            activityTrackProgressMax.moveBy(s["time_total_x"], s["time_total_y"])
+             val showSpeed = s["show_speed"] == 1
+             activityTrackSpeed.beVisibleIf(showSpeed)
+             activityTrackSpeedIcon.beVisibleIf(showSpeed)
+@@ -462,6 +490,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+             // volume
+             activityTrackVolumeRow.setRowMargins(gap, side + dp(s["pad_volume_sides"]))
+             activityTrackVolumeRow.moveBy(s["volume_x"], s["volume_y"])
++            styleSeekBar(activityTrackVolume, barThickness, barHeight)
+             activityTrackVolumeLow.applyColorFilter(textColor)
+             activityTrackVolumeHigh.applyColorFilter(textColor)
+ 
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/PlayerStyle.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/PlayerStyle.kt
+index 5b4e04d..c98feb6 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/PlayerStyle.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/PlayerStyle.kt
+@@ -29,16 +29,23 @@ object PlayerStyle {
+         BarSetting("album_shadow_strength", R.string.pl_album_shadow_strength, 0, 100, 40, "%", R.string.pl_group_album),
+         BarSetting("album_position", R.string.pl_album_position, 0, 2, 1, "pos", R.string.pl_group_album),
+         BarSetting("title_size", R.string.pl_title_size, 14, 34, 24, " sp", R.string.pl_group_text),
++        BarSetting("title_bold", R.string.pl_title_bold, 0, 1, 0, "onoff", R.string.pl_group_text),
+         BarSetting("artist_size", R.string.pl_artist_size, 10, 30, 18, " sp", R.string.pl_group_text),
+         BarSetting("lyrics_size", R.string.pl_lyrics_size, 12, 26, 16, " sp", R.string.pl_group_text),
+         BarSetting("title_position", R.string.pl_title_position, 0, 2, 0, "pos", R.string.pl_group_text),
+         BarSetting("artist_position", R.string.pl_artist_position, 0, 2, 0, "pos", R.string.pl_group_text),
++        BarSetting("time_size", R.string.pl_time_size, 10, 24, 14, " sp", R.string.pl_group_time),
++        BarSetting("time_current_x", R.string.pl_time_current_x, -100, 100, 0, " dp", R.string.pl_group_time),
++        BarSetting("time_current_y", R.string.pl_time_current_y, -100, 100, 0, " dp", R.string.pl_group_time),
++        BarSetting("time_total_x", R.string.pl_time_total_x, -100, 100, 0, " dp", R.string.pl_group_time),
++        BarSetting("time_total_y", R.string.pl_time_total_y, -100, 100, 0, " dp", R.string.pl_group_time),
+         BarSetting("icon_like", R.string.pl_icon_like, 16, 40, 24, " dp", R.string.pl_group_icons),
+         BarSetting("icon_controls", R.string.pl_icon_controls, 20, 56, 36, " dp", R.string.pl_group_icons),
+         BarSetting("icon_bottom", R.string.pl_icon_bottom, 16, 40, 26, " dp", R.string.pl_group_icons),
+         BarSetting("rows_gap", R.string.pl_rows_gap, 6, 60, 24, " dp", R.string.pl_group_icons),
+         BarSetting("show_speed", R.string.pl_show_speed, 0, 1, 1, "onoff", R.string.pl_group_icons),
+         BarSetting("show_next", R.string.pl_show_next, 0, 1, 0, "onoff", R.string.pl_group_icons),
++        BarSetting("bar_thickness", R.string.pl_bar_thickness, 3, 16, 6, " dp", R.string.pl_group_bars),
+         BarSetting("side_padding", R.string.pl_side_padding, 10, 40, 22, " dp", R.string.pl_group_padding),
+         BarSetting("pad_top", R.string.pl_pad_top, 0, 60, 16, " dp", R.string.pl_group_padding),
+         BarSetting("pad_bottom", R.string.pl_pad_bottom, 0, 60, 14, " dp", R.string.pl_group_padding),
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/RoundedBarDrawable.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/RoundedBarDrawable.kt
+new file mode 100644
+index 0000000..836c234
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/RoundedBarDrawable.kt
+@@ -0,0 +1,50 @@
++package org.fossify.musicplayer.views
++
++import android.graphics.Canvas
++import android.graphics.ColorFilter
++import android.graphics.Paint
++import android.graphics.PixelFormat
++import android.graphics.RectF
++import android.graphics.drawable.Drawable
++import kotlin.math.max
++
++/**
++ * A rounded bar for SeekBar.progressDrawable: a rounded track with a rounded fill on top of it.
++ */
++class RoundedBarDrawable(
++    private val thickness: Float,
++    trackColor: Int,
++    fillColor: Int
++) : Drawable() {
++    private val trackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = trackColor }
++    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fillColor }
++    private val rect = RectF()
++
++    override fun draw(canvas: Canvas) {
++        val b = bounds
++        val radius = thickness / 2f
++        val top = b.exactCenterY() - radius
++        rect.set(b.left.toFloat(), top, b.right.toFloat(), top + thickness)
++        canvas.drawRoundRect(rect, radius, radius, trackPaint)
++
++        val fillWidth = b.width() * level / 10000f
++        if (fillWidth > 0f) {
++            rect.set(b.left.toFloat(), top, b.left + max(fillWidth, thickness), top + thickness)
++            canvas.drawRoundRect(rect, radius, radius, fillPaint)
++        }
++    }
++
++    override fun onLevelChange(level: Int): Boolean {
++        invalidateSelf()
++        return true
++    }
++
++    override fun getIntrinsicHeight() = thickness.toInt()
++
++    override fun setAlpha(alpha: Int) {}
++
++    override fun setColorFilter(colorFilter: ColorFilter?) {}
++
++    @Deprecated("Deprecated in Java")
++    override fun getOpacity() = PixelFormat.TRANSLUCENT
++}
+diff --git a/app/src/main/res/drawable/ic_player_chevron.xml b/app/src/main/res/drawable/ic_player_chevron.xml
+deleted file mode 100644
+index 4d4d46f..0000000
+--- a/app/src/main/res/drawable/ic_player_chevron.xml
++++ /dev/null
+@@ -1,10 +0,0 @@
+-<?xml version="1.0" encoding="utf-8"?>
+-<vector xmlns:android="http://schemas.android.com/apk/res/android"
+-    android:width="24dp"
+-    android:height="24dp"
+-    android:viewportWidth="24"
+-    android:viewportHeight="24">
+-    <path
+-        android:fillColor="#FFFFFF"
+-        android:pathData="M10,6L8.59,7.41 13.17,12l-4.58,4.59L10,18l6,-6z" />
+-</vector>
+diff --git a/app/src/main/res/layout/activity_track.xml b/app/src/main/res/layout/activity_track.xml
+index 1fd4012..2a3f886 100644
+--- a/app/src/main/res/layout/activity_track.xml
++++ b/app/src/main/res/layout/activity_track.xml
+@@ -103,7 +103,6 @@
+                 android:id="@+id/activity_track_lyrics"
+                 android:layout_width="match_parent"
+                 android:layout_height="wrap_content"
+-                android:drawableEnd="@drawable/ic_player_chevron"
+                 android:gravity="center_vertical"
+                 android:maxLines="1"
+                 android:text="@string/pl_lyrics_unavailable" />
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 1e332b5..d047307 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -285,6 +285,15 @@
+     <string name="pl_volume_y">Volume bar up / down</string>
+     <string name="pl_bottom_x">Bottom icons left / right</string>
+     <string name="pl_bottom_y">Bottom icons up / down</string>
++    <string name="pl_group_time">Time numbers</string>
++    <string name="pl_group_bars">Bars</string>
++    <string name="pl_title_bold">Title bold</string>
++    <string name="pl_time_size">Time number size</string>
++    <string name="pl_time_current_x">Current time left / right</string>
++    <string name="pl_time_current_y">Current time up / down</string>
++    <string name="pl_time_total_x">Total time left / right</string>
++    <string name="pl_time_total_y">Total time up / down</string>
++    <string name="pl_bar_thickness">Bar thickness (progress and volume)</string>
+     <string name="pl_left">Left</string>
+     <string name="pl_center">Center</string>
+     <string name="pl_right">Right</string>
