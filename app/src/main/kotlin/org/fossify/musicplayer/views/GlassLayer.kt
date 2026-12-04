@@ -99,8 +99,9 @@ fun LiveContent(host: View, glassModel: GlassModel, hazeModel: HazeModel) {
         ) {
             AndroidView(factory = { host }, modifier = Modifier.fillMaxSize())
         }
-        GlassContent(glassModel, backdrop)
+        // The haze goes first, so the glass is drawn above it and stays visible.
         HazeBottomEffect(hazeModel, hazeState)
+        GlassContent(glassModel, backdrop)
     }
 }
 
