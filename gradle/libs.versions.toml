@@ -7,6 +7,7 @@ kotlin = "2.3.10"
 #Compose + Liquid Glass
 compose = "1.10.3"
 kyant-backdrop = "1.0.6"
+haze = "1.7.1"
 #KSP
 ksp = "2.3.12"
 #Detekt
@@ -50,6 +51,7 @@ androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref =
 androidx-compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "compose" }
 androidx-compose-ui = { module = "androidx.compose.ui:ui", version.ref = "compose" }
 kyant-backdrop = { module = "io.github.kyant0:backdrop", version.ref = "kyant-backdrop" }
+haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 compose-detekt = { module = "io.nlopez.compose.rules:detekt", version.ref = "detektCompose" }
 #Fossify
 fossify-commons = { module = "org.fossify:commons", version.ref = "commons" }

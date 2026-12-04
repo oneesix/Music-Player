@@ -41,6 +41,7 @@ class SettingsActivity : SimpleControllerActivity() {
         setupTopBar()
         setupBottomBar()
         setupLiquidGlass()
+        setupHazeBlur()
         setupUseEnglish()
         setupLanguage()
         setupManageExcludedFolders()
@@ -88,6 +89,12 @@ class SettingsActivity : SimpleControllerActivity() {
     private fun setupLiquidGlass() {
         binding.settingsLiquidGlassHolder.setOnClickListener {
             startActivity(Intent(this, LiquidGlassSettingsActivity::class.java))
+        }
+    }
+
+    private fun setupHazeBlur() {
+        binding.settingsHazeBlurHolder.setOnClickListener {
+            startActivity(Intent(this, HazeSettingsActivity::class.java))
         }
     }
 

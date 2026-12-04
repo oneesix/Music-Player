@@ -177,6 +177,18 @@ class Config(context: Context) : BaseConfig(context) {
         editor.apply()
     }
 
+    fun getHazeValue(key: String, default: Int) = prefs.getInt("haze_bottom_$key", default)
+
+    fun setHazeValue(key: String, value: Int) {
+        prefs.edit().putInt("haze_bottom_$key", value).apply()
+    }
+
+    fun resetHazeValues() {
+        val editor = prefs.edit()
+        HazeBlur.settings.forEach { editor.remove("haze_bottom_${it.key}") }
+        editor.apply()
+    }
+
     fun resetBarValues() {
         val editor = prefs.edit()
         BottomBarStyle.settings.forEach { editor.remove("bottom_bar_${it.key}") }

@@ -44,6 +44,8 @@ import org.fossify.musicplayer.views.AlbumsPageView
 import org.fossify.musicplayer.views.GlassContent
 import org.fossify.musicplayer.views.GlassModel
 import org.fossify.musicplayer.views.GlassRect
+import org.fossify.musicplayer.views.HazeBottomContent
+import org.fossify.musicplayer.views.HazeModel
 import org.fossify.musicplayer.views.ViewBackdrop
 import org.fossify.musicplayer.views.SubPageView
 import org.fossify.musicplayer.views.TracksPageView
@@ -67,11 +69,15 @@ class MainActivity : SimpleMusicActivity() {
     private var glassStyle: GlassStyle? = null
     private var topAreaHeight = 0
     private val glassModel = GlassModel()
+    private val hazeModel = HazeModel()
+    private var hazeStyle: HazeBottomStyle? = null
     private val glassScrollHooks = java.util.WeakHashMap<RecyclerView, Boolean>()
     private val glassTicker = object : Runnable {
         override fun run() {
-            if (glassStyle?.active == true) {
+            val hazeOn = hazeStyle?.enabled == true
+            if (glassStyle?.active == true || hazeOn) {
                 glassModel.tick++
+                hazeModel.tick++
                 binding.mainHolder.postDelayed(this, GLASS_REFRESH_MS)
             }
         }
@@ -246,6 +252,7 @@ class MainActivity : SimpleMusicActivity() {
         })
 
         setupGlass()
+        setupHaze()
 
         binding.topBar.topSearch.doAfterTextChanged { text ->
             val query = text?.toString().orEmpty()
@@ -308,6 +315,26 @@ class MainActivity : SimpleMusicActivity() {
         refreshTopBarTexts()
     }
 
+    private fun setupHaze() {
+        binding.hazeLayer.setContent {
+            HazeBottomContent(hazeModel, binding.hazeLayer) {
+                listOf(binding.topBarBg, binding.viewPager, binding.homeBlank, binding.subPageContainer)
+            }
+        }
+    }
+
+    private fun refreshHaze() {
+        val haze = hazeStyle
+        if (haze == null || !haze.enabled) {
+            hazeModel.style = null
+            hazeModel.heightPx = 0f
+            return
+        }
+        val extra = haze.heightOffsetDp * resources.displayMetrics.density
+        hazeModel.heightPx = (contentBottomInset + extra).coerceAtLeast(0f)
+        hazeModel.style = haze
+    }
+
     private fun setupGlass() {
         val backdrop = ViewBackdrop(
             glassView = binding.glassLayer,
@@ -318,6 +345,7 @@ class MainActivity : SimpleMusicActivity() {
         binding.viewPager.addOnPageChangeListener(object : ViewPager.SimpleOnPageChangeListener() {
             override fun onPageScrolled(position: Int, positionOffset: Float, positionOffsetPixels: Int) {
                 glassModel.tick++
+                hazeModel.tick++
             }
         })
     }
@@ -364,7 +392,7 @@ class MainActivity : SimpleMusicActivity() {
 
     private fun restartGlassTicker() {
         binding.mainHolder.removeCallbacks(glassTicker)
-        if (glassStyle?.active == true) {
+        if (glassStyle?.active == true || hazeStyle?.enabled == true) {
             binding.mainHolder.postDelayed(glassTicker, GLASS_REFRESH_MS)
         }
     }
@@ -485,6 +513,7 @@ class MainActivity : SimpleMusicActivity() {
         val style = BarStyle.from(this)
         val glass = GlassStyle.from(this)
         glassStyle = glass
+        hazeStyle = HazeBottomStyle.from(this)
         binding.bottomBars.currentTrackBar.root.transparentBackground = glass.active && glass.bottom
         val topPage = subPages.lastOrNull()
         val selectedNav = when {
@@ -567,6 +596,7 @@ class MainActivity : SimpleMusicActivity() {
         getAllFragments().forEach { applyContentInsets(it) }
         subPages.forEach { it.setBottomInset(contentBottomInset) }
         refreshGlassRects()
+        refreshHaze()
     }
 
     private fun applyContentInsets(root: View) {
@@ -579,6 +609,7 @@ class MainActivity : SimpleMusicActivity() {
                 it.addOnScrollListener(object : RecyclerView.OnScrollListener() {
                     override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
                         glassModel.tick++
+                        hazeModel.tick++
                     }
                 })
             }
