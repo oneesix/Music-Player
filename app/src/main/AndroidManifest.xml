@@ -135,6 +135,20 @@
             android:parentActivityName=".activities.SettingsActivity" />
 
         <activity
+            android:name=".activities.ThemeColorsActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/tc_title"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
+            android:name=".activities.ColorfulXSongsActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/tc_songs_title"
+            android:parentActivityName=".activities.ThemeColorsActivity" />
+
+        <activity
             android:name=".activities.PlayerSettingsActivity"
             android:configChanges="orientation"
             android:exported="false"

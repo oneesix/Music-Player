@@ -1,6 +1,12 @@
 package org.fossify.musicplayer.activities
 
+import org.fossify.musicplayer.helpers.ColorfulX
+import org.fossify.musicplayer.helpers.CxSettings
+import org.fossify.musicplayer.helpers.CxSongs
 import org.fossify.musicplayer.helpers.applySecondText
+import org.fossify.musicplayer.views.ColorfulXView
+import androidx.core.graphics.drawable.toBitmap
+import android.graphics.Bitmap
 import org.fossify.musicplayer.helpers.applyAppFont
 import android.annotation.SuppressLint
 import android.content.Context
@@ -135,6 +141,94 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private var isVolumeTouching = false
     private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
 
+    private var cxView: ColorfulXView? = null
+    private var cxText: Int? = null
+    private var cxPrimary: Int? = null
+    private var cxSecond: Int? = null
+    private var cxCover: Bitmap? = null
+    private var cxTrack: Track? = null
+
+    private fun playerText(): Int = cxText ?: getProperTextColor()
+
+    private fun playerPrimary(): Int = cxPrimary ?: getProperPrimaryColor()
+
+    /** Adds or removes the ColorfulX background behind the player, depending on the setting. */
+    private fun refreshColorfulX() {
+        if (!config.colorfulXEnabled) {
+            cxView?.let {
+                it.stop()
+                (it.parent as? ViewGroup)?.removeView(it)
+            }
+            cxView = null
+            if (cxText != null || cxPrimary != null || cxSecond != null) {
+                cxText = null
+                cxPrimary = null
+                cxSecond = null
+                applyPlayerColors()
+            }
+            return
+        }
+
+        var view = cxView
+        if (view == null) {
+            view = ColorfulXView(this)
+            val parent = binding.root.parent as? ViewGroup
+            if (parent == null) {
+                return
+            }
+            parent.addView(view, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            cxView = view
+        }
+        view.configure(CxSettings.from(config))
+        applyColorfulXPalette()
+        view.start()
+    }
+
+    private fun applyColorfulXPalette() {
+        val view = cxView ?: return
+        val song = cxTrack?.let { CxSongs.get(this, CxSongs.key(it)) }
+        val extracted = cxCover?.let { ColorfulX.extractPalette(it) }
+        val resolved = ColorfulX.resolve(this, extracted, song)
+        view.setPalette(resolved.palette)
+        cxText = resolved.theme.text
+        cxPrimary = resolved.theme.primary
+        cxSecond = resolved.theme.second
+        applyPlayerColors()
+    }
+
+    private fun applyPlayerColors() {
+        binding.activityTrackTitle.setTextColor(playerText())
+        binding.activityTrackArtist.applySecondText(playerText(), 0.8f)
+        cxSecond?.let {
+            binding.activityTrackArtist.setTextColor(it)
+            binding.activityTrackArtist.alpha = 1f
+        }
+        if (cxText != null) {
+            binding.activityTrackProgressCurrent.setTextColor(playerText())
+            binding.activityTrackProgressMax.setTextColor(playerText())
+            binding.activityTrackSpeed.setTextColor(playerText())
+        }
+        applyPlayerStyle()
+    }
+
+    private fun onCoverReady(track: Track, drawable: Drawable?) {
+        cxTrack = track
+        if (!config.colorfulXEnabled) {
+            cxCover = null
+            return
+        }
+        cxCover = if (drawable == null) {
+            null
+        } else {
+            try {
+                drawable.toBitmap(96, 96, Bitmap.Config.ARGB_8888)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        applyColorfulXPalette()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
@@ -146,7 +240,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             padBottomSystem = listOf(binding.activityTrackHolder)
         )
         nextTrackPlaceholder =
-            resources.getColoredDrawableWithColor(R.drawable.ic_headset, getProperTextColor())
+            resources.getColoredDrawableWithColor(R.drawable.ic_headset, playerText())
         setupButtons()
         setupPlayerExtras()
         applyPlayerStyle()
@@ -214,8 +308,9 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     override fun onResume() {
         super.onResume()
         updateTextColors(binding.activityTrackHolder)
-        binding.activityTrackTitle.setTextColor(getProperTextColor())
-        binding.activityTrackArtist.applySecondText(getProperTextColor(), 0.8f)
+        binding.activityTrackTitle.setTextColor(playerText())
+        binding.activityTrackArtist.applySecondText(playerText(), 0.8f)
+        refreshColorfulX()
         applyPlayerStyle()
         syncVolume()
         updatePlayerState()
@@ -224,6 +319,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     override fun onPause() {
         super.onPause()
+        cxView?.stop()
         cancelProgressUpdate()
     }
 
@@ -295,7 +391,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         setupSeekbar()
 
         arrayOf(activityTrackPrevious, activityTrackPlayPause, activityTrackNext).forEach {
-            it.applyColorFilter(getProperTextColor())
+            it.applyColorFilter(playerText())
         }
     }
 
@@ -317,7 +413,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             PlayerIcons.show(
                 this,
                 if (liked) PlayerIcons.LIKED else PlayerIcons.LIKE,
-                if (liked) getProperPrimaryColor() else getProperTextColor(),
+                if (liked) playerPrimary() else playerText(),
                 if (liked) R.drawable.ic_player_star_filled else R.drawable.ic_player_star
             )
             contentDescription = getString(if (liked) R.string.pl_unlike else R.string.pl_like)
@@ -420,7 +516,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     }
 
     private fun styleSeekBar(bar: SeekBar, thickness: Int, height: Int) {
-        val accent = getProperPrimaryColor()
+        val accent = playerPrimary()
         bar.progressDrawable = RoundedBarDrawable(
             thickness = thickness.toFloat(),
             trackColor = ColorUtils.setAlphaComponent(accent, 70),
@@ -439,7 +535,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     private fun applyPlayerStyle() {
         val s = PlayerStyle.values(this)
-        val textColor = getProperTextColor()
+        val textColor = playerText()
         val side = dp(s["side_padding"])
         val gap = dp(s["rows_gap"])
 
@@ -751,12 +847,13 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                 onLoadFailed = {
                     val drawable = resources.getDrawable(R.drawable.ic_headset)
                     val placeholder = getResizedDrawable(drawable, wantedSize)
-                    placeholder.applyColorFilter(getProperTextColor())
+                    placeholder.applyColorFilter(playerText())
 
                     runOnUiThread {
                         if (requestId == coverRequestId) {
                             binding.activityTrackImage.scaleType = ImageView.ScaleType.CENTER_INSIDE
                             binding.activityTrackImage.setImageDrawable(placeholder)
+                            onCoverReady(track, null)
                         }
                     }
                 },
@@ -765,6 +862,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                         if (requestId == coverRequestId) {
                             binding.activityTrackImage.scaleType = ImageView.ScaleType.CENTER_CROP
                             binding.activityTrackImage.setImageDrawable(it)
+                            onCoverReady(track, it)
                         }
                     }
                 }
@@ -815,7 +913,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             PlayerIcons.show(
                 this,
                 PlayerIcons.SHUFFLE,
-                if (isShuffleEnabled) getProperPrimaryColor() else getProperTextColor()
+                if (isShuffleEnabled) playerPrimary() else playerText()
             )
             alpha = if (isShuffleEnabled) 1f else MEDIUM_ALPHA
             contentDescription =
@@ -854,7 +952,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             contentDescription = getString(playbackSetting.contentDescriptionStringRes)
 
             val isRepeatOff = playbackSetting == PlaybackSetting.REPEAT_OFF
-            val color = if (isRepeatOff) getProperTextColor() else getProperPrimaryColor()
+            val color = if (isRepeatOff) playerText() else playerPrimary()
 
             alpha = if (isRepeatOff) MEDIUM_ALPHA else 1f
             when (playbackSetting) {
@@ -872,7 +970,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     }
 
     private fun setupSeekbar() {
-        binding.activityTrackSpeedIcon.applyColorFilter(getProperTextColor())
+        binding.activityTrackSpeedIcon.applyColorFilter(playerText())
         updatePlaybackSpeed(config.playbackSpeed)
 
         binding.activityTrackProgressbar.setOnSeekBarChangeListener(
@@ -903,7 +1001,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
             val drawableId =
                 if (isSlow) R.drawable.ic_playback_speed_slow_vector else R.drawable.ic_playback_speed_vector
-            PlayerIcons.show(binding.activityTrackSpeedIcon, PlayerIcons.SPEED, getProperTextColor(), drawableId)
+            PlayerIcons.show(binding.activityTrackSpeedIcon, PlayerIcons.SPEED, playerText(), drawableId)
         }
 
         @SuppressLint("SetTextI18n")
@@ -988,9 +1086,9 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private fun updatePlayPause(isPlaying: Boolean) {
         val customId = if (isPlaying) PlayerIcons.PAUSE else PlayerIcons.PLAY
         if (PlayerIcons.hasCustom(this, customId)) {
-            PlayerIcons.show(binding.activityTrackPlayPause, customId, getProperTextColor())
+            PlayerIcons.show(binding.activityTrackPlayPause, customId, playerText())
         } else {
-            binding.activityTrackPlayPause.updatePlayPauseIcon(isPlaying, getProperTextColor())
+            binding.activityTrackPlayPause.updatePlayPauseIcon(isPlaying, playerText())
         }
     }
 

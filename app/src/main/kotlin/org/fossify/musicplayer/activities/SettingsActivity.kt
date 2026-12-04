@@ -1,7 +1,5 @@
 package org.fossify.musicplayer.activities
 
-import org.fossify.commons.dialogs.ColorPickerDialog
-import android.graphics.drawable.GradientDrawable
 import android.content.Intent
 import android.os.Bundle
 import org.fossify.commons.dialogs.RadioGroupDialog
@@ -39,7 +37,6 @@ class SettingsActivity : SimpleControllerActivity() {
         setupTopAppBar(binding.settingsAppbar, NavigationIcon.Arrow)
 
         setupCustomizeColors()
-        setupSecondTextColor()
         setupCustomizeWidgetColors()
         setupTopBar()
         setupBottomBar()
@@ -66,39 +63,8 @@ class SettingsActivity : SimpleControllerActivity() {
 
     private fun setupCustomizeColors() = binding.apply {
         settingsColorCustomizationHolder.setOnClickListener {
-            startCustomizationActivity()
+            startActivity(Intent(this@SettingsActivity, ThemeColorsActivity::class.java))
         }
-    }
-
-    private fun setupSecondTextColor() = binding.apply {
-        settingsSecondText.isChecked = config.useSecondTextColor
-        updateSecondTextColorRow()
-        settingsSecondTextHolder.setOnClickListener {
-            settingsSecondText.toggle()
-            config.useSecondTextColor = settingsSecondText.isChecked
-            updateSecondTextColorRow()
-        }
-        settingsSecondTextColorHolder.setOnClickListener {
-            ColorPickerDialog(this@SettingsActivity, config.secondTextColor) { wasPositivePressed, color ->
-                if (wasPositivePressed) {
-                    config.secondTextColor = color
-                    updateSecondTextColorRow()
-                }
-            }
-        }
-    }
-
-    private fun updateSecondTextColorRow() {
-        val enabled = config.useSecondTextColor
-        binding.settingsSecondTextColorHolder.isEnabled = enabled
-        binding.settingsSecondTextColorHolder.alpha = if (enabled) 1f else 0.4f
-        binding.settingsSecondTextColorPreview.setImageDrawable(
-            GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(config.secondTextColor)
-                setStroke((2 * resources.displayMetrics.density).toInt(), getProperTextColor())
-            }
-        )
     }
 
     private fun setupCustomizeWidgetColors() {

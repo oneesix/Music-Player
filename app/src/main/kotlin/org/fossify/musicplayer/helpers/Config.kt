@@ -246,4 +246,59 @@ class Config(context: Context) : BaseConfig(context) {
         editor.remove("player_icon_order")
         editor.apply()
     }
+
+    fun getCx(key: String, default: Float) = prefs.getFloat("cx_$key", default)
+
+    fun setCx(key: String, value: Float) {
+        prefs.edit().putFloat("cx_$key", value).apply()
+    }
+
+    fun getCxColor(key: String): Int? = if (prefs.contains("cx_c_$key")) prefs.getInt("cx_c_$key", 0) else null
+
+    fun setCxColor(key: String, value: Int?) {
+        val editor = prefs.edit()
+        if (value == null) editor.remove("cx_c_$key") else editor.putInt("cx_c_$key", value)
+        editor.apply()
+    }
+
+    var colorfulXEnabled: Boolean
+        get() = prefs.getBoolean("cx_enabled", false)
+        set(value) = prefs.edit().putBoolean("cx_enabled", value).apply()
+
+    var cxSourcePreset: Boolean
+        get() = prefs.getBoolean("cx_source_preset", false)
+        set(value) = prefs.edit().putBoolean("cx_source_preset", value).apply()
+
+    var cxPreset: String
+        get() = prefs.getString("cx_preset", "aurora") ?: "aurora"
+        set(value) = prefs.edit().putString("cx_preset", value).apply()
+
+    var cxRepeat: Boolean
+        get() = prefs.getBoolean("cx_repeat", true)
+        set(value) = prefs.edit().putBoolean("cx_repeat", value).apply()
+
+    var cxFreeze: Boolean
+        get() = prefs.getBoolean("cx_freeze", false)
+        set(value) = prefs.edit().putBoolean("cx_freeze", value).apply()
+
+    var cxAutoText: Boolean
+        get() = prefs.getBoolean("cx_auto_text", true)
+        set(value) = prefs.edit().putBoolean("cx_auto_text", value).apply()
+
+    var cxFrameLimit: Int
+        get() = prefs.getInt("cx_frame_limit", 60)
+        set(value) = prefs.edit().putInt("cx_frame_limit", value).apply()
+
+    var cxSongs: String
+        get() = prefs.getString("cx_songs", "{}") ?: "{}"
+        set(value) = prefs.edit().putString("cx_songs", value).apply()
+
+    /** Resets the ColorfulX defaults. The enabled switch and the saved songs are kept. */
+    fun resetColorfulX() {
+        val editor = prefs.edit()
+        prefs.all.keys
+            .filter { it.startsWith("cx_") && it != "cx_enabled" && it != "cx_songs" }
+            .forEach { editor.remove(it) }
+        editor.apply()
+    }
 }
