@@ -168,6 +168,7 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
         return getString(
             when (id) {
                 BarLayout.AIKU -> R.string.bb_icon_aiku
+                BarLayout.SPACE -> R.string.bb_icon_space
                 BarIcons.MORE -> R.string.bb_icon_more
                 BarIcons.HOME -> R.string.bb_icon_home
                 BarIcons.LIBRARY -> R.string.bb_icon_library
@@ -193,9 +194,14 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
         val first = unit.items.first()
         when {
             first == BarLayout.AIKU -> toast(R.string.bb_aiku_no_group)
-            unit.items.size > 1 -> saveUnits(
-                currentUnits().filter { it.items.first() != first } + unit.items.map { BarUnit(listOf(it), unit.pos) }
-            )
+            first == BarLayout.SPACE -> toast(R.string.bb_space_no_group)
+            unit.items.size > 1 -> {
+                val units = currentUnits().toMutableList()
+                val at = units.indexOfFirst { it.items.first() == first }
+                units.removeAt(at)
+                units.addAll(at, unit.items.map { BarUnit(listOf(it)) })
+                saveUnits(units)
+            }
 
             else -> {
                 picked = mutableListOf(first)
@@ -209,6 +215,7 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
         val first = unit.items.first()
         when {
             first == BarLayout.AIKU -> toast(R.string.bb_aiku_no_group)
+            first == BarLayout.SPACE -> toast(R.string.bb_space_no_group)
             first in list -> {
                 list.remove(first)
                 if (list.isEmpty()) {
@@ -218,8 +225,7 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
             }
 
             else -> {
-                val units = currentUnits()
-                val total = units.filter { it.items.first() in list }.sumOf { it.items.size } + unit.items.size
+                val total = currentUnits().filter { it.items.first() in list }.sumOf { it.items.size } + unit.items.size
                 if (total > BarLayout.MAX_GROUP) {
                     toast(R.string.bb_group_max)
                 } else {
@@ -239,9 +245,25 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
 
         val units = currentUnits()
         val chosen = units.filter { it.items.first() in list }
-        val merged = BarUnit(chosen.flatMap { it.items }, chosen.first().pos)
+        val at = units.indexOfFirst { it.items.first() in list }
+        val rest = units.filter { it !in chosen }.toMutableList()
+        rest.add(at, BarUnit(BarLayout.sortGroup(chosen.flatMap { it.items })))
         picked = null
-        saveUnits(units.filter { it !in chosen } + merged)
+        saveUnits(rest)
+    }
+
+    /** Moves a button or group one place to the left (step -1) or to the right (step 1) on the bar. */
+    private fun moveUnit(index: Int, step: Int) {
+        val units = currentUnits().toMutableList()
+        val target = index + step
+        if (target !in units.indices) {
+            return
+        }
+
+        val moved = units[index]
+        units[index] = units[target]
+        units[target] = moved
+        saveUnits(units)
     }
 
     private fun renderButtons() {
@@ -253,14 +275,16 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
         val textColor = getProperTextColor()
         val primary = getProperPrimaryColor()
         val selecting = picked
+        val units = currentUnits()
 
-        currentUnits().forEach { unit ->
+        units.forEachIndexed { index, unit ->
             val first = unit.items.first()
+            val fixed = BarLayout.isFixed(unit)
             val isPicked = selecting != null && first in selecting
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(pad, pad / 2, pad / 2, pad / 2)
+                setPadding(pad, pad / 4, pad / 2, pad / 4)
                 if (isPicked) {
                     setBackgroundColor((primary and 0x00FFFFFF) or 0x33000000)
                 }
@@ -271,30 +295,28 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
                 setOnClickListener { tapUnit(unit) }
             }
 
-            val mark = if (selecting == null || first == BarLayout.AIKU) "" else if (isPicked) "\u2611 " else "\u2610 "
+            val mark = if (selecting == null || fixed) "" else if (isPicked) "\u2611 " else "\u2610 "
             row.addView(TextView(this).apply {
                 text = mark + unit.items.joinToString(" + ") { itemName(it) }
                 setTextColor(textColor)
                 textSize = 16f
-                alpha = if (selecting != null && first == BarLayout.AIKU) 0.4f else 1f
+                alpha = if (selecting != null && fixed) 0.4f else 1f
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             })
 
-            listOf(
-                BarLayout.LEFT to R.string.bb_pos_left,
-                BarLayout.CENTER to R.string.bb_pos_middle,
-                BarLayout.RIGHT to R.string.bb_pos_right,
-            ).forEach { (pos, label) ->
+            listOf(-1 to "\u25C0", 1 to "\u25B6").forEach { (step, symbol) ->
+                val enabled = index + step in units.indices
                 row.addView(Button(this).apply {
-                    setText(label)
-                    isAllCaps = false
+                    text = symbol
                     minWidth = 0
                     minimumWidth = 0
-                    setPadding(pad / 2, 0, pad / 2, 0)
-                    alpha = if (unit.pos == pos) 1f else 0.45f
-                    setTextColor(if (unit.pos == pos) primary else textColor)
+                    setPadding(pad, 0, pad, 0)
+                    isEnabled = enabled
+                    alpha = if (enabled) 1f else 0.3f
+                    setTextColor(textColor)
                     setOnClickListener {
-                        saveUnits(currentUnits().map { if (it.items.first() == first) BarUnit(it.items, pos) else it })
+                        picked = null
+                        moveUnit(index, step)
                     }
                 })
             }

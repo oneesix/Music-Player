@@ -313,19 +313,26 @@ fun ViewBottomBarsBinding.applyBarStyle(style: BarStyle, selectedNav: Int?) {
         Triple(navSearch, BarIcons.SEARCH, NAV_SEARCH),
     ).associateBy { it.second }
 
-    /* Take the bar apart, then build the groups of the saved layout on the left, middle and right side */
+    /* Take the bar apart, then build it again in the saved order. A space pushes the buttons next to it apart. */
     groupViews().forEach { (it as ViewGroup).removeAllViews() }
-    val zones = listOf(barZoneLeft, barZoneCenter, barZoneRight)
-    zones.forEach { it.removeAllViews() }
+    barsTopRow.removeAllViews()
 
+    var afterButton = false
     BarLayout.parse(context.config.barLayout).forEach { unit ->
-        val zone = zones[unit.pos]
-        val before = if (zone.childCount > 0) style.gap else 0
+        val first = unit.items.first()
+        if (first == BarLayout.SPACE) {
+            barsTopRow.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
+            afterButton = false
+            return@forEach
+        }
 
-        if (unit.items.first() == BarLayout.AIKU) {
+        val before = if (afterButton) style.gap else 0
+        afterButton = true
+
+        if (first == BarLayout.AIKU) {
             val size = barAiku.layoutParams
             barAiku.layoutParams = LinearLayout.LayoutParams(size.width, size.height).apply { marginStart = before }
-            zone.addView(barAiku)
+            barsTopRow.addView(barAiku)
             return@forEach
         }
 
@@ -359,7 +366,7 @@ fun ViewBottomBarsBinding.applyBarStyle(style: BarStyle, selectedNav: Int?) {
             }
             group.addView(view)
         }
-        zone.addView(group)
+        barsTopRow.addView(group)
     }
 
     currentTrackBar.root.applyStyle(style)
@@ -430,7 +437,5 @@ fun Context.showBarMenu(anchor: View, items: List<Pair<String, () -> Unit>>, che
 
 /** The rounded containers that hold the buttons of the bottom bar (one for every single button or group). */
 fun ViewBottomBarsBinding.groupViews(): List<View> {
-    return listOf(barZoneLeft, barZoneCenter, barZoneRight).flatMap { zone ->
-        (0 until zone.childCount).map { zone.getChildAt(it) }
-    }.filter { it.tag == BAR_GROUP_TAG }
+    return (0 until barsTopRow.childCount).map { barsTopRow.getChildAt(it) }.filter { it.tag == BAR_GROUP_TAG }
 }

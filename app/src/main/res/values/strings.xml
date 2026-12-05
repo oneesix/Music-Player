@@ -131,12 +131,11 @@
     <string name="bb_icon_failed">Could not use this image</string>
     <string name="bb_group_buttons">Buttons: group and position</string>
     <string name="bb_icon_aiku">Aiku</string>
-    <string name="bb_pos_left">Left</string>
-    <string name="bb_pos_middle">Middle</string>
-    <string name="bb_pos_right">Right</string>
     <string name="bb_group_done">Done</string>
     <string name="bb_group_cancel">Cancel</string>
-    <string name="bb_group_hint">Hold a button to select it, tap more buttons, then tap Done. Hold a group to ungroup it. Aiku can\'t be grouped.</string>
+    <string name="bb_group_hint">Use ◀ ▶ to move a button. Hold a button to select it, tap more buttons, then tap Done. Hold a group to ungroup it. A space pushes the buttons apart. Aiku and Space can\'t be grouped.</string>
+    <string name="bb_icon_space">Space</string>
+    <string name="bb_space_no_group">Space can\'t be grouped</string>
     <string name="bb_aiku_no_group">Aiku can\'t be grouped</string>
     <string name="bb_group_max">Up to 4 buttons in a group</string>
     <string name="bb_group_select_two">Select at least 2 buttons</string>
