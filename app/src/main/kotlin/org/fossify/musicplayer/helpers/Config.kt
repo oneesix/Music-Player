@@ -175,6 +175,18 @@ class Config(context: Context) : BaseConfig(context) {
         prefs.edit().putInt("aiku_$key", value).apply()
     }
 
+    /** The words Aiku says in the player, one list per kind ("play" or "pause"), one word per line. */
+    fun getAikuVocab(kind: String): List<String> =
+        prefs.getString("aiku_vocab_$kind", null)?.split("\n")?.filter { it.isNotBlank() } ?: emptyList()
+
+    fun setAikuVocab(kind: String, words: List<String>) {
+        prefs.edit().putString("aiku_vocab_$kind", words.joinToString("\n")).apply()
+    }
+
+    fun resetAikuVocab() {
+        prefs.edit().remove("aiku_vocab_play").remove("aiku_vocab_pause").apply()
+    }
+
     fun resetAikuValues(player: Boolean = false) {
         val editor = prefs.edit()
         AikuStyle.allKeys.forEach { editor.remove("aiku_${AikuStyle.key(it, player)}") }

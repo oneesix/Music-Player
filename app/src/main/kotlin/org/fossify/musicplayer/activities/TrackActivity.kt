@@ -43,6 +43,7 @@ import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.musicplayer.extensions.addTracksToPlaylist
 import org.fossify.musicplayer.extensions.shareFiles
 import org.fossify.musicplayer.helpers.AikuStyle
+import org.fossify.musicplayer.helpers.AikuVocab
 import org.fossify.musicplayer.helpers.PlayerStyle
 import org.fossify.musicplayer.views.RoundedBarDrawable
 import kotlin.math.max
@@ -712,28 +713,38 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         applyCustomIcons(textColor)
     }
 
-    /** Puts the play/pause button in the controls row, or, when Aiku is on in the player, between shuffle and repeat. */
+    /** Puts the play/pause button in the controls row. With Aiku on in the player, Aiku is the play/pause button and the button is hidden. */
     private fun placePlayPause(): Boolean {
         val on = config.getAikuValue(AikuStyle.key(AikuStyle.KEY_ENABLED, true), 0) == 1
         binding.apply {
-            val target: ViewGroup = if (on) activityTrackPillMode else activityTrackControlsRow
+            val target: ViewGroup = activityTrackControlsRow
             val play = activityTrackPlayPause
             if (play.parent !== target) {
                 (play.parent as? ViewGroup)?.removeView(play)
-                if (on) {
-                    target.addView(play, 1, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-                } else {
-                    target.addView(play, target.indexOfChild(activityTrackAikuHolder) + 1, LinearLayout.LayoutParams(0, dp(36), 1f))
-                    // back to the look it has in the controls row (the pill had set its own padding and ripple)
-                    play.setPadding(dp(2), dp(2), dp(2), dp(2))
-                    val ripple = TypedValue()
-                    theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
-                    play.setBackgroundResource(ripple.resourceId)
-                }
+                target.addView(play, target.indexOfChild(activityTrackAikuHolder) + 1, LinearLayout.LayoutParams(0, dp(36), 1f))
+                // back to the look it has in the controls row (the pill had set its own padding and ripple)
+                play.setPadding(dp(2), dp(2), dp(2), dp(2))
+                val ripple = TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+                play.setBackgroundResource(ripple.resourceId)
             }
+            play.visibility = if (on) View.GONE else View.VISIBLE
             activityTrackAikuHolder.visibility = if (on) View.VISIBLE else View.GONE
+            if (on) {
+                activityTrackAiku.setOnClickListener { aikuPlayPause() }
+            }
         }
         return on
+    }
+
+    /** Aiku as the play/pause button: it says a word of the play list when music starts, of the pause list when it stops. */
+    private fun aikuPlayPause() {
+        withPlayer {
+            val kind = if (isReallyPlaying) AikuVocab.PAUSE else AikuVocab.PLAY
+            val line = AikuVocab.pick(this@TrackActivity, kind)
+            this@TrackActivity.togglePlayback()
+            binding.activityTrackAiku.say(line)
+        }
     }
 
     /** Aiku, in the player, looks at the finger wherever it is on the screen. */

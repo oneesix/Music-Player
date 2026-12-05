@@ -102,6 +102,15 @@ class AikuView @JvmOverloads constructor(
         wake()
     }
 
+    /** Says [text] in the bubble, like a poke does with one of its own lines. */
+    fun say(text: String) {
+        try {
+            bubble.poke(cfg, text)
+        } catch (t: Throwable) {
+            AikuLog.save(context, t)
+        }
+    }
+
     fun poke() {
         try {
             bubble.poke(cfg)
@@ -338,7 +347,7 @@ private class AikuBubble(private val anchor: View) {
     private var token = 0
     private var last = -1
 
-    fun poke(cfg: AikuConfig) {
+    fun poke(cfg: AikuConfig, forced: String? = null) {
         dismiss()
         if (!anchor.isAttachedToWindow) {
             return
@@ -347,10 +356,15 @@ private class AikuBubble(private val anchor: View) {
         val mine = ++token
         val context = anchor.context
         val density = context.resources.displayMetrics.density
-        val pool = LINES.indices.filter { it != last }
-        val index = pool.random()
-        last = index
-        val line = LINES[index]
+        val line: String
+        if (forced != null) {
+            line = forced
+        } else {
+            val pool = LINES.indices.filter { it != last }
+            val index = pool.random()
+            last = index
+            line = LINES[index]
+        }
 
         val tint = if (cfg.bubbleMatchBody) {
             intArrayOf(cfg.centerColor, cfg.edgeColor).random()

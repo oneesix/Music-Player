@@ -45,6 +45,7 @@ class SettingsActivity : SimpleControllerActivity() {
         setupHazeBlur()
         setupWindowAnimation()
         setupAiku()
+        setupAikuSpace()
         setupUseEnglish()
         setupLanguage()
         setupManageExcludedFolders()
@@ -111,6 +112,12 @@ class SettingsActivity : SimpleControllerActivity() {
     private fun setupAiku() {
         binding.settingsAikuHolder.setOnClickListener {
             startActivity(Intent(this, AikuSettingsActivity::class.java))
+        }
+    }
+
+    private fun setupAikuSpace() {
+        binding.settingsAikuSpaceHolder.setOnClickListener {
+            startActivity(Intent(this, AikuSpaceActivity::class.java))
         }
     }
 
