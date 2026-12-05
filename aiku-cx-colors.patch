@@ -1,0 +1,230 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/AikuSettingsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/AikuSettingsActivity.kt
+index cd8b0dd..89a9ba4 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/AikuSettingsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/AikuSettingsActivity.kt
+@@ -79,7 +79,12 @@ class AikuSettingsActivity : SimpleControllerActivity() {
+ 
+     private fun refreshPreview(talk: Boolean) {
+         val density = resources.displayMetrics.density
+-        binding.aikuPreview.applyAiku((52 * density).roundToInt(), 0, player)
++        val titleColor = if (player && config.colorfulXEnabled) {
++            getValue(AikuStyle.KEY_CX_TITLE, getProperTextColor())
++        } else {
++            null
++        }
++        binding.aikuPreview.applyAiku((52 * density).roundToInt(), 0, player, titleColor)
+         binding.aikuPreviewHolder.post {
+             if (talk) {
+                 binding.aikuPreview.poke()
+@@ -135,6 +140,12 @@ class AikuSettingsActivity : SimpleControllerActivity() {
+         return row
+     }
+ 
++    /** A setting that ColorfulX handles by itself in the player. It stays saved, it only cannot be changed here. */
++    private fun addDisabledRow(labelRes: Int, noteRes: Int) {
++        val row = addTextRow("${getString(labelRes)}: ${getString(noteRes)}") {}
++        row.alpha = 0.5f
++    }
++
+     private fun addChoice(choice: AikuChoice) {
+         val current = getValue(choice.key, choice.def).coerceIn(0, choice.options.lastIndex)
+         addTextRow("${getString(choice.label)}: ${getString(choice.options[current])}") {
+@@ -234,9 +245,16 @@ class AikuSettingsActivity : SimpleControllerActivity() {
+ 
+         addSection(R.string.ai_group_body)
+         addChoice(AikuStyle.choice(AikuStyle.KEY_SHAPE))
+-        addPresets()
+-        addColor(AikuStyle.KEY_CENTER_COLOR, R.string.ai_center_color)
+-        addColor(AikuStyle.KEY_EDGE_COLOR, R.string.ai_edge_color)
++        if (player && config.colorfulXEnabled) {
++            // ColorfulX in the player: the title text color is the base color.
++            addDisabledRow(R.string.ai_center_color, R.string.ai_cx_center_note)
++            addSlider(AikuStyle.slider(AikuStyle.KEY_CENTER_SHADE))
++            addDisabledRow(R.string.ai_edge_color, R.string.ai_cx_edge_note)
++        } else {
++            addPresets()
++            addColor(AikuStyle.KEY_CENTER_COLOR, R.string.ai_center_color)
++            addColor(AikuStyle.KEY_EDGE_COLOR, R.string.ai_edge_color)
++        }
+         addSlider(AikuStyle.slider(AikuStyle.KEY_CENTER_SIZE))
+         addSlider(AikuStyle.slider(AikuStyle.KEY_DEPTH))
+ 
+@@ -254,7 +272,11 @@ class AikuSettingsActivity : SimpleControllerActivity() {
+ 
+         addSection(R.string.ai_group_eyes)
+         addChoice(AikuStyle.choice(AikuStyle.KEY_EYES))
+-        addColor(AikuStyle.KEY_EYE_COLOR, R.string.ai_eye_color)
++        if (player && config.colorfulXEnabled) {
++            addDisabledRow(R.string.ai_eye_color, R.string.ai_cx_eye_note)
++        } else {
++            addColor(AikuStyle.KEY_EYE_COLOR, R.string.ai_eye_color)
++        }
+         AikuStyle.sliders.filter { it.group == R.string.ai_group_eyes }.forEach { addSlider(it) }
+ 
+         addSection(R.string.ai_group_bubble)
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+index cb870fb..67aecbb 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+@@ -673,7 +673,12 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+             if (!aikuOn) {
+                 activityTrackPlayPause.setViewHeight(playSize)
+             }
+-            activityTrackAiku.applyAiku(playSize, 0, player = true)
++            // With ColorfulX, Aiku takes its colors from the title text color (the eyes are see-through).
++            val aikuTitle = if (config.colorfulXEnabled) cxText ?: getProperTextColor() else null
++            if (aikuTitle != null) {
++                config.setAikuValue(AikuStyle.KEY_CX_TITLE, aikuTitle)
++            }
++            activityTrackAiku.applyAiku(playSize, 0, player = true, titleColor = aikuTitle)
+ 
+             // volume
+             activityTrackVolumeRow.setRowMargins(gap, side + dp(s["pad_volume_sides"]))
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/AikuStyle.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AikuStyle.kt
+index a035bc7..079990e 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/AikuStyle.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AikuStyle.kt
+@@ -2,6 +2,7 @@ package org.fossify.musicplayer.helpers
+ 
+ import android.content.Context
+ import androidx.annotation.StringRes
++import androidx.core.graphics.ColorUtils
+ import org.fossify.musicplayer.R
+ import org.fossify.musicplayer.extensions.config
+ import java.util.Locale
+@@ -50,6 +51,10 @@ object AikuStyle {
+     const val KEY_BUBBLE_STYLE = "bubble_style"
+     const val KEY_BUBBLE_TEXT = "bubble_text"
+     const val KEY_DEPTH = "depth"
++    const val KEY_CENTER_SHADE = "center_shade"
++
++    /** The title color the player last used with ColorfulX, so the settings preview can show the same colors. */
++    const val KEY_CX_TITLE = "cx_title_color"
+ 
+     const val UNIT_HUNDREDTHS = "x0.01"
+ 
+@@ -101,6 +106,7 @@ object AikuStyle {
+         AikuSlider(KEY_EYE_RADIUS, R.string.ai_eye_radius, 0, 100, 100, "%", R.string.ai_group_eyes),
+         AikuSlider(KEY_CENTER_SIZE, R.string.ai_center_size, 0, 70, 20, "%", R.string.ai_group_body),
+         AikuSlider(KEY_DEPTH, R.string.ai_depth, 0, 100, 60, "%", R.string.ai_group_body),
++        AikuSlider(KEY_CENTER_SHADE, R.string.ai_center_shade, -100, 100, 0, "%", R.string.ai_group_body),
+         AikuSlider(KEY_BUBBLE_X, R.string.ai_nudge_x, -60, 60, 0, "dp", R.string.ai_group_bubble),
+         AikuSlider(KEY_BUBBLE_Y, R.string.ai_nudge_y, -60, 60, 0, "dp", R.string.ai_group_bubble),
+         AikuSlider(KEY_BUBBLE_TEXT, R.string.ai_text_size, 10, 28, 13, "sp", R.string.ai_group_bubble),
+@@ -162,6 +168,8 @@ class AikuConfig(
+     val centerColor: Int,
+     val edgeColor: Int,
+     val eyeColor: Int,
++    /** The eyes are cut out of the body, so the player background shows through (ColorfulX in the player). */
++    val eyeClear: Boolean,
+     val centerSize: Float,
+     val bubblePos: Int,
+     val bubbleX: Int,
+@@ -176,9 +184,14 @@ class AikuConfig(
+     val edgeOpacity: Float,
+ ) {
+     companion object {
+-        /** [player] reads the separate set of values of Aiku in the player (off until it is turned on). */
+-        fun from(context: Context, player: Boolean = false): AikuConfig {
++        /**
++         * [player] reads the separate set of values of Aiku in the player (off until it is turned on).
++         * With ColorfulX on in the player, [titleColor] is the base: the edge is that color, the center is
++         * that color made darker or lighter by the shade slider, and the eyes are see-through.
++         */
++        fun from(context: Context, player: Boolean = false, titleColor: Int? = null): AikuConfig {
+             val config = context.config
++            val base = if (player && titleColor != null && config.colorfulXEnabled) titleColor or 0xFF000000.toInt() else null
+             fun slider(key: String) = config.getAikuValue(AikuStyle.key(key, player), AikuStyle.slider(key).def)
+             fun choice(key: String) = config.getAikuValue(AikuStyle.key(key, player), AikuStyle.choice(key).def)
+             fun color(key: String) = config.getAikuValue(AikuStyle.key(key, player), AikuStyle.defaultColor(key))
+@@ -193,9 +206,10 @@ class AikuConfig(
+                 eyeWidth = slider(AikuStyle.KEY_EYE_WEIGHT) / 100f,
+                 eyeHeight = slider(AikuStyle.KEY_EYE_HEIGHT) / 100f,
+                 eyeRound = slider(AikuStyle.KEY_EYE_RADIUS) / 100f,
+-                centerColor = color(AikuStyle.KEY_CENTER_COLOR),
+-                edgeColor = color(AikuStyle.KEY_EDGE_COLOR),
++                centerColor = if (base != null) shade(base, slider(AikuStyle.KEY_CENTER_SHADE)) else color(AikuStyle.KEY_CENTER_COLOR),
++                edgeColor = base ?: color(AikuStyle.KEY_EDGE_COLOR),
+                 eyeColor = color(AikuStyle.KEY_EYE_COLOR),
++                eyeClear = base != null,
+                 centerSize = slider(AikuStyle.KEY_CENTER_SIZE) / 100f,
+                 bubblePos = choice(AikuStyle.KEY_BUBBLE_POS).coerceIn(0, 3),
+                 bubbleX = slider(AikuStyle.KEY_BUBBLE_X),
+@@ -208,5 +222,11 @@ class AikuConfig(
+                 edgeOpacity = config.getAikuGlassValue(AikuGlass.KEY_EDGE_OPACITY, AikuGlass.setting(AikuGlass.KEY_EDGE_OPACITY).def) / 100f,
+             )
+         }
++
++        /** [amount] is -100..100: toward black or toward white, at most halfway. */
++        private fun shade(base: Int, amount: Int): Int {
++            val target = if (amount >= 0) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
++            return ColorUtils.blendARGB(base, target, Math.abs(amount.coerceIn(-100, 100)) / 200f)
++        }
+     }
+ }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/AikuView.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/AikuView.kt
+index c0a94be..29d4e36 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/AikuView.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/AikuView.kt
+@@ -4,6 +4,8 @@ import android.content.Context
+ import android.graphics.Canvas
+ import android.graphics.Matrix
+ import android.graphics.Paint
++import android.graphics.PorterDuff
++import android.graphics.PorterDuffXfermode
+ import android.graphics.Path
+ import android.graphics.RadialGradient
+ import android.graphics.RectF
+@@ -86,8 +88,8 @@ class AikuView @JvmOverloads constructor(
+     }
+ 
+     /** Reads the saved settings again. [defaultSizePx] is used when the size setting is on Auto. */
+-    fun applyAiku(defaultSizePx: Int, marginEndPx: Int = 0, player: Boolean = false) {
+-        cfg = AikuConfig.from(context, player)
++    fun applyAiku(defaultSizePx: Int, marginEndPx: Int = 0, player: Boolean = false, titleColor: Int? = null) {
++        cfg = AikuConfig.from(context, player, titleColor)
+         visibility = if (cfg.enabled) VISIBLE else GONE
+         val density = resources.displayMetrics.density
+         val size = if (cfg.sizeDp > 0) (cfg.sizeDp * density).roundToInt() else defaultSizePx
+@@ -156,6 +158,7 @@ class AikuView @JvmOverloads constructor(
+             Shader.TileMode.CLAMP,
+         )
+         eyePaint.color = cfg.eyeColor
++        eyePaint.xfermode = if (cfg.eyeClear) PorterDuffXfermode(PorterDuff.Mode.CLEAR) else null
+         updateShader()
+         invalidate()
+     }
+@@ -267,6 +270,8 @@ class AikuView @JvmOverloads constructor(
+         }
+         val s = size / 100f
+         updateShader()
++        /* Cut-out eyes need their own layer, so they clear the body and not the player behind it. */
++        val layer = if (cfg.eyeClear) canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null) else -1
+         canvas.drawPath(body, bodyPaint)
+ 
+         val base = AikuStyle.eyeBases[cfg.eyes]
+@@ -313,6 +318,9 @@ class AikuView @JvmOverloads constructor(
+             canvas.restore()
+         }
+         canvas.restore()
++        if (layer != -1) {
++            canvas.restoreToCount(layer)
++        }
+     }
+ 
+     companion object {
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 0d48848..61163bb 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -484,6 +484,10 @@
+     <string name="ai_center_color">Center color</string>
+     <string name="ai_edge_color">Edge color</string>
+     <string name="ai_eye_color">Eye color</string>
++    <string name="ai_center_shade">Center shade (Darker to Lighter)</string>
++    <string name="ai_cx_center_note">Auto, from the title text color (ColorfulX)</string>
++    <string name="ai_cx_edge_note">Auto, same color as the center (ColorfulX)</string>
++    <string name="ai_cx_eye_note">Transparent (ColorfulX)</string>
+     <string name="ai_bubble_pos">Bubble position</string>
+     <string name="ai_pos_bottom_right">Bottom right</string>
+     <string name="ai_pos_bottom_left">Bottom left</string>
