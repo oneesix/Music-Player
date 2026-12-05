@@ -484,5 +484,10 @@
     <string name="ai_style_match">Match body (random of its 2 colors)</string>
     <string name="ai_style_random">Random tint</string>
     <string name="ai_text_size">Bubble text size</string>
+    <string name="ai_crash_report">Last crash report</string>
+    <string name="ai_crash_none">No crash report saved.</string>
+    <string name="ai_copy">Copy</string>
+    <string name="ai_clear">Clear</string>
+    <string name="ai_close">Close</string>
     <string name="ai_tap_hint">Tap Aiku to hear it talk. It follows your finger.</string>
 </resources>

@@ -1,5 +1,9 @@
 package org.fossify.musicplayer.activities
 
+import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
@@ -24,6 +28,7 @@ import org.fossify.musicplayer.databinding.ItemBarSectionBinding
 import org.fossify.musicplayer.databinding.ItemBarSettingBinding
 import org.fossify.musicplayer.extensions.config
 import org.fossify.musicplayer.helpers.AikuChoice
+import org.fossify.musicplayer.helpers.AikuLog
 import org.fossify.musicplayer.helpers.AikuSlider
 import org.fossify.musicplayer.helpers.AikuStyle
 import kotlin.math.roundToInt
@@ -180,6 +185,23 @@ class AikuSettingsActivity : SimpleControllerActivity() {
         }
     }
 
+    /** The last crash or Aiku error, kept as text so it can be copied and sent for a fix. */
+    private fun showCrashReport() {
+        val report = AikuLog.read(this)
+        val builder = AlertDialog.Builder(this)
+            .setTitle(R.string.ai_crash_report)
+            .setMessage(report ?: getString(R.string.ai_crash_none))
+            .setNegativeButton(R.string.ai_close, null)
+        if (report != null) {
+            builder.setPositiveButton(R.string.ai_copy) { _, _ ->
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("Aiku crash report", report))
+            }
+            builder.setNeutralButton(R.string.ai_clear) { _, _ -> AikuLog.clear(this) }
+        }
+        builder.show()
+    }
+
     private fun buildRows() {
         val holder = binding.aikuSettingsHolder
         holder.removeAllViews()
@@ -217,6 +239,8 @@ class AikuSettingsActivity : SimpleControllerActivity() {
         addSlider(AikuStyle.slider(AikuStyle.KEY_BUBBLE_Y))
         addChoice(AikuStyle.choice(AikuStyle.KEY_BUBBLE_STYLE))
         addSlider(AikuStyle.slider(AikuStyle.KEY_BUBBLE_TEXT))
+
+        addTextRow(getString(R.string.ai_crash_report)) { showCrashReport() }
 
         val reset = Button(this).apply {
             setText(R.string.bb_reset_default)

@@ -24,6 +24,7 @@ import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.PathParser
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.musicplayer.helpers.AikuConfig
+import org.fossify.musicplayer.helpers.AikuLog
 import org.fossify.musicplayer.helpers.AikuStyle
 import kotlin.math.abs
 import kotlin.math.asin
@@ -70,7 +71,13 @@ class AikuView @JvmOverloads constructor(
 
     private var still = false
 
-    private val tick = Runnable { step(SystemClock.uptimeMillis()) }
+    private val tick = Runnable {
+        try {
+            step(SystemClock.uptimeMillis())
+        } catch (t: Throwable) {
+            AikuLog.save(context, t)
+        }
+    }
 
     init {
         setOnClickListener { poke() }
@@ -93,7 +100,11 @@ class AikuView @JvmOverloads constructor(
     }
 
     fun poke() {
-        bubble.poke(cfg)
+        try {
+            bubble.poke(cfg)
+        } catch (t: Throwable) {
+            AikuLog.save(context, t)
+        }
     }
 
     /** Looks toward a point on the screen. The reach is measured against [frameW] by [frameH]. */
@@ -221,6 +232,14 @@ class AikuView @JvmOverloads constructor(
     }
 
     override fun onDraw(canvas: Canvas) {
+        try {
+            drawAiku(canvas)
+        } catch (t: Throwable) {
+            AikuLog.save(context, t)
+        }
+    }
+
+    private fun drawAiku(canvas: Canvas) {
         val size = min(width, height).toFloat()
         if (size <= 0f) {
             return
@@ -389,8 +408,13 @@ private class AikuBubble(private val anchor: View) {
                 }, HOLD_MS)
                 return
             }
-            text.text = line.substring(0, count)
-            handler.postDelayed({ type(count + 1) }, KEY_MS + (Math.random() * 30).toLong())
+            try {
+                text.text = line.substring(0, count)
+                handler.postDelayed({ type(count + 1) }, KEY_MS + (Math.random() * 30).toLong())
+            } catch (t: Throwable) {
+                AikuLog.save(context, t)
+                dismiss()
+            }
         }
         type(1)
     }
