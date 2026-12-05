@@ -86,8 +86,8 @@ class AikuView @JvmOverloads constructor(
     }
 
     /** Reads the saved settings again. [defaultSizePx] is used when the size setting is on Auto. */
-    fun applyAiku(defaultSizePx: Int, marginEndPx: Int = 0) {
-        cfg = AikuConfig.from(context)
+    fun applyAiku(defaultSizePx: Int, marginEndPx: Int = 0, player: Boolean = false) {
+        cfg = AikuConfig.from(context, player)
         visibility = if (cfg.enabled) VISIBLE else GONE
         val density = resources.displayMetrics.density
         val size = if (cfg.sizeDp > 0) (cfg.sizeDp * density).roundToInt() else defaultSizePx

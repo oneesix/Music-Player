@@ -42,6 +42,7 @@ import androidx.core.widget.TextViewCompat
 import org.fossify.commons.extensions.beVisibleIf
 import org.fossify.musicplayer.extensions.addTracksToPlaylist
 import org.fossify.musicplayer.extensions.shareFiles
+import org.fossify.musicplayer.helpers.AikuStyle
 import org.fossify.musicplayer.helpers.PlayerStyle
 import org.fossify.musicplayer.views.RoundedBarDrawable
 import kotlin.math.max
@@ -666,7 +667,13 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             activityTrackControlsRow.moveBy(s["controls_x"], s["controls_y"])
             activityTrackPrevious.setViewHeight(controlsSize)
             activityTrackNext.setViewHeight(controlsSize)
-            activityTrackPlayPause.setViewHeight((controlsSize * 1.25f).roundToInt())
+            // With Aiku on in the player it takes the play/pause place, and the button sits in the shuffle/repeat pill.
+            val aikuOn = placePlayPause()
+            val playSize = (controlsSize * 1.25f).roundToInt()
+            if (!aikuOn) {
+                activityTrackPlayPause.setViewHeight(playSize)
+            }
+            activityTrackAiku.applyAiku(playSize, 0, player = true)
 
             // volume
             activityTrackVolumeRow.setRowMargins(gap, side + dp(s["pad_volume_sides"]))
@@ -700,6 +707,44 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         applyCustomIcons(textColor)
     }
 
+    /** Puts the play/pause button in the controls row, or, when Aiku is on in the player, between shuffle and repeat. */
+    private fun placePlayPause(): Boolean {
+        val on = config.getAikuValue(AikuStyle.key(AikuStyle.KEY_ENABLED, true), 0) == 1
+        binding.apply {
+            val target: ViewGroup = if (on) activityTrackPillMode else activityTrackControlsRow
+            val play = activityTrackPlayPause
+            if (play.parent !== target) {
+                (play.parent as? ViewGroup)?.removeView(play)
+                if (on) {
+                    target.addView(play, 1, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f))
+                } else {
+                    target.addView(play, target.indexOfChild(activityTrackAikuHolder) + 1, LinearLayout.LayoutParams(0, dp(36), 1f))
+                    // back to the look it has in the controls row (the pill had set its own padding and ripple)
+                    play.setPadding(dp(2), dp(2), dp(2), dp(2))
+                    val ripple = TypedValue()
+                    theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+                    play.setBackgroundResource(ripple.resourceId)
+                }
+            }
+            activityTrackAikuHolder.visibility = if (on) View.VISIBLE else View.GONE
+        }
+        return on
+    }
+
+    /** Aiku, in the player, looks at the finger wherever it is on the screen. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                val screen = resources.displayMetrics
+                binding.activityTrackAiku.lookAt(ev.rawX, ev.rawY, screen.widthPixels.toFloat(), screen.heightPixels.toFloat())
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> binding.activityTrackAiku.lookRest()
+        }
+
+        return super.dispatchTouchEvent(ev)
+    }
+
     private fun applyPills(s: PlayerValues, textColor: Int) {
         val pillWidth = dp(s["pill_width"])
         val pillHeight = dp(s["pill_height"])
@@ -714,11 +759,17 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         binding.apply {
             val pills = listOf(
                 activityTrackPillNav to listOf(activityTrackLyricsToggle, activityTrackQueue),
-                activityTrackPillMode to listOf(activityTrackToggleShuffle, activityTrackPlaybackSetting)
+                activityTrackPillMode to if (activityTrackPlayPause.parent === activityTrackPillMode) {
+                    listOf(activityTrackToggleShuffle, activityTrackPlayPause, activityTrackPlaybackSetting)
+                } else {
+                    listOf(activityTrackToggleShuffle, activityTrackPlaybackSetting)
+                }
             )
             pills.forEach { (pill, buttons) ->
+                // two buttons are one pill wide; a third one (play/pause) makes the pill half as wide again
+                val widthPx = pillWidth * buttons.size / 2
                 pill.layoutParams = pill.layoutParams.also {
-                    it.width = pillWidth
+                    it.width = widthPx
                     it.height = pillHeight
                 }
                 pill.background = if (divider) {
@@ -731,21 +782,21 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                 }
                 pill.clipToOutline = !divider
 
-                val buttonWidth = if (divider) (pillWidth - gapPx) / 2 else pillWidth / 2
+                val buttonWidth = (widthPx - if (divider) gapPx * (buttons.size - 1) else 0) / buttons.size
                 val padH = max(0, (buttonWidth - iconPx) / 2)
                 val padV = max(0, (pillHeight - iconPx) / 2)
                 buttons.forEachIndexed { index, button ->
                     button.setPadding(padH, padV, padH, padV)
                     button.layoutParams = (button.layoutParams as LinearLayout.LayoutParams).also {
-                        it.marginStart = if (divider && index == 1) gapPx else 0
+                        it.marginStart = if (divider && index > 0) gapPx else 0
                     }
                     val content = if (divider) {
                         GradientDrawable().apply {
                             setColor(fill)
-                            cornerRadii = if (index == 0) {
-                                floatArrayOf(radius, radius, inner, inner, inner, inner, radius, radius)
-                            } else {
-                                floatArrayOf(inner, inner, radius, radius, radius, radius, inner, inner)
+                            cornerRadii = when (index) {
+                                0 -> floatArrayOf(radius, radius, inner, inner, inner, inner, radius, radius)
+                                buttons.lastIndex -> floatArrayOf(inner, inner, radius, radius, radius, radius, inner, inner)
+                                else -> floatArrayOf(inner, inner, inner, inner, inner, inner, inner, inner)
                             }
                         }
                     } else {

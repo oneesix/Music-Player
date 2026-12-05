@@ -175,9 +175,9 @@ class Config(context: Context) : BaseConfig(context) {
         prefs.edit().putInt("aiku_$key", value).apply()
     }
 
-    fun resetAikuValues() {
+    fun resetAikuValues(player: Boolean = false) {
         val editor = prefs.edit()
-        AikuStyle.allKeys.forEach { editor.remove("aiku_$it") }
+        AikuStyle.allKeys.forEach { editor.remove("aiku_${AikuStyle.key(it, player)}") }
         editor.apply()
     }
 

@@ -507,5 +507,13 @@
     <string name="ai_group_glass_opacity">Body opacity</string>
     <string name="ai_center_opacity">Center color opacity</string>
     <string name="ai_edge_opacity">Edge color opacity</string>
+    <string name="ai_shape_squircle">Squircle</string>
+    <string name="ai_shape_tall">Tall pill</string>
+    <string name="ai_shape_tile">Tile</string>
+    <string name="ai_group_player">Player</string>
+    <string name="ai_player_show">Show Aiku in the player (play/pause moves between shuffle and repeat)</string>
+    <string name="ai_player_row">Aiku (Player) settings</string>
+    <string name="ai_player_title">Aiku - Player</string>
+    <string name="ai_player_no_glass">Liquid glass is not supported in the player yet.</string>
     <string name="ai_tap_hint">Tap Aiku to hear it talk. It follows your finger.</string>
 </resources>

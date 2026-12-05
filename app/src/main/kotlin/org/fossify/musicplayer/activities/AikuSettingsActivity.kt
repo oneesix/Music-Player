@@ -39,9 +39,19 @@ class AikuSettingsActivity : SimpleControllerActivity() {
 
     private val binding by viewBinding(ActivityAikuSettingsBinding::inflate)
 
+    /** Opened for the player, this is the player's own copy of every setting, saved separately. */
+    private val player by lazy { intent.getBooleanExtra(EXTRA_PLAYER, false) }
+
+    private fun getValue(key: String, default: Int) = config.getAikuValue(AikuStyle.key(key, player), default)
+
+    private fun putValue(key: String, value: Int) = config.setAikuValue(AikuStyle.key(key, player), value)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
+        if (player) {
+            binding.aikuSettingsToolbar.title = getString(R.string.ai_player_title)
+        }
 
         setupEdgeToEdge(padBottomSystem = listOf(binding.aikuSettingsScrollview))
         setupMaterialScrollListener(binding.aikuSettingsScrollview, binding.aikuSettingsAppbar)
@@ -69,7 +79,7 @@ class AikuSettingsActivity : SimpleControllerActivity() {
 
     private fun refreshPreview(talk: Boolean) {
         val density = resources.displayMetrics.density
-        binding.aikuPreview.applyAiku((52 * density).roundToInt())
+        binding.aikuPreview.applyAiku((52 * density).roundToInt(), 0, player)
         binding.aikuPreviewHolder.post {
             if (talk) {
                 binding.aikuPreview.poke()
@@ -88,7 +98,7 @@ class AikuSettingsActivity : SimpleControllerActivity() {
 
     private fun addSlider(setting: AikuSlider) {
         val holder = binding.aikuSettingsHolder
-        val current = config.getAikuValue(setting.key, setting.def)
+        val current = getValue(setting.key, setting.def)
         val row = ItemBarSettingBinding.inflate(layoutInflater, holder, false)
         row.barSettingLabel.setText(setting.label)
         row.barSettingValue.text = AikuStyle.format(this, setting, current)
@@ -97,7 +107,7 @@ class AikuSettingsActivity : SimpleControllerActivity() {
         row.barSettingSeekbar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val value = progress + setting.min
-                config.setAikuValue(setting.key, value)
+                putValue(setting.key, value)
                 row.barSettingValue.text = AikuStyle.format(this@AikuSettingsActivity, setting, value)
                 refreshPreview(false)
             }
@@ -126,11 +136,11 @@ class AikuSettingsActivity : SimpleControllerActivity() {
     }
 
     private fun addChoice(choice: AikuChoice) {
-        val current = config.getAikuValue(choice.key, choice.def).coerceIn(0, choice.options.lastIndex)
+        val current = getValue(choice.key, choice.def).coerceIn(0, choice.options.lastIndex)
         addTextRow("${getString(choice.label)}: ${getString(choice.options[current])}") {
             val items = ArrayList(choice.options.mapIndexed { index, res -> RadioItem(index, getString(res)) })
             RadioGroupDialog(this, items, current) {
-                config.setAikuValue(choice.key, it as Int)
+                putValue(choice.key, it as Int)
                 buildRows()
                 refreshPreview(choice.key == AikuStyle.KEY_BUBBLE_POS || choice.key == AikuStyle.KEY_BUBBLE_STYLE)
             }
@@ -138,7 +148,7 @@ class AikuSettingsActivity : SimpleControllerActivity() {
     }
 
     private fun addColor(key: String, labelRes: Int) {
-        val current = config.getAikuValue(key, AikuStyle.defaultColor(key))
+        val current = getValue(key, AikuStyle.defaultColor(key))
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -146,7 +156,7 @@ class AikuSettingsActivity : SimpleControllerActivity() {
             setOnClickListener {
                 ColorPickerDialog(this@AikuSettingsActivity, current) { wasPositivePressed, color ->
                     if (wasPositivePressed) {
-                        config.setAikuValue(key, color or 0xFF000000.toInt())
+                        putValue(key, color or 0xFF000000.toInt())
                         buildRows()
                         refreshPreview(true)
                     }
@@ -177,9 +187,9 @@ class AikuSettingsActivity : SimpleControllerActivity() {
             val items = ArrayList(AikuStyle.presets.mapIndexed { index, preset -> RadioItem(index, getString(preset.label)) })
             RadioGroupDialog(this, items, -1) {
                 val preset = AikuStyle.presets[it as Int]
-                config.setAikuValue(AikuStyle.KEY_CENTER_COLOR, preset.center)
-                config.setAikuValue(AikuStyle.KEY_EDGE_COLOR, preset.edge)
-                config.setAikuValue(AikuStyle.KEY_EYE_COLOR, AikuStyle.DEF_EYE_COLOR)
+                putValue(AikuStyle.KEY_CENTER_COLOR, preset.center)
+                putValue(AikuStyle.KEY_EDGE_COLOR, preset.edge)
+                putValue(AikuStyle.KEY_EYE_COLOR, AikuStyle.DEF_EYE_COLOR)
                 buildRows()
                 refreshPreview(true)
             }
@@ -208,12 +218,12 @@ class AikuSettingsActivity : SimpleControllerActivity() {
         holder.removeAllViews()
 
         val switch = Switch(this).apply {
-            setText(R.string.ai_show)
+            setText(if (player) R.string.ai_player_show else R.string.ai_show)
             setTextColor(getProperTextColor())
-            isChecked = config.getAikuValue(AikuStyle.KEY_ENABLED, 1) == 1
+            isChecked = getValue(AikuStyle.KEY_ENABLED, if (player) 0 else 1) == 1
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setOnCheckedChangeListener { _, checked ->
-                config.setAikuValue(AikuStyle.KEY_ENABLED, if (checked) 1 else 0)
+                putValue(AikuStyle.KEY_ENABLED, if (checked) 1 else 0)
                 refreshPreview(false)
             }
         }
@@ -231,11 +241,15 @@ class AikuSettingsActivity : SimpleControllerActivity() {
         addSlider(AikuStyle.slider(AikuStyle.KEY_DEPTH))
 
         addSection(R.string.ai_group_glass)
-        addTextRow(getString(R.string.ai_glass_row)) {
-            startActivity(
-                Intent(this, LiquidGlassSettingsActivity::class.java)
-                    .putExtra(LiquidGlassSettingsActivity.EXTRA_AIKU, true)
-            )
+        if (player) {
+            addTextRow(getString(R.string.ai_player_no_glass)) {}
+        } else {
+            addTextRow(getString(R.string.ai_glass_row)) {
+                startActivity(
+                    Intent(this, LiquidGlassSettingsActivity::class.java)
+                        .putExtra(LiquidGlassSettingsActivity.EXTRA_AIKU, true)
+                )
+            }
         }
 
         addSection(R.string.ai_group_eyes)
@@ -250,12 +264,34 @@ class AikuSettingsActivity : SimpleControllerActivity() {
         addChoice(AikuStyle.choice(AikuStyle.KEY_BUBBLE_STYLE))
         addSlider(AikuStyle.slider(AikuStyle.KEY_BUBBLE_TEXT))
 
+        if (!player) {
+            // Aiku in the player has its own on/off switch and its own copy of all these settings.
+            addSection(R.string.ai_group_player)
+            val playerKey = AikuStyle.key(AikuStyle.KEY_ENABLED, true)
+            val playerSwitch = Switch(this).apply {
+                setText(R.string.ai_player_show)
+                setTextColor(getProperTextColor())
+                isChecked = config.getAikuValue(playerKey, 0) == 1
+                setPadding(dp(16), dp(12), dp(16), dp(12))
+                setOnCheckedChangeListener { _, checked ->
+                    config.setAikuValue(playerKey, if (checked) 1 else 0)
+                }
+            }
+            holder.addView(playerSwitch)
+            addTextRow(getString(R.string.ai_player_row)) {
+                startActivity(
+                    Intent(this, AikuSettingsActivity::class.java)
+                        .putExtra(EXTRA_PLAYER, true)
+                )
+            }
+        }
+
         addTextRow(getString(R.string.ai_crash_report)) { showCrashReport() }
 
         val reset = Button(this).apply {
             setText(R.string.bb_reset_default)
             setOnClickListener {
-                config.resetAikuValues()
+                config.resetAikuValues(player)
                 buildRows()
                 refreshPreview(false)
             }
@@ -263,5 +299,9 @@ class AikuSettingsActivity : SimpleControllerActivity() {
         holder.addView(reset)
 
         updateTextColors(holder)
+    }
+
+    companion object {
+        const val EXTRA_PLAYER = "player"
     }
 }

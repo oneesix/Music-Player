@@ -63,6 +63,10 @@ object AikuStyle {
         "M34 17 H66 A33 33 0 0 1 66 83 H34 A33 33 0 0 1 34 17 Z",
         "M59.53 8.50 L81.18 21.00 Q90.70 26.50 90.70 37.50 L90.70 62.50 Q90.70 73.50 81.18 79.00 L59.53 91.50 Q50.00 97.00 40.47 91.50 L18.82 79.00 Q9.30 73.50 9.30 62.50 L9.30 37.50 Q9.30 26.50 18.82 21.00 L40.47 8.50 Q50.00 3.00 59.53 8.50 Z",
         "M50 0 A50 50 0 1 1 49.99 0 Z",
+        // Squircle, Tall pill and Tile: rounded rectangles, so they get every liquid glass effect
+        "M38 4 H62 A34 34 0 0 1 96 38 V62 A34 34 0 0 1 62 96 H38 A34 34 0 0 1 4 62 V38 A34 34 0 0 1 38 4 Z",
+        "M17 34 V66 A33 33 0 0 0 83 66 V34 A33 33 0 0 0 17 34 Z",
+        "M22 8 H78 A14 14 0 0 1 92 22 V78 A14 14 0 0 1 78 92 H22 A14 14 0 0 1 8 78 V22 A14 14 0 0 1 22 8 Z",
     )
 
     /** Width, height and corner of one eye in the 100 box. The order is the saved value of the eyes setting. */
@@ -73,7 +77,7 @@ object AikuStyle {
     )
 
     val choices = listOf(
-        AikuChoice(KEY_SHAPE, R.string.ai_shape, 0, listOf(R.string.ai_shape_cube, R.string.ai_shape_pill, R.string.ai_shape_hexagon, R.string.ai_shape_ball)),
+        AikuChoice(KEY_SHAPE, R.string.ai_shape, 0, listOf(R.string.ai_shape_cube, R.string.ai_shape_pill, R.string.ai_shape_hexagon, R.string.ai_shape_ball, R.string.ai_shape_squircle, R.string.ai_shape_tall, R.string.ai_shape_tile)),
         AikuChoice(KEY_EYES, R.string.ai_eyes, 0, listOf(R.string.ai_eyes_slant, R.string.ai_eyes_dots, R.string.ai_eyes_squares)),
         AikuChoice(KEY_BUBBLE_POS, R.string.ai_bubble_pos, 2, listOf(R.string.ai_pos_bottom_right, R.string.ai_pos_bottom_left, R.string.ai_pos_top_right, R.string.ai_pos_top_left)),
         AikuChoice(KEY_BUBBLE_STYLE, R.string.ai_bubble_style, 0, listOf(R.string.ai_style_match, R.string.ai_style_random)),
@@ -113,6 +117,9 @@ object AikuStyle {
         GlassShape(0.01f, 0.17f, 0.98f, 0.66f, 0.33f),
         GlassShape(0f, 0f, 1f, 1f, 0f, shapePaths[2]),
         GlassShape(0f, 0f, 1f, 1f, 0.5f),
+        GlassShape(0.04f, 0.04f, 0.92f, 0.92f, 0.34f),
+        GlassShape(0.17f, 0.01f, 0.66f, 0.98f, 0.33f),
+        GlassShape(0.08f, 0.08f, 0.84f, 0.84f, 0.14f),
     )
 
     val colorKeys = listOf(KEY_CENTER_COLOR, KEY_EDGE_COLOR, KEY_EYE_COLOR)
@@ -121,6 +128,9 @@ object AikuStyle {
         listOf(KEY_ENABLED) + sliders.map { it.key } + choices.map { it.key } + colorKeys
 
     fun slider(key: String) = sliders.first { it.key == key }
+
+    /** The player has its own copy of every setting, saved under "aiku_player_<key>". */
+    fun key(key: String, player: Boolean) = if (player) "player_$key" else key
 
     fun format(context: Context, slider: AikuSlider, value: Int): String {
         return when {
@@ -166,12 +176,14 @@ class AikuConfig(
     val edgeOpacity: Float,
 ) {
     companion object {
-        fun from(context: Context): AikuConfig {
+        /** [player] reads the separate set of values of Aiku in the player (off until it is turned on). */
+        fun from(context: Context, player: Boolean = false): AikuConfig {
             val config = context.config
-            fun slider(key: String) = config.getAikuValue(key, AikuStyle.slider(key).def)
-            fun choice(key: String) = config.getAikuValue(key, AikuStyle.choice(key).def)
+            fun slider(key: String) = config.getAikuValue(AikuStyle.key(key, player), AikuStyle.slider(key).def)
+            fun choice(key: String) = config.getAikuValue(AikuStyle.key(key, player), AikuStyle.choice(key).def)
+            fun color(key: String) = config.getAikuValue(AikuStyle.key(key, player), AikuStyle.defaultColor(key))
             return AikuConfig(
-                enabled = config.getAikuValue(AikuStyle.KEY_ENABLED, 1) == 1,
+                enabled = config.getAikuValue(AikuStyle.key(AikuStyle.KEY_ENABLED, player), if (player) 0 else 1) == 1,
                 follow = slider(AikuStyle.KEY_FOLLOW),
                 bounce = slider(AikuStyle.KEY_BOUNCE),
                 sizeDp = slider(AikuStyle.KEY_SIZE),
@@ -181,9 +193,9 @@ class AikuConfig(
                 eyeWidth = slider(AikuStyle.KEY_EYE_WEIGHT) / 100f,
                 eyeHeight = slider(AikuStyle.KEY_EYE_HEIGHT) / 100f,
                 eyeRound = slider(AikuStyle.KEY_EYE_RADIUS) / 100f,
-                centerColor = config.getAikuValue(AikuStyle.KEY_CENTER_COLOR, AikuStyle.DEF_CENTER_COLOR),
-                edgeColor = config.getAikuValue(AikuStyle.KEY_EDGE_COLOR, AikuStyle.DEF_EDGE_COLOR),
-                eyeColor = config.getAikuValue(AikuStyle.KEY_EYE_COLOR, AikuStyle.DEF_EYE_COLOR),
+                centerColor = color(AikuStyle.KEY_CENTER_COLOR),
+                edgeColor = color(AikuStyle.KEY_EDGE_COLOR),
+                eyeColor = color(AikuStyle.KEY_EYE_COLOR),
                 centerSize = slider(AikuStyle.KEY_CENTER_SIZE) / 100f,
                 bubblePos = choice(AikuStyle.KEY_BUBBLE_POS).coerceIn(0, 3),
                 bubbleX = slider(AikuStyle.KEY_BUBBLE_X),
@@ -191,7 +203,7 @@ class AikuConfig(
                 bubbleMatchBody = choice(AikuStyle.KEY_BUBBLE_STYLE) == 0,
                 bubbleTextSp = slider(AikuStyle.KEY_BUBBLE_TEXT).toFloat(),
                 depth = slider(AikuStyle.KEY_DEPTH) / 100f,
-                glassOn = LiquidGlass.supported && config.getAikuGlassValue(LiquidGlass.KEY_ENABLED, 0) == 1,
+                glassOn = !player && LiquidGlass.supported && config.getAikuGlassValue(LiquidGlass.KEY_ENABLED, 0) == 1,
                 centerOpacity = config.getAikuGlassValue(AikuGlass.KEY_CENTER_OPACITY, AikuGlass.setting(AikuGlass.KEY_CENTER_OPACITY).def) / 100f,
                 edgeOpacity = config.getAikuGlassValue(AikuGlass.KEY_EDGE_OPACITY, AikuGlass.setting(AikuGlass.KEY_EDGE_OPACITY).def) / 100f,
             )
