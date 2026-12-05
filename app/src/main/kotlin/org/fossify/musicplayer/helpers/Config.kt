@@ -24,6 +24,22 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getInt(SHOW_FILENAME, SHOW_FILENAME_IF_UNAVAILABLE)
         set(showFilename) = prefs.edit().putInt(SHOW_FILENAME, showFilename).apply()
 
+    var automixEnabled: Boolean
+        get() = prefs.getBoolean(AUTOMIX_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(AUTOMIX_ENABLED, value).apply()
+
+    var automixArtTransition: Boolean
+        get() = prefs.getBoolean(AUTOMIX_ART_TRANSITION, true)
+        set(value) = prefs.edit().putBoolean(AUTOMIX_ART_TRANSITION, value).apply()
+
+    var automixMiniArtTransition: Boolean
+        get() = prefs.getBoolean(AUTOMIX_MINI_ART_TRANSITION, true)
+        set(value) = prefs.edit().putBoolean(AUTOMIX_MINI_ART_TRANSITION, value).apply()
+
+    var automixPerformance: Int
+        get() = prefs.getInt(AUTOMIX_PERFORMANCE, AUTOMIX_BALANCED)
+        set(value) = prefs.edit().putInt(AUTOMIX_PERFORMANCE, value).apply()
+
     var swapPrevNext: Boolean
         get() = prefs.getBoolean(SWAP_PREV_NEXT, false)
         set(swapPrevNext) = prefs.edit().putBoolean(SWAP_PREV_NEXT, swapPrevNext).apply()

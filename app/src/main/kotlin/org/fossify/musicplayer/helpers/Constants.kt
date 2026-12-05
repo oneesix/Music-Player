@@ -53,6 +53,15 @@ const val PLAYBACK_SETTING = "playback_setting"
 const val AUTOPLAY = "autoplay"
 const val SHOW_FILENAME = "show_filename"
 const val SWAP_PREV_NEXT = "swap_prev_next"
+const val AUTOMIX_ENABLED = "automix_enabled"
+const val AUTOMIX_ART_TRANSITION = "automix_art_transition"
+const val AUTOMIX_MINI_ART_TRANSITION = "automix_mini_art_transition"
+const val AUTOMIX_PERFORMANCE = "automix_performance"
+
+// Automix analysis CPU budget (inference threads: 1, 2, 4).
+const val AUTOMIX_EFFICIENT = 0
+const val AUTOMIX_BALANCED = 1
+const val AUTOMIX_PERFORMANCE_MODE = 2
 const val LAST_SLEEP_TIMER_SECONDS = "last_sleep_timer_seconds"
 const val SLEEP_IN_TS = "sleep_in_ts"
 const val EQUALIZER_PRESET = "EQUALIZER_PRESET"

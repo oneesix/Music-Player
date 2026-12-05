@@ -2,6 +2,7 @@ package org.fossify.musicplayer.activities
 
 import android.content.Intent
 import android.os.Bundle
+import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.*
 import org.fossify.commons.helpers.IS_CUSTOMIZING_COLORS
@@ -13,6 +14,10 @@ import org.fossify.musicplayer.databinding.ActivitySettingsBinding
 import org.fossify.musicplayer.dialogs.ManageVisibleTabsDialog
 import org.fossify.musicplayer.extensions.config
 import org.fossify.musicplayer.extensions.sendCommand
+import org.fossify.musicplayer.helpers.AUTOMIX_BALANCED
+import org.fossify.musicplayer.helpers.AUTOMIX_EFFICIENT
+import org.fossify.musicplayer.helpers.AUTOMIX_PERFORMANCE_MODE
+import org.fossify.musicplayer.helpers.AutomixModels
 import org.fossify.musicplayer.helpers.SHOW_FILENAME_ALWAYS
 import org.fossify.musicplayer.helpers.SHOW_FILENAME_IF_UNAVAILABLE
 import org.fossify.musicplayer.helpers.SHOW_FILENAME_NEVER
@@ -46,6 +51,7 @@ class SettingsActivity : SimpleControllerActivity() {
         setupWindowAnimation()
         setupAiku()
         setupAikuSpace()
+        setupAutomix()
         setupUseEnglish()
         setupLanguage()
         setupManageExcludedFolders()
@@ -61,6 +67,116 @@ class SettingsActivity : SimpleControllerActivity() {
             binding.settingsGeneralSettingsLabel
         ).forEach {
             it.setTextColor(getProperPrimaryColor())
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        AutomixModels.removeListener(automixListener)
+    }
+
+    private val automixListener: (AutomixModels.State) -> Unit = { updateAutomixModelRow() }
+
+    private fun setupAutomix() = binding.apply {
+        AutomixModels.refresh(applicationContext)
+        AutomixModels.addListener(automixListener)
+
+        settingsAutomix.isChecked = config.automixEnabled
+        updateAutomixOptions()
+        settingsAutomixHolder.setOnClickListener {
+            val enabled = !config.automixEnabled
+            config.automixEnabled = enabled
+            settingsAutomix.isChecked = enabled
+            updateAutomixOptions()
+            if (enabled) AutomixModels.download(applicationContext)
+        }
+
+        settingsAutomixArt.isChecked = config.automixArtTransition
+        settingsAutomixArtHolder.setOnClickListener {
+            settingsAutomixArt.toggle()
+            config.automixArtTransition = settingsAutomixArt.isChecked
+        }
+
+        settingsAutomixMiniArt.isChecked = config.automixMiniArtTransition
+        settingsAutomixMiniArtHolder.setOnClickListener {
+            settingsAutomixMiniArt.toggle()
+            config.automixMiniArtTransition = settingsAutomixMiniArt.isChecked
+        }
+
+        // Placeholder: switched on once the app can show synced lyrics.
+        settingsAutomixLyrics.isChecked = false
+        settingsAutomixLyrics.isEnabled = false
+        settingsAutomixLyricsHolder.isEnabled = false
+        settingsAutomixLyricsHolder.isClickable = false
+        settingsAutomixLyricsHolder.alpha = 0.5f
+
+        arrayOf(
+            settingsAutomixSubtitle,
+            settingsAutomixArtSubtitle,
+            settingsAutomixMiniArtSubtitle,
+            settingsAutomixLyricsSubtitle
+        ).forEach { it.alpha = 0.6f }
+
+        settingsAutomixModelHolder.setOnClickListener { onAutomixModelClick() }
+        settingsAutomixPerformanceHolder.setOnClickListener { pickAutomixPerformance() }
+        updateAutomixModelRow()
+        updateAutomixPerformanceRow()
+    }
+
+    private fun updateAutomixOptions() = binding.apply {
+        settingsAutomixOptions.beVisibleIf(config.automixEnabled)
+        settingsAutomixSubtitle.setText(
+            if (config.automixEnabled) R.string.automix_enabled_subtitle else R.string.automix_disabled_subtitle
+        )
+    }
+
+    private fun updateAutomixModelRow() {
+        val mb = (AutomixModels.totalBytes / 1_000_000).toInt()
+        binding.settingsAutomixModel.text = when (val state = AutomixModels.state) {
+            is AutomixModels.State.Downloading -> getString(R.string.automix_models_downloading, mb, state.percent)
+            AutomixModels.State.Failed -> getString(R.string.automix_models_failed)
+            AutomixModels.State.Ready -> getString(R.string.automix_model_ready, mb)
+            AutomixModels.State.Missing -> getString(R.string.automix_model_missing, mb)
+        }
+    }
+
+    private fun onAutomixModelClick() {
+        when (AutomixModels.state) {
+            AutomixModels.State.Ready -> {
+                val mb = (AutomixModels.totalBytes / 1_000_000).toInt()
+                ConfirmationDialog(this, getString(R.string.automix_model_delete_warning, mb)) {
+                    AutomixModels.delete(applicationContext)
+                    config.automixEnabled = false
+                    binding.settingsAutomix.isChecked = false
+                    updateAutomixOptions()
+                }
+            }
+
+            is AutomixModels.State.Downloading -> Unit
+            else -> AutomixModels.download(applicationContext)
+        }
+    }
+
+    private fun updateAutomixPerformanceRow() {
+        binding.settingsAutomixPerformance.setText(
+            when (config.automixPerformance) {
+                AUTOMIX_EFFICIENT -> R.string.automix_mode_efficient_short
+                AUTOMIX_PERFORMANCE_MODE -> R.string.automix_mode_performance_short
+                else -> R.string.automix_mode_balanced_short
+            }
+        )
+    }
+
+    private fun pickAutomixPerformance() {
+        val items = arrayListOf(
+            RadioItem(AUTOMIX_EFFICIENT, getString(R.string.automix_mode_efficient)),
+            RadioItem(AUTOMIX_BALANCED, getString(R.string.automix_mode_balanced)),
+            RadioItem(AUTOMIX_PERFORMANCE_MODE, getString(R.string.automix_mode_performance))
+        )
+        RadioGroupDialog(this, items, config.automixPerformance, R.string.automix_performance) {
+            config.automixPerformance = it as Int
+            updateAutomixPerformanceRow()
+            if (it == AUTOMIX_PERFORMANCE_MODE) toast(R.string.automix_performance_warning)
         }
     }
 
