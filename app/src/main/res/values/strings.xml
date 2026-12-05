@@ -405,6 +405,7 @@
     <string name="tc_cx_source">Color source</string>
     <string name="tc_cx_source_album">Album cover</string>
     <string name="tc_cx_source_preset">Preset</string>
+    <string name="tc_cx_colors">Colors used (3 or 4)</string>
     <string name="tc_cx_preset">Preset</string>
     <string name="tc_cx_speed">Speed</string>
     <string name="tc_cx_bias">Bias</string>
@@ -423,9 +424,9 @@
     <string name="tc_adj_con">Contrast</string>
     <string name="tc_adj_hue">Hue shift</string>
     <string name="tc_theme_section">Theme colors</string>
-    <string name="tc_text">Text color</string>
-    <string name="tc_primary">Primary color</string>
-    <string name="tc_second">Second text color</string>
+    <string name="tc_text">Text color (title)</string>
+    <string name="tc_primary">Primary color (buttons, progress)</string>
+    <string name="tc_second">Second text color (artist)</string>
     <string name="tc_auto">Auto</string>
     <string name="tc_custom">Custom</string>
     <string name="tc_palette_section">Colors in use (this song)</string>

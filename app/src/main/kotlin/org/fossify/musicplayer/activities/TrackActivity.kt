@@ -150,7 +150,8 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private var cxCover: Bitmap? = null
     private var cxTrack: Track? = null
 
-    private fun playerText(): Int = cxText ?: getProperTextColor()
+    // Buttons, icons, times and progress use the "primary" theme color. The title uses the text color.
+    private fun playerText(): Int = cxPrimary ?: getProperTextColor()
 
     private fun playerPrimary(): Int = cxPrimary ?: getProperPrimaryColor()
 
@@ -189,7 +190,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private fun applyColorfulXPalette() {
         val view = cxView ?: return
         val song = cxTrack?.let { CxSongs.get(this, CxSongs.key(it)) }
-        val extracted = cxCover?.let { ColorfulX.extractPalette(it) }
+        val extracted = cxCover?.let { ColorfulX.extractPalette(it, config.cxColorCount) }
         val resolved = ColorfulX.resolve(this, extracted, song)
         view.setPalette(resolved.palette)
         cxText = resolved.theme.text
@@ -199,13 +200,13 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     }
 
     private fun applyPlayerColors() {
-        binding.activityTrackTitle.setTextColor(playerText())
+        binding.activityTrackTitle.setTextColor(cxText ?: getProperTextColor())
         binding.activityTrackArtist.applySecondText(playerText(), 0.8f)
         cxSecond?.let {
             binding.activityTrackArtist.setTextColor(it)
             binding.activityTrackArtist.alpha = 1f
         }
-        if (cxText != null) {
+        if (cxPrimary != null) {
             binding.activityTrackProgressCurrent.setTextColor(playerText())
             binding.activityTrackProgressMax.setTextColor(playerText())
             binding.activityTrackSpeed.setTextColor(playerText())

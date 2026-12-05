@@ -169,6 +169,13 @@ class ThemeColorsActivity : SimpleControllerActivity() {
                 build()
             }
         }
+        addClickRow(getString(R.string.tc_cx_colors), cfg.cxColorCount.toString(), null) {
+            val items = arrayListOf(RadioItem(3, "3"), RadioItem(4, "4"))
+            RadioGroupDialog(this, items, cfg.cxColorCount) {
+                cfg.cxColorCount = it as Int
+                build()
+            }
+        }
         if (cfg.cxSourcePreset) {
             addClickRow(getString(R.string.tc_cx_preset), ColorfulX.presetLabel(cfg.cxPreset), null) {
                 val keys = ColorfulX.presets.keys.toList()
@@ -213,7 +220,7 @@ class ThemeColorsActivity : SimpleControllerActivity() {
         addSlider(getString(R.string.tc_adj_con), 0.5f, 1.5f, 0.01f, adj[3], "%.2f") { setAdjust(3, it) }
         addSlider(getString(R.string.tc_adj_hue), -180f, 180f, 1f, adj[4], "%.0f") { setAdjust(4, it) }
 
-        val extracted = cover?.let { ColorfulX.extractPalette(it) }
+        val extracted = cover?.let { ColorfulX.extractPalette(it, cfg.cxColorCount) }
         val resolved = ColorfulX.resolve(this, extracted, currentSong())
 
         addSection(R.string.tc_theme_section)
@@ -270,7 +277,7 @@ class ThemeColorsActivity : SimpleControllerActivity() {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(16), dp(8), dp(16), dp(8))
         }
-        for (i in 0 until minOf(5, shown.size)) {
+        for (i in 0 until minOf(extracted.size, shown.size)) {
             val swatch = View(this).apply {
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.RECTANGLE

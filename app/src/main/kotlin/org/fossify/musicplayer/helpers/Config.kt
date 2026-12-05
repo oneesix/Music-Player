@@ -286,8 +286,12 @@ class Config(context: Context) : BaseConfig(context) {
         set(value) = prefs.edit().putString("cx_preset", value).apply()
 
     var cxRepeat: Boolean
-        get() = prefs.getBoolean("cx_repeat", true)
+        get() = prefs.getBoolean("cx_repeat", false)
         set(value) = prefs.edit().putBoolean("cx_repeat", value).apply()
+
+    var cxColorCount: Int
+        get() = prefs.getInt("cx_color_count", 3).coerceIn(3, 4)
+        set(value) = prefs.edit().putInt("cx_color_count", value.coerceIn(3, 4)).apply()
 
     var cxFreeze: Boolean
         get() = prefs.getBoolean("cx_freeze", false)

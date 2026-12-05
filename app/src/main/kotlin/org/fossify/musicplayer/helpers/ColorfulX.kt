@@ -123,8 +123,8 @@ object ColorfulX {
         return kotlin.math.sqrt(dr * dr + dg * dg + db * db)
     }
 
-    /** Always returns 5 colors. The bitmap has to be a software bitmap. */
-    fun extractPalette(source: Bitmap): List<Int> {
+    /** Returns [count] colors (3 or 4). The bitmap has to be a software bitmap. */
+    fun extractPalette(source: Bitmap, count: Int = 3): List<Int> {
         val small = Bitmap.createScaledBitmap(source, 24, 24, true)
         val buckets = HashMap<Int, IntArray>()
         for (y in 0 until 24) {
@@ -144,16 +144,16 @@ object ColorfulX {
         val out = ArrayList<Int>()
         for (threshold in intArrayOf(60, 40, 25, 0)) {
             for (color in sorted) {
-                if (out.size < 5 && out.none { it == color } && out.all { dist(it, color) > threshold }) {
+                if (out.size < count && out.none { it == color } && out.all { dist(it, color) > threshold }) {
                     out.add(color)
                 }
             }
         }
         if (out.isEmpty()) {
-            return presets.getValue("aurora").toList().take(4) + presets.getValue("aurora")[0]
+            return presets.getValue("aurora").toList().take(count)
         }
         var i = 0
-        while (out.size < 5) {
+        while (out.size < count) {
             out.add(out[i % out.size])
             i++
         }
@@ -207,12 +207,19 @@ object ColorfulX {
         val dark = palette.minByOrNull { lum(it) } ?: avg
         val light = palette.maxByOrNull { lum(it) } ?: avg
         val vivid = palette.maxByOrNull { max(Color.red(it), max(Color.green(it), Color.blue(it))) - min(Color.red(it), min(Color.green(it), Color.blue(it))) } ?: avg
+        val isDark = lum(avg) < 140f
         val text = if (autoText) {
-            if (lum(avg) > 150f) ColorUtils.blendARGB(dark, Color.BLACK, 0.7f) else ColorUtils.blendARGB(light, Color.WHITE, 0.8f)
+            if (isDark) ColorUtils.blendARGB(light, Color.WHITE, 0.75f) else ColorUtils.blendARGB(dark, Color.BLACK, 0.65f)
         } else {
             light
         }
-        return CxTheme(text, vivid, ColorUtils.blendARGB(text, avg, 0.4f))
+        val accent = if (isDark) {
+            ColorUtils.blendARGB(vivid, Color.WHITE, if (lum(vivid) < 150f) 0.55f else 0.2f)
+        } else {
+            ColorUtils.blendARGB(vivid, Color.BLACK, if (lum(vivid) > 110f) 0.5f else 0.15f)
+        }
+        // text = title, primary = buttons, icons and progress bar, second = artist
+        return CxTheme(text, ColorUtils.blendARGB(text, accent, 0.55f), accent)
     }
 
     fun globalAdjust(context: Context): FloatArray {
@@ -223,10 +230,11 @@ object ColorfulX {
     /** The colors a song starts from, before any hand edit. */
     fun basePalette(context: Context, extracted: List<Int>?): List<Int> {
         val cfg = context.config
+        val count = cfg.cxColorCount
         return if (cfg.cxSourcePreset || extracted == null) {
-            presets[cfg.cxPreset]?.toList() ?: presets.getValue("aurora").toList()
+            (presets[cfg.cxPreset]?.toList() ?: presets.getValue("aurora").toList()).take(count)
         } else {
-            extracted
+            extracted.take(count)
         }
     }
 
