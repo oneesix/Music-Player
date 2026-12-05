@@ -13,6 +13,7 @@ import org.fossify.commons.helpers.isRPlus
 import org.fossify.musicplayer.extensions.*
 import org.fossify.musicplayer.helpers.EXTRA_NEXT_MEDIA_ID
 import org.fossify.musicplayer.helpers.SimpleMediaController
+import org.fossify.musicplayer.helpers.startPlayer
 import org.fossify.musicplayer.models.Events
 import org.fossify.musicplayer.models.Track
 import org.fossify.musicplayer.models.toMediaItems
@@ -55,7 +56,7 @@ abstract class SimpleControllerActivity : SimpleActivity(), Player.Listener {
     fun prepareAndPlay(tracks: List<Track>, startIndex: Int = 0, startPositionMs: Long = 0, startActivity: Boolean = false) {
         withPlayer {
             if (startActivity) {
-                startActivity(
+                this@SimpleControllerActivity.startPlayer(
                     Intent(this@SimpleControllerActivity, TrackActivity::class.java)
                 )
             }

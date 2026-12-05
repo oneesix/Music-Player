@@ -24,6 +24,7 @@ import android.view.View
 import android.app.Activity
 import androidx.lifecycle.Lifecycle
 import org.fossify.musicplayer.helpers.WindowAnim
+import org.fossify.musicplayer.helpers.PlayerSnapshot
 import org.fossify.musicplayer.helpers.WindowAnimLog
 import org.fossify.musicplayer.helpers.WindowAnimStyle
 import org.fossify.musicplayer.helpers.WindowTransition
@@ -135,7 +136,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private val binding by viewBinding(ActivityTrackBinding::inflate)
 
     private var windowTransition: WindowTransition? = null
-    private var backActivity: Activity? = null
+    private var backView: ImageView? = null
     private var animatedOpen = false
     private var closeAnimationDone = false
     private var closeAnimationStarted = false
@@ -269,50 +270,52 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         }
     }
 
-    /** The player slides in over the screen it was opened from, with the settings of the window animation. */
+    /**
+     * The player slides in over a picture of the screen it was opened from. That picture is drawn
+     * inside this window, behind the player, and shrinks and blurs while the player comes in.
+     * Everything moves in one window, so there is nothing that can show through or flicker.
+     */
     private fun startOpenAnimation() {
         val style = WindowAnimStyle.from(this)
-        val content = findViewById<View>(android.R.id.content)
-        if (!style.enabled || content == null) {
-            return
-        }
-
-        backActivity = WindowAnim.activityBelow(this)
-        val below = backActivity?.javaClass?.simpleName ?: "none"
-        val attrs = obtainStyledAttributes(intArrayOf(android.R.attr.windowIsTranslucent))
-        val translucent = attrs.getBoolean(0, false)
-        attrs.recycle()
-        if (!translucent) {
-            // Without a see-through window the slide leaves trails and a black screen.
-            WindowAnimLog.add("PLAYER not animated: the window is not see-through (below=$below)")
+        val content = findViewById<ViewGroup>(android.R.id.content)
+        val snapshot = PlayerSnapshot.take()
+        if (!style.enabled || content == null || snapshot == null) {
+            WindowAnimLog.add("PLAYER not animated (enabled=${style.enabled}, picture of the screen=${snapshot != null})")
             return
         }
 
         animatedOpen = true
         overridePendingTransition(0, 0)
-        val back = backActivity?.findViewById<View>(android.R.id.content)
-        val label = "OPEN player from ${WindowAnim.screenLabel} [below=$below, translucent=$translucent]"
-        windowTransition = WindowTransition(this, content, back, true, style, WindowAnim.playerBackdrop(this, backActivity), label) {
+        val back = ImageView(this)
+        back.setImageBitmap(snapshot)
+        back.scaleType = ImageView.ScaleType.FIT_XY
+        content.addView(back, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        backView = back
+
+        val label = "OPEN player from ${WindowAnim.screenLabel}"
+        windowTransition = WindowTransition(this, binding.root, back, true, style, WindowAnim.viewBackdrop(content), label) {
             windowTransition = null
+            back.visibility = View.GONE
         }
         windowTransition?.start()
     }
 
     override fun finish() {
         val style = WindowAnimStyle.from(this)
-        val content = findViewById<View>(android.R.id.content)
-        val canAnimate = style.enabled && content != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        if (!animatedOpen || closeAnimationDone || closeAnimationStarted || !canAnimate) {
+        val content = findViewById<ViewGroup>(android.R.id.content)
+        val back = backView
+        if (!animatedOpen || closeAnimationDone || closeAnimationStarted || !style.enabled ||
+            content == null || back == null || !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        ) {
             super.finish()
             return
         }
 
         closeAnimationStarted = true
         windowTransition?.finishNow()
-        val below = backActivity?.takeIf { !it.isFinishing && !it.isDestroyed }
-        val back = below?.findViewById<View>(android.R.id.content)
-        val label = "CLOSE player back to ${WindowAnim.screenLabel} [below=${below?.javaClass?.simpleName ?: "none"}]"
-        windowTransition = WindowTransition(this, content, back, false, style, WindowAnim.playerBackdrop(this, below), label) {
+        back.visibility = View.VISIBLE
+        val label = "CLOSE player back to ${WindowAnim.screenLabel}"
+        windowTransition = WindowTransition(this, binding.root, back, false, style, WindowAnim.viewBackdrop(content), label) {
             windowTransition = null
             closeAnimationDone = true
             finish()

@@ -6,6 +6,8 @@ import android.animation.ValueAnimator
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.RenderEffect
@@ -15,6 +17,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.PixelCopy
 import android.view.View
 import android.view.ViewOutlineProvider
 import android.view.Window
@@ -607,4 +610,51 @@ fun Dialog.applyPopupAnimation(activity: Activity) {
             }
         }
     })
+}
+
+/** A picture of the screen the player is opened from. The player draws it behind itself, so everything moves in one window. */
+object PlayerSnapshot {
+    var bitmap: Bitmap? = null
+    var takenAt = 0L
+    var busy = false
+
+    fun take(): Bitmap? {
+        val b = bitmap
+        bitmap = null
+        return if (b != null && SystemClock.elapsedRealtime() - takenAt < 4000L) b else null
+    }
+}
+
+/** Opens the player. Before that the current screen is copied, so the player can slide in over it and shrink it. */
+fun Activity.startPlayer(intent: Intent) {
+    val style = WindowAnimStyle.from(this)
+    val view = window.decorView
+    if (!style.enabled || Build.VERSION.SDK_INT < Build.VERSION_CODES.O || PlayerSnapshot.busy ||
+        view.width <= 0 || view.height <= 0 || !view.isAttachedToWindow
+    ) {
+        startActivity(intent)
+        return
+    }
+
+    PlayerSnapshot.busy = true
+    val startedAt = SystemClock.uptimeMillis()
+    val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+    try {
+        PixelCopy.request(window, bitmap, { result ->
+            PlayerSnapshot.busy = false
+            if (result == PixelCopy.SUCCESS) {
+                PlayerSnapshot.bitmap = bitmap
+                PlayerSnapshot.takenAt = SystemClock.elapsedRealtime()
+            }
+            WindowAnimLog.add(
+                "SNAPSHOT of ${WindowAnim.screenLabel} | ${view.width}x${view.height} | " +
+                    "result=${if (result == PixelCopy.SUCCESS) "ok" else result} | ${SystemClock.uptimeMillis() - startedAt}ms"
+            )
+            startActivity(intent)
+        }, Handler(Looper.getMainLooper()))
+    } catch (e: IllegalArgumentException) {
+        PlayerSnapshot.busy = false
+        WindowAnimLog.add("SNAPSHOT failed: ${e.message}")
+        startActivity(intent)
+    }
 }

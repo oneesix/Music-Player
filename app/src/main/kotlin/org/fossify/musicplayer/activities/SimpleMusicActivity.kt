@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.activities
 
+import org.fossify.musicplayer.helpers.startPlayer
 import android.content.Intent
 import androidx.annotation.CallSuper
 import androidx.media3.common.MediaItem
@@ -28,9 +29,7 @@ abstract class SimpleMusicActivity : SimpleControllerActivity(), Player.Listener
             hideKeyboard()
             handleNotificationPermission { granted ->
                 if (granted) {
-                    Intent(this, TrackActivity::class.java).apply {
-                        startActivity(this)
-                    }
+                    startPlayer(Intent(this, TrackActivity::class.java))
                 } else {
                     PermissionRequiredDialog(
                         activity = this,
