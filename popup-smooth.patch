@@ -1,0 +1,126 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt
+index 0132410..e94e07d 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt
+@@ -19,6 +19,7 @@ import android.os.Looper
+ import android.os.SystemClock
+ import android.view.PixelCopy
+ import android.view.View
++import android.view.ViewGroup
+ import android.view.ViewOutlineProvider
+ import android.view.Window
+ import android.view.WindowManager
+@@ -314,7 +315,7 @@ object WindowAnimLog {
+         val s = WindowAnimStyle.from(context)
+         val out = StringBuilder()
+         out.append("Window animation debug\n")
+-        out.append("Code version: stage 2b (player starts after its first frame)\n")
++        out.append("Code version: stage 3 (smooth pop-ups)\n")
+         out.append("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
+         out.append("Settings: enabled=${s.enabled}, blur=${s.blurOn}, keepCorners=${s.keepCorners}, backdrop=${s.backdrop}\n")
+         out.append("Open ${s.openMs}ms ${s.openCurve.joinToString(",")} | Close ${s.closeMs}ms ${s.closeCurve.joinToString(",")} | Pop-up ${s.popupMs}ms\n")
+@@ -584,7 +585,11 @@ fun Activity.runAfterTransition(block: () -> Unit) {
+     runOnUiThread { WindowAnim.afterTransition(block) }
+ }
+ 
+-/** Pop-up look for a dialog: it grows in, the screen below blurs and the dim fades in. */
++/**
++ * Pop-up look for a dialog: it grows in, the screen below blurs and gets dim. The dim is a view of
++ * the screen below (not the window dim, which would have to be changed on every frame), and when the
++ * dialog is gone the dim and the blur fade out smoothly.
++ */
+ fun Dialog.applyPopupAnimation(activity: Activity) {
+     val s = WindowAnimStyle.from(activity)
+     val win = window ?: return
+@@ -593,38 +598,73 @@ fun Dialog.applyPopupAnimation(activity: Activity) {
+     }
+ 
+     WindowAnimLog.add("POPUP over ${WindowAnim.screenLabel} | ${s.popupMs}ms | blur ${if (s.blurOn) "on" else "off"}")
++    val decor = win.decorView
++    val content = activity.findViewById<ViewGroup>(android.R.id.content)
+     win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+     win.setDimAmount(0f)
+-    val decor = win.decorView
+-    val content = activity.findViewById<View>(android.R.id.content)
++
++    val scrim = View(activity)
++    scrim.setBackgroundColor(Color.BLACK)
++    scrim.alpha = 0f
++    content?.addView(scrim, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
++
++    var shown = 0f
++    var lastStep = -1
++    fun showBackground(q: Float) {
++        shown = q
++        scrim.alpha = s.popupDim * q
++        if (s.blurOn && content != null && s.popupBlurPx > 0f) {
++            // The blur only changes in 8 steps, so it is not rebuilt on every frame.
++            val step = Math.round(q * 8f)
++            if (step != lastStep) {
++                lastStep = step
++                WindowAnim.setBlur(content, s.popupBlurPx * step / 8f)
++            }
++        }
++    }
++
+     val interpolator = WindowAnim.interpolator(s.openCurve)
+-    val animator = ValueAnimator.ofFloat(0f, 1f)
+-    animator.duration = s.popupMs
+-    animator.interpolator = LinearInterpolator()
+-    animator.addUpdateListener {
++    decor.scaleX = s.popupSize
++    decor.scaleY = s.popupSize
++    decor.alpha = 0f
++    decor.setLayerType(View.LAYER_TYPE_HARDWARE, null)
++    val open = ValueAnimator.ofFloat(0f, 1f)
++    open.duration = s.popupMs
++    open.interpolator = LinearInterpolator()
++    open.addUpdateListener {
+         val p = interpolator.getInterpolation(it.animatedValue as Float)
+         val q = p.coerceIn(0f, 1f)
+         val scale = s.popupSize + (1f - s.popupSize) * p.coerceAtLeast(0f)
+         decor.scaleX = scale
+         decor.scaleY = scale
+         decor.alpha = q
+-        win.setDimAmount(s.popupDim * q)
+-        if (s.blurOn && content != null) {
+-            WindowAnim.setBlur(content, s.popupBlurPx * q)
+-        }
++        showBackground(q)
+     }
+-    decor.scaleX = s.popupSize
+-    decor.scaleY = s.popupSize
+-    decor.alpha = 0f
+-    animator.start()
++    open.addListener(object : AnimatorListenerAdapter() {
++        override fun onAnimationEnd(animation: Animator) {
++            decor.setLayerType(View.LAYER_TYPE_NONE, null)
++        }
++    })
++    open.start()
++
+     decor.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+         override fun onViewAttachedToWindow(v: View) {}
+ 
+         override fun onViewDetachedFromWindow(v: View) {
+-            animator.cancel()
+-            if (s.blurOn && content != null) {
+-                WindowAnim.setBlur(content, 0f)
+-            }
++            open.cancel()
++            val close = ValueAnimator.ofFloat(shown, 0f)
++            close.duration = s.popupMs
++            close.interpolator = WindowAnim.interpolator(s.closeCurve)
++            close.addUpdateListener { showBackground(it.animatedValue as Float) }
++            close.addListener(object : AnimatorListenerAdapter() {
++                override fun onAnimationEnd(animation: Animator) {
++                    content?.removeView(scrim)
++                    if (s.blurOn && content != null) {
++                        WindowAnim.setBlur(content, 0f)
++                    }
++                }
++            })
++            close.start()
+         }
+     })
+ }
