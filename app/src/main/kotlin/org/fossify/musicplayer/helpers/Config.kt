@@ -142,6 +142,10 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean("bottom_bar_tint_custom_icons", true)
         set(value) = prefs.edit().putBoolean("bottom_bar_tint_custom_icons", value).apply()
 
+    var barLayout: String
+        get() = prefs.getString("bottom_bar_layout", BarLayout.DEFAULT) ?: BarLayout.DEFAULT
+        set(value) = prefs.edit().putString("bottom_bar_layout", value).apply()
+
     fun getBarValue(key: String, default: Int) = prefs.getInt("bottom_bar_$key", default)
 
     fun setBarValue(key: String, value: Int) {
@@ -223,6 +227,7 @@ class Config(context: Context) : BaseConfig(context) {
     fun resetBarValues() {
         val editor = prefs.edit()
         BottomBarStyle.settings.forEach { editor.remove("bottom_bar_${it.key}") }
+        editor.remove("bottom_bar_layout")
         editor.apply()
     }
 

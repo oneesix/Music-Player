@@ -465,8 +465,9 @@ class MainActivity : SimpleMusicActivity() {
 
         if (glass.bottom) {
             val radius = (barStyle ?: BarStyle.from(this)).radius
-            rectOf(6, binding.bottomBars.barMore, radius)?.let { rects.add(it) }
-            rectOf(7, binding.bottomBars.navPill, radius)?.let { rects.add(it) }
+            binding.bottomBars.groupViews().forEachIndexed { index, group ->
+                rectOf(20 + index, group, radius)?.let { rects.add(it) }
+            }
             rectOf(8, binding.bottomBars.currentTrackBar.root, radius)?.let { rects.add(it) }
         }
 
@@ -549,7 +550,7 @@ class MainActivity : SimpleMusicActivity() {
         binding.bottomBars.applyBarStyle(style, selectedNav)
         subPages.forEach { it.applyStyle(style) }
         if (glass.active && glass.bottom) {
-            listOf<View>(binding.bottomBars.barMore, binding.bottomBars.navPill).forEach {
+            binding.bottomBars.groupViews().forEach {
                 it.background = null
                 it.elevation = 0f
             }

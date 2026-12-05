@@ -3,7 +3,10 @@ package org.fossify.musicplayer.activities
 import android.os.Bundle
 import android.widget.SeekBar
 import android.widget.Switch
+import android.view.Gravity
 import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getProperTextColor
@@ -18,6 +21,8 @@ import org.fossify.musicplayer.databinding.ItemBarSectionBinding
 import org.fossify.musicplayer.databinding.ItemBarSettingBinding
 import org.fossify.musicplayer.extensions.config
 import org.fossify.musicplayer.helpers.BarIcons
+import org.fossify.musicplayer.helpers.BarLayout
+import org.fossify.musicplayer.helpers.BarUnit
 import org.fossify.musicplayer.helpers.BarStyle
 import org.fossify.musicplayer.helpers.BottomBarStyle
 import org.fossify.musicplayer.helpers.NAV_LIBRARY
@@ -27,6 +32,10 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
 
     private val binding by viewBinding(ActivityBottomBarSettingsBinding::inflate)
     private var pendingIconId: String? = null
+    private var layoutHolder: LinearLayout? = null
+
+    /** The buttons picked (by their first id) while a new group is being made. Null when nothing is being picked. */
+    private var picked: MutableList<String>? = null
 
     private val pickIcon = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val id = pendingIconId
@@ -73,6 +82,11 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
     private fun buildRows() {
         val holder = binding.barSettingsHolder
         holder.removeAllViews()
+
+        addSection(R.string.bb_group_buttons)
+        val buttonsHolder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        layoutHolder = buttonsHolder
+        holder.addView(buttonsHolder)
 
         var lastGroup = 0
         BottomBarStyle.settings.forEach { setting ->
@@ -139,6 +153,7 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
             setText(R.string.bb_reset_default)
             setOnClickListener {
                 config.resetBarValues()
+                picked = null
                 buildRows()
                 refreshPreview()
             }
@@ -146,5 +161,171 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
         holder.addView(reset)
 
         updateTextColors(holder)
+        renderButtons()
+    }
+
+    private fun itemName(id: String): String {
+        return getString(
+            when (id) {
+                BarLayout.AIKU -> R.string.bb_icon_aiku
+                BarIcons.MORE -> R.string.bb_icon_more
+                BarIcons.HOME -> R.string.bb_icon_home
+                BarIcons.LIBRARY -> R.string.bb_icon_library
+                else -> R.string.bb_icon_search
+            }
+        )
+    }
+
+    private fun currentUnits() = BarLayout.parse(config.barLayout)
+
+    private fun saveUnits(units: List<BarUnit>) {
+        config.barLayout = BarLayout.serialize(units)
+        refreshPreview()
+        renderButtons()
+    }
+
+    /** Hold a single button to start picking, hold a group to split it. */
+    private fun holdUnit(unit: BarUnit) {
+        if (picked != null) {
+            return
+        }
+
+        val first = unit.items.first()
+        when {
+            first == BarLayout.AIKU -> toast(R.string.bb_aiku_no_group)
+            unit.items.size > 1 -> saveUnits(
+                currentUnits().filter { it.items.first() != first } + unit.items.map { BarUnit(listOf(it), unit.pos) }
+            )
+
+            else -> {
+                picked = mutableListOf(first)
+                renderButtons()
+            }
+        }
+    }
+
+    private fun tapUnit(unit: BarUnit) {
+        val list = picked ?: return
+        val first = unit.items.first()
+        when {
+            first == BarLayout.AIKU -> toast(R.string.bb_aiku_no_group)
+            first in list -> {
+                list.remove(first)
+                if (list.isEmpty()) {
+                    picked = null
+                }
+                renderButtons()
+            }
+
+            else -> {
+                val units = currentUnits()
+                val total = units.filter { it.items.first() in list }.sumOf { it.items.size } + unit.items.size
+                if (total > BarLayout.MAX_GROUP) {
+                    toast(R.string.bb_group_max)
+                } else {
+                    list.add(first)
+                    renderButtons()
+                }
+            }
+        }
+    }
+
+    private fun finishGroup() {
+        val list = picked ?: return
+        if (list.size < 2) {
+            toast(R.string.bb_group_select_two)
+            return
+        }
+
+        val units = currentUnits()
+        val chosen = units.filter { it.items.first() in list }
+        val merged = BarUnit(chosen.flatMap { it.items }, chosen.first().pos)
+        picked = null
+        saveUnits(units.filter { it !in chosen } + merged)
+    }
+
+    private fun renderButtons() {
+        val holder = layoutHolder ?: return
+        holder.removeAllViews()
+
+        val density = resources.displayMetrics.density
+        val pad = (16 * density).toInt()
+        val textColor = getProperTextColor()
+        val primary = getProperPrimaryColor()
+        val selecting = picked
+
+        currentUnits().forEach { unit ->
+            val first = unit.items.first()
+            val isPicked = selecting != null && first in selecting
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(pad, pad / 2, pad / 2, pad / 2)
+                if (isPicked) {
+                    setBackgroundColor((primary and 0x00FFFFFF) or 0x33000000)
+                }
+                setOnLongClickListener {
+                    holdUnit(unit)
+                    true
+                }
+                setOnClickListener { tapUnit(unit) }
+            }
+
+            val mark = if (selecting == null || first == BarLayout.AIKU) "" else if (isPicked) "\u2611 " else "\u2610 "
+            row.addView(TextView(this).apply {
+                text = mark + unit.items.joinToString(" + ") { itemName(it) }
+                setTextColor(textColor)
+                textSize = 16f
+                alpha = if (selecting != null && first == BarLayout.AIKU) 0.4f else 1f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+
+            listOf(
+                BarLayout.LEFT to R.string.bb_pos_left,
+                BarLayout.CENTER to R.string.bb_pos_middle,
+                BarLayout.RIGHT to R.string.bb_pos_right,
+            ).forEach { (pos, label) ->
+                row.addView(Button(this).apply {
+                    setText(label)
+                    isAllCaps = false
+                    minWidth = 0
+                    minimumWidth = 0
+                    setPadding(pad / 2, 0, pad / 2, 0)
+                    alpha = if (unit.pos == pos) 1f else 0.45f
+                    setTextColor(if (unit.pos == pos) primary else textColor)
+                    setOnClickListener {
+                        saveUnits(currentUnits().map { if (it.items.first() == first) BarUnit(it.items, pos) else it })
+                    }
+                })
+            }
+            holder.addView(row)
+        }
+
+        if (selecting != null) {
+            val actions = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(pad, 0, pad, 0)
+            }
+            actions.addView(Button(this).apply {
+                setText(R.string.bb_group_done)
+                setOnClickListener { finishGroup() }
+            })
+            actions.addView(Button(this).apply {
+                setText(R.string.bb_group_cancel)
+                setOnClickListener {
+                    picked = null
+                    renderButtons()
+                }
+            })
+            holder.addView(actions)
+        }
+
+        holder.addView(TextView(this).apply {
+            setText(R.string.bb_group_hint)
+            setTextColor(textColor)
+            alpha = 0.6f
+            textSize = 13f
+            setPadding(pad, pad / 2, pad, pad / 2)
+        })
     }
 }

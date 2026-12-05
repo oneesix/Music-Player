@@ -38,6 +38,8 @@ const val NAV_HOME = 0
 const val NAV_LIBRARY = 1
 const val NAV_SEARCH = 2
 
+const val BAR_GROUP_TAG = "bar_group"
+
 class BarSetting(
     val key: String,
     @StringRes val label: Int,
@@ -298,43 +300,66 @@ fun ViewBottomBarsBinding.applyBarStyle(style: BarStyle, selectedNav: Int?) {
         root.layoutParams = it
     }
 
-    val circlePadding = max(0, (style.height - style.iconSize) / 2)
     /* Aiku takes the place of the back button; unless the size is set, it is as big as the 3 dots button */
     barAiku.applyAiku(style.height, style.gap)
-    listOf(barMore to BarIcons.MORE).forEach { (view, id) ->
-        view.layoutParams = LinearLayout.LayoutParams(style.height, style.height)
-        view.background = style.backgroundDrawable(context)
-        style.applyShadow(view)
-        view.scaleType = ImageView.ScaleType.FIT_CENTER
-        view.setPadding(circlePadding, circlePadding, circlePadding, circlePadding)
-        view.setImageDrawable(BarIcons.icon(context, id, textColor))
-    }
 
     val pillPadding = style.padding / 2
-    navPill.layoutParams = LinearLayout.LayoutParams(style.pillWidth, style.height)
-    navPill.background = style.backgroundDrawable(context)
-    style.applyShadow(navPill)
-    navPill.setPadding(pillPadding, pillPadding, pillPadding, pillPadding)
-
     val itemWidth = (style.pillWidth - 2 * pillPadding) / 3
     val itemHeight = style.height - 2 * pillPadding
-    val paddingH = max(0, (itemWidth - style.iconSize) / 2)
-    val paddingV = max(0, (itemHeight - style.iconSize) / 2)
-    listOf(
+    val icons = listOf(
+        Triple(barMore, BarIcons.MORE, -1),
         Triple(navHome, BarIcons.HOME, NAV_HOME),
         Triple(navLibrary, BarIcons.LIBRARY, NAV_LIBRARY),
         Triple(navSearch, BarIcons.SEARCH, NAV_SEARCH),
-    ).forEach { (view, id, nav) ->
-        val selected = nav == selectedNav
-        view.scaleType = ImageView.ScaleType.FIT_CENTER
-        view.setPadding(paddingH, paddingV, paddingH, paddingV)
-        view.setImageDrawable(BarIcons.icon(context, id, textColor))
-        view.alpha = if (selected) 1f else 0.6f
-        view.background = if (selected) {
-            style.highlightDrawable(textColor, max(0f, style.radius - pillPadding))
-        } else {
-            null
+    ).associateBy { it.second }
+
+    /* Take the bar apart, then build the groups of the saved layout on the left, middle and right side */
+    groupViews().forEach { (it as ViewGroup).removeAllViews() }
+    val zones = listOf(barZoneLeft, barZoneCenter, barZoneRight)
+    zones.forEach { it.removeAllViews() }
+
+    BarLayout.parse(context.config.barLayout).forEach { unit ->
+        val zone = zones[unit.pos]
+        val before = if (zone.childCount > 0) style.gap else 0
+
+        if (unit.items.first() == BarLayout.AIKU) {
+            val size = barAiku.layoutParams
+            barAiku.layoutParams = LinearLayout.LayoutParams(size.width, size.height).apply { marginStart = before }
+            zone.addView(barAiku)
+            return@forEach
         }
+
+        val count = unit.items.size
+        val groupWidth = if (count == 1) style.height else itemWidth * count + 2 * pillPadding
+        val width = if (count == 1) style.height - 2 * pillPadding else itemWidth
+        val paddingH = max(0, (width - style.iconSize) / 2)
+        val paddingV = max(0, (itemHeight - style.iconSize) / 2)
+
+        val group = LinearLayout(context).apply {
+            tag = BAR_GROUP_TAG
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(groupWidth, style.height).apply { marginStart = before }
+            background = style.backgroundDrawable(context)
+            setPadding(pillPadding, pillPadding, pillPadding, pillPadding)
+        }
+        style.applyShadow(group)
+
+        unit.items.forEach { id ->
+            val (view, iconId, nav) = icons.getValue(id)
+            val selected = nav >= 0 && nav == selectedNav
+            view.layoutParams = LinearLayout.LayoutParams(width, itemHeight)
+            view.scaleType = ImageView.ScaleType.FIT_CENTER
+            view.setPadding(paddingH, paddingV, paddingH, paddingV)
+            view.setImageDrawable(BarIcons.icon(context, iconId, textColor))
+            view.alpha = if (nav < 0 || selected) 1f else 0.6f
+            view.background = if (selected) {
+                style.highlightDrawable(textColor, max(0f, style.radius - pillPadding))
+            } else {
+                null
+            }
+            group.addView(view)
+        }
+        zone.addView(group)
     }
 
     currentTrackBar.root.applyStyle(style)
@@ -401,4 +426,11 @@ fun Context.showBarMenu(anchor: View, items: List<Pair<String, () -> Unit>>, che
         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
     )
     popup.showAsDropDown(anchor, 0, -(anchor.height + container.measuredHeight))
+}
+
+/** The rounded containers that hold the buttons of the bottom bar (one for every single button or group). */
+fun ViewBottomBarsBinding.groupViews(): List<View> {
+    return listOf(barZoneLeft, barZoneCenter, barZoneRight).flatMap { zone ->
+        (0 until zone.childCount).map { zone.getChildAt(it) }
+    }.filter { it.tag == BAR_GROUP_TAG }
 }
