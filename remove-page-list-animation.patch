@@ -1,0 +1,65 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt
+index 16b4a97..046cfe4 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt
+@@ -78,10 +78,6 @@ class AlbumsPageView(
+                 }.apply {
+                     binding.albumsList.adapter = this
+                 }
+-
+-                if (host.areSystemAnimationsEnabled) {
+-                    binding.albumsList.scheduleLayoutAnimation()
+-                }
+             }
+         }
+     }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/TracksPageView.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/TracksPageView.kt
+index 5ce28c7..b14423a 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/TracksPageView.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/TracksPageView.kt
+@@ -260,10 +260,6 @@ class TracksPageView(
+                         }.apply {
+                             binding.tracksList.adapter = this
+                         }
+-
+-                        if (host.areSystemAnimationsEnabled) {
+-                            binding.tracksList.scheduleLayoutAnimation()
+-                        }
+                     } else {
+                         (currAdapter as TracksHeaderAdapter).updateItems(listItems)
+                     }
+@@ -282,10 +278,6 @@ class TracksPageView(
+                         }.apply {
+                             binding.tracksList.adapter = this
+                         }
+-
+-                        if (host.areSystemAnimationsEnabled) {
+-                            binding.tracksList.scheduleLayoutAnimation()
+-                        }
+                     } else {
+                         (currAdapter as TracksAdapter).updateItems(tracks)
+                     }
+diff --git a/app/src/main/res/layout/view_albums_page.xml b/app/src/main/res/layout/view_albums_page.xml
+index a92e6f0..dd89e7b 100644
+--- a/app/src/main/res/layout/view_albums_page.xml
++++ b/app/src/main/res/layout/view_albums_page.xml
+@@ -14,7 +14,6 @@
+             android:layout_width="match_parent"
+             android:layout_height="match_parent"
+             android:clipToPadding="false"
+-            android:layoutAnimation="@anim/layout_animation"
+             app:layoutManager="org.fossify.commons.views.MyLinearLayoutManager" />
+ 
+     </com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller>
+diff --git a/app/src/main/res/layout/view_tracks_page.xml b/app/src/main/res/layout/view_tracks_page.xml
+index d1ae5ab..328a10f 100644
+--- a/app/src/main/res/layout/view_tracks_page.xml
++++ b/app/src/main/res/layout/view_tracks_page.xml
+@@ -22,7 +22,6 @@
+             android:layout_width="match_parent"
+             android:layout_height="match_parent"
+             android:clipToPadding="false"
+-            android:layoutAnimation="@anim/layout_animation"
+             app:layoutManager="org.fossify.commons.views.MyLinearLayoutManager" />
+ 
+     </com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller>
