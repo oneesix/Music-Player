@@ -347,6 +347,8 @@ private class AikuBubble(private val anchor: View) {
         }
 
         val text = TextView(context).apply {
+            /* without layout params, setText() fails with a NullPointerException once the view has been measured */
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, cfg.bubbleTextSp)
             setTextColor(tint)
             setSingleLine()
