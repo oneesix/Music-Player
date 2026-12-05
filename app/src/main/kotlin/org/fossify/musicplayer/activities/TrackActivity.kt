@@ -293,7 +293,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         backView = back
 
         val label = "OPEN player from ${WindowAnim.screenLabel}"
-        windowTransition = WindowTransition(this, binding.root, back, true, style, WindowAnim.viewBackdrop(content), label) {
+        windowTransition = WindowTransition(this, binding.root, back, true, style, WindowAnim.viewBackdrop(content), label, waitForFirstFrame = true) {
             windowTransition = null
             back.visibility = View.GONE
         }
