@@ -60,6 +60,9 @@ object WindowAnim {
 
     const val CURVE_CUSTOM = 6
 
+    /** A new page waits at most this long for its list before it slides in. */
+    const val PAGE_WAIT_MS = 150L
+
     class Curve(@StringRes val label: Int, val x1: Float, val y1: Float, val x2: Float, val y2: Float)
 
     val curves = listOf(

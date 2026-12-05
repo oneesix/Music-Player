@@ -1,6 +1,5 @@
 package org.fossify.musicplayer.views
 
-import org.fossify.musicplayer.helpers.runAfterTransition
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -206,6 +205,23 @@ class TracksPageView(
         }
     }
 
+    private var contentReady = false
+    private var readyCallback: (() -> Unit)? = null
+
+    override fun whenContentReady(onReady: () -> Unit) {
+        if (contentReady) {
+            onReady()
+        } else {
+            readyCallback = onReady
+        }
+    }
+
+    private fun markContentReady() {
+        contentReady = true
+        readyCallback?.invoke()
+        readyCallback = null
+    }
+
     private fun refreshTracks() {
         if (folder != null) {
             binding.tracksPlaceholder2.beGone()
@@ -251,7 +267,7 @@ class TracksPageView(
                 }
             }
 
-            host.runAfterTransition {
+            host.runOnUiThread {
                 if (sourceType == TYPE_ALBUM) {
                     val currAdapter = binding.tracksList.adapter
                     if (currAdapter == null) {
@@ -282,6 +298,7 @@ class TracksPageView(
                         (currAdapter as TracksAdapter).updateItems(tracks)
                     }
                 }
+                markContentReady()
             }
         }
     }

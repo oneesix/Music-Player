@@ -7,6 +7,10 @@ import android.graphics.drawable.ColorDrawable
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.core.view.doOnPreDraw
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -77,6 +81,7 @@ class MainActivity : SimpleMusicActivity() {
     private var mainQuery = ""
     private val subPages = ArrayList<SubPageView>()
     private var windowTransition: WindowTransition? = null
+    private var pendingOpen: (() -> Unit)? = null
 
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
@@ -875,6 +880,7 @@ class MainActivity : SimpleMusicActivity() {
 
     private fun pushSubPage(page: SubPageView) {
         hideKeyboard()
+        pendingOpen?.invoke()
         windowTransition?.finishNow()
         val style = WindowAnimStyle.from(this)
         val back: View? = if (style.enabled) subPages.lastOrNull() ?: mainBackView() else null
@@ -896,17 +902,33 @@ class MainActivity : SimpleMusicActivity() {
         if (back != null) {
             // Keep the screen below visible while the page slides in over it.
             back.visibility = View.VISIBLE
-            windowTransition = WindowTransition(this, page, back, true, style, pageBackdrop(), "OPEN ${pageName(page)} over $from") {
-                windowTransition = null
-                if (back is SubPageView) {
-                    if (subPages.lastOrNull() !== back) {
-                        back.beGone()
+
+            // The page waits for its list (but only a moment), so it slides in with its content already there.
+            page.visibility = View.INVISIBLE
+            var begun = false
+            val pushedAt = SystemClock.uptimeMillis()
+            val begin: (String) -> Unit = { reason ->
+                if (!begun) {
+                    begun = true
+                    pendingOpen = null
+                    WindowAnimLog.add("PAGE ${pageName(page)} slide starts after ${SystemClock.uptimeMillis() - pushedAt}ms ($reason)")
+                    page.visibility = View.VISIBLE
+                    windowTransition = WindowTransition(this, page, back, true, style, pageBackdrop(), "OPEN ${pageName(page)} over $from") {
+                        windowTransition = null
+                        if (back is SubPageView) {
+                            if (subPages.lastOrNull() !== back) {
+                                back.beGone()
+                            }
+                        } else {
+                            updateMainContentVisibility()
+                        }
                     }
-                } else {
-                    updateMainContentVisibility()
+                    windowTransition?.start()
                 }
             }
-            windowTransition?.start()
+            pendingOpen = { begin("another action came first") }
+            page.whenContentReady { page.doOnPreDraw { begin("content ready") } }
+            Handler(Looper.getMainLooper()).postDelayed({ begin("timeout") }, WindowAnim.PAGE_WAIT_MS)
         }
     }
 
@@ -916,6 +938,7 @@ class MainActivity : SimpleMusicActivity() {
         }
 
         hideKeyboard()
+        pendingOpen?.invoke()
         windowTransition?.finishNow()
         val page = subPages.last()
         if (page.isSearchActive) {

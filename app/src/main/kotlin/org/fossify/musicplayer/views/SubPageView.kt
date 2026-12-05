@@ -20,6 +20,11 @@ abstract class SubPageView(context: Context) : RelativeLayout(context) {
     /** Return true if the back press was used up by the page (for example closing search). */
     open fun consumeBack(): Boolean = false
 
+    /** Calls [onReady] once the first content of the page is in place. Pages with nothing to load call it at once. */
+    open fun whenContentReady(onReady: () -> Unit) {
+        onReady()
+    }
+
     /** Text shown in the middle of the top bar. */
     open val title: String = ""
 

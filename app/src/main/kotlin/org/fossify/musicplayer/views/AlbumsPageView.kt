@@ -1,6 +1,5 @@
 package org.fossify.musicplayer.views
 
-import org.fossify.musicplayer.helpers.runAfterTransition
 import android.view.LayoutInflater
 import android.view.View
 import org.fossify.commons.dialogs.PermissionRequiredDialog
@@ -39,6 +38,23 @@ class AlbumsPageView(
         loadItems()
     }
 
+    private var contentReady = false
+    private var readyCallback: (() -> Unit)? = null
+
+    override fun whenContentReady(onReady: () -> Unit) {
+        if (contentReady) {
+            onReady()
+        } else {
+            readyCallback = onReady
+        }
+    }
+
+    private fun markContentReady() {
+        contentReady = true
+        readyCallback?.invoke()
+        readyCallback = null
+    }
+
     private fun loadItems() {
         ensureBackgroundThread {
             val albums = host.audioHelper.getArtistAlbums(artist.id)
@@ -56,7 +72,7 @@ class AlbumsPageView(
             listItems.add(AlbumSection(tracksSectionLabel))
             listItems.addAll(albumTracks)
 
-            host.runAfterTransition {
+            host.runOnUiThread {
                 AlbumsTracksAdapter(host, listItems, binding.albumsList) {
                     host.hideKeyboard()
                     if (it is Album) {
@@ -78,6 +94,7 @@ class AlbumsPageView(
                 }.apply {
                     binding.albumsList.adapter = this
                 }
+                markContentReady()
             }
         }
     }
