@@ -175,6 +175,10 @@
     <string name="wa_popup_dim">Dim</string>
     <string name="wa_popup_size">Start size</string>
     <string name="wa_preview_play">Preview</string>
+    <string name="wa_copy_debug">Copy debug</string>
+    <string name="wa_clear_debug">Clear debug</string>
+    <string name="wa_debug_copied">Debug info copied</string>
+    <string name="wa_debug_cleared">Debug info cleared</string>
     <string name="wa_preview_back">Library</string>
     <string name="wa_preview_front">Album</string>
     <string name="hz_title">Haze blur</string>

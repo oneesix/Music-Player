@@ -1,5 +1,8 @@
 package org.fossify.musicplayer.activities
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -14,6 +17,7 @@ import org.fossify.commons.dialogs.RadioGroupDialog
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.commons.extensions.getProperPrimaryColor
 import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.toast
 import org.fossify.commons.extensions.updateTextColors
 import org.fossify.commons.extensions.viewBinding
 import org.fossify.commons.helpers.NavigationIcon
@@ -25,6 +29,7 @@ import org.fossify.musicplayer.databinding.ItemBarSettingBinding
 import org.fossify.musicplayer.extensions.config
 import org.fossify.musicplayer.helpers.GlassSetting
 import org.fossify.musicplayer.helpers.WindowAnim
+import org.fossify.musicplayer.helpers.WindowAnimLog
 import org.fossify.musicplayer.helpers.WindowAnimStyle
 import org.fossify.musicplayer.helpers.WindowTransition
 
@@ -41,6 +46,7 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
         setupEdgeToEdge(padBottomSystem = listOf(binding.waSettingsScrollview))
         setupMaterialScrollListener(binding.waSettingsScrollview, binding.waSettingsAppbar)
         binding.waPreviewPlay.setOnClickListener { playPreview() }
+        binding.waCopyDebug.setOnClickListener { copyDebug() }
         buildRows()
     }
 
@@ -55,6 +61,12 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
         handler.removeCallbacksAndMessages(null)
         previewTransition?.finishNow()
         binding.waPreviewFront.visibility = View.INVISIBLE
+    }
+
+    private fun copyDebug() {
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.wa_title), WindowAnimLog.dump(this)))
+        toast(R.string.wa_debug_copied)
     }
 
     private fun applyPreviewColors() {
@@ -75,9 +87,9 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
         val back = binding.waPreviewBack
         val host = binding.waPreviewHolder
         front.visibility = View.VISIBLE
-        previewTransition = WindowTransition(this, front, back, true, style, WindowAnim.viewBackdrop(host)) {
+        previewTransition = WindowTransition(this, front, back, true, style, WindowAnim.viewBackdrop(host), "PREVIEW open") {
             handler.postDelayed({
-                previewTransition = WindowTransition(this, front, back, false, style, WindowAnim.viewBackdrop(host)) {
+                previewTransition = WindowTransition(this, front, back, false, style, WindowAnim.viewBackdrop(host), "PREVIEW close") {
                     front.visibility = View.INVISIBLE
                     previewTransition = null
                 }
@@ -132,6 +144,15 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
             }
         }
         holder.addView(reset)
+
+        val clearDebug = Button(this).apply {
+            setText(R.string.wa_clear_debug)
+            setOnClickListener {
+                WindowAnimLog.clear()
+                toast(R.string.wa_debug_cleared)
+            }
+        }
+        holder.addView(clearDebug)
 
         updateTextColors(holder)
     }

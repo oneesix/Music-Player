@@ -24,6 +24,7 @@ import android.view.View
 import android.app.Activity
 import androidx.lifecycle.Lifecycle
 import org.fossify.musicplayer.helpers.WindowAnim
+import org.fossify.musicplayer.helpers.WindowAnimLog
 import org.fossify.musicplayer.helpers.WindowAnimStyle
 import org.fossify.musicplayer.helpers.WindowTransition
 import android.view.ViewGroup
@@ -135,6 +136,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     private var windowTransition: WindowTransition? = null
     private var backActivity: Activity? = null
+    private var animatedOpen = false
     private var closeAnimationDone = false
     private var closeAnimationStarted = false
 
@@ -274,10 +276,22 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             return
         }
 
-        overridePendingTransition(0, 0)
         backActivity = WindowAnim.activityBelow(this)
+        val below = backActivity?.javaClass?.simpleName ?: "none"
+        val attrs = obtainStyledAttributes(intArrayOf(android.R.attr.windowIsTranslucent))
+        val translucent = attrs.getBoolean(0, false)
+        attrs.recycle()
+        if (!translucent) {
+            // Without a see-through window the slide leaves trails and a black screen.
+            WindowAnimLog.add("PLAYER not animated: the window is not see-through (below=$below)")
+            return
+        }
+
+        animatedOpen = true
+        overridePendingTransition(0, 0)
         val back = backActivity?.findViewById<View>(android.R.id.content)
-        windowTransition = WindowTransition(this, content, back, true, style, WindowAnim.playerBackdrop(this, backActivity)) {
+        val label = "OPEN player from ${WindowAnim.screenLabel} [below=$below, translucent=$translucent]"
+        windowTransition = WindowTransition(this, content, back, true, style, WindowAnim.playerBackdrop(this, backActivity), label) {
             windowTransition = null
         }
         windowTransition?.start()
@@ -287,7 +301,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         val style = WindowAnimStyle.from(this)
         val content = findViewById<View>(android.R.id.content)
         val canAnimate = style.enabled && content != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        if (closeAnimationDone || closeAnimationStarted || !canAnimate) {
+        if (!animatedOpen || closeAnimationDone || closeAnimationStarted || !canAnimate) {
             super.finish()
             return
         }
@@ -296,7 +310,8 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         windowTransition?.finishNow()
         val below = backActivity?.takeIf { !it.isFinishing && !it.isDestroyed }
         val back = below?.findViewById<View>(android.R.id.content)
-        windowTransition = WindowTransition(this, content, back, false, style, WindowAnim.playerBackdrop(this, below)) {
+        val label = "CLOSE player back to ${WindowAnim.screenLabel} [below=${below?.javaClass?.simpleName ?: "none"}]"
+        windowTransition = WindowTransition(this, content, back, false, style, WindowAnim.playerBackdrop(this, below), label) {
             windowTransition = null
             closeAnimationDone = true
             finish()

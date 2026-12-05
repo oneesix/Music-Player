@@ -6,6 +6,12 @@
         <item name="bottomSheetStyle">@style/CustomBottomSheetStyle</item>
     </style>
 
+    <!-- The player window must really be see-through, or its slide animation leaves trails and a black screen. -->
+    <style name="PlayerWindowTheme" parent="TranslucentTheme">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+    </style>
+
     <style name="CustomBottomSheetStyle" parent="Widget.Design.BottomSheet.Modal">
         <item name="android:background">@android:color/transparent</item>
     </style>

@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.views
 
+import org.fossify.musicplayer.helpers.runAfterTransition
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -250,7 +251,7 @@ class TracksPageView(
                 }
             }
 
-            host.runOnUiThread {
+            host.runAfterTransition {
                 if (sourceType == TYPE_ALBUM) {
                     val currAdapter = binding.tracksList.adapter
                     if (currAdapter == null) {

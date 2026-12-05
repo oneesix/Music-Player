@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.views
 
+import org.fossify.musicplayer.helpers.runAfterTransition
 import android.view.LayoutInflater
 import android.view.View
 import org.fossify.commons.dialogs.PermissionRequiredDialog
@@ -55,7 +56,7 @@ class AlbumsPageView(
             listItems.add(AlbumSection(tracksSectionLabel))
             listItems.addAll(albumTracks)
 
-            host.runOnUiThread {
+            host.runAfterTransition {
                 AlbumsTracksAdapter(host, listItems, binding.albumsList) {
                     host.hideKeyboard()
                     if (it is Album) {

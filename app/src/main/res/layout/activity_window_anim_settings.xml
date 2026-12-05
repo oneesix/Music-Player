@@ -65,13 +65,28 @@
 
         </FrameLayout>
 
-        <Button
-            android:id="@+id/wa_preview_play"
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/activity_margin"
             android:layout_marginEnd="@dimen/activity_margin"
-            android:text="@string/wa_preview_play" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/wa_preview_play"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/wa_preview_play" />
+
+            <Button
+                android:id="@+id/wa_copy_debug"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/wa_copy_debug" />
+
+        </LinearLayout>
 
         <androidx.core.widget.NestedScrollView
             android:id="@+id/wa_settings_scrollview"

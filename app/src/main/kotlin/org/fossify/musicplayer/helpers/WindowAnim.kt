@@ -28,6 +28,9 @@ import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.musicplayer.R
 import org.fossify.musicplayer.extensions.config
 import java.lang.ref.WeakReference
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Settings of the window animation (Settings - Appearance - Window animation). Stored as "wanim_<key>". */
 object WindowAnim {
@@ -132,6 +135,34 @@ object WindowAnim {
         view.setRenderEffect(
             if (radius > 0.5f) RenderEffect.createBlurEffect(radius, radius, Shader.TileMode.CLAMP) else null
         )
+    }
+
+    /** What the main screen shows right now, for the debug log. */
+    var screenLabel = "library"
+
+    private var running = 0
+    private val pending = ArrayList<() -> Unit>()
+
+    fun transitionStarted() {
+        running++
+    }
+
+    fun transitionEnded() {
+        running = (running - 1).coerceAtLeast(0)
+        if (running == 0 && pending.isNotEmpty()) {
+            val list = ArrayList(pending)
+            pending.clear()
+            list.forEach { it() }
+        }
+    }
+
+    /** Runs [block] now, or when the running window animation ends, so loading a list does not compete with the slide. */
+    fun afterTransition(block: () -> Unit) {
+        if (running == 0) {
+            block()
+        } else {
+            pending.add(block)
+        }
     }
 
     private var pausedActivity: WeakReference<Activity>? = null
@@ -241,9 +272,51 @@ internal class RoundOutline : ViewOutlineProvider() {
     }
 }
 
+/** The last window animation events, so they can be copied from the settings and sent for a check. */
+object WindowAnimLog {
+    private val lines = ArrayList<String>()
+    private val format = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
+    @Synchronized
+    fun add(text: String) {
+        lines.add("${format.format(Date())}  $text")
+        while (lines.size > 150) {
+            lines.removeAt(0)
+        }
+    }
+
+    @Synchronized
+    fun clear() {
+        lines.clear()
+    }
+
+    @Synchronized
+    fun count() = lines.size
+
+    @Synchronized
+    fun dump(context: Context): String {
+        val s = WindowAnimStyle.from(context)
+        val out = StringBuilder()
+        out.append("Window animation debug\n")
+        out.append("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
+        out.append("Settings: enabled=${s.enabled}, blur=${s.blurOn}, keepCorners=${s.keepCorners}, backdrop=${s.backdrop}\n")
+        out.append("Open ${s.openMs}ms ${s.openCurve.joinToString(",")} | Close ${s.closeMs}ms ${s.closeCurve.joinToString(",")} | Pop-up ${s.popupMs}ms\n")
+        out.append("New window: start ${s.startSize}, radius ${s.radiusPx}px, shadow ${s.shadowPx}px\n")
+        out.append("Back window: size ${s.backSize}, shift ${s.backShift}, blur ${s.backBlurPx}px\n")
+        out.append("Pop-up: blur ${s.popupBlurPx}px, dim ${s.popupDim}, start ${s.popupSize}\n\n")
+        if (lines.isEmpty()) {
+            out.append("(no events yet)")
+        } else {
+            lines.forEach { out.append(it).append('\n') }
+        }
+        return out.toString()
+    }
+}
+
 /**
  * Opens or closes one window: [front] slides in from the right (or back out) and the window
  * below it, [back], shrinks, shifts left and blurs. Call [start] once. [onEnd] runs when it is over.
+ * [label] only names the event in the debug log.
  */
 class WindowTransition(
     private val context: Context,
@@ -251,7 +324,8 @@ class WindowTransition(
     private val back: View?,
     private val opening: Boolean,
     private val style: WindowAnimStyle,
-    private val backdrop: ((Int) -> (() -> Unit))? = null,
+    private val backdrop: ((Int) -> (() -> Unit))?,
+    private val label: String,
     private val onEnd: () -> Unit,
 ) {
     private val frontOutline = RoundOutline()
@@ -260,22 +334,35 @@ class WindowTransition(
     private val oldFrontProvider = front.outlineProvider
     private val oldFrontClip = front.clipToOutline
     private val oldFrontElevation = front.elevation
+    private val oldFrontLayer = front.layerType
     private val oldBackProvider = back?.outlineProvider
     private val oldBackClip = back?.clipToOutline ?: false
+    private val oldBackLayer = back?.layerType ?: View.LAYER_TYPE_NONE
+    private val createdAt = SystemClock.uptimeMillis()
+    private val plannedMs = if (opening) style.openMs else style.closeMs
     private var animator: ValueAnimator? = null
     private var restoreBackdrop: (() -> Unit)? = null
+    private var started = false
     private var done = false
+    private var interrupted = false
+    private var beganAt = 0L
+    private var lastFrameAt = 0L
+    private var frames = 0
+    private var slowFrames = 0
+    private var worstGap = 0L
+    private var lastBlurStep = -1
 
     fun start() {
-        front.doOnPreDraw {
-            if (!done) {
-                begin()
-            }
+        if (started || done) {
+            return
         }
 
+        started = true
+        WindowAnim.transitionStarted()
+        begin()
+
         // If the window never draws (for example the app is in the background), do not get stuck.
-        val duration = if (opening) style.openMs else style.closeMs
-        Handler(Looper.getMainLooper()).postDelayed({ finishNow() }, duration + 800L)
+        Handler(Looper.getMainLooper()).postDelayed({ finishNow() }, plannedMs + 800L)
     }
 
     /** Jumps to the end state, for example when another window opens before this one is finished. */
@@ -286,6 +373,7 @@ class WindowTransition(
 
         val a = animator
         if (a != null) {
+            interrupted = true
             a.end()
         } else {
             complete()
@@ -301,16 +389,43 @@ class WindowTransition(
         }
     }
 
+    private fun describe(view: View?): String {
+        if (view == null) {
+            return "none"
+        }
+
+        val visibility = when (view.visibility) {
+            View.VISIBLE -> "visible"
+            View.INVISIBLE -> "invisible"
+            else -> "gone"
+        }
+        return "${view.javaClass.simpleName} ${view.width}x${view.height} $visibility alpha=${view.alpha}"
+    }
+
+    private fun frontWidth(): Float {
+        val own = front.width
+        if (own > 0) {
+            return own.toFloat()
+        }
+
+        val parent = (front.parent as? View)?.width ?: 0
+        return if (parent > 0) parent.toFloat() else context.resources.displayMetrics.widthPixels.toFloat()
+    }
+
     private fun begin() {
+        beganAt = SystemClock.uptimeMillis()
         if (!frontHadBackground) {
             front.setBackgroundColor(context.getProperBackgroundColor())
         }
 
         front.outlineProvider = frontOutline
         front.clipToOutline = true
+        // The moving windows are drawn once as a flat image, so the slide stays smooth.
+        front.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         back?.let {
             it.outlineProvider = backOutline
             it.clipToOutline = true
+            it.setLayerType(View.LAYER_TYPE_HARDWARE, null)
         }
 
         restoreBackdrop = backdrop?.invoke(backdropColor())
@@ -318,9 +433,22 @@ class WindowTransition(
 
         val interpolator = WindowAnim.interpolator(if (opening) style.openCurve else style.closeCurve)
         val a = ValueAnimator.ofFloat(0f, 1f)
-        a.duration = if (opening) style.openMs else style.closeMs
+        a.duration = plannedMs
         a.interpolator = LinearInterpolator()
         a.addUpdateListener {
+            val now = SystemClock.uptimeMillis()
+            if (lastFrameAt != 0L) {
+                val gap = now - lastFrameAt
+                if (gap > worstGap) {
+                    worstGap = gap
+                }
+                if (gap > 24L) {
+                    slowFrames++
+                }
+            }
+            lastFrameAt = now
+            frames++
+
             val c = interpolator.getInterpolation(it.animatedValue as Float)
             update(if (opening) c else 1f - c)
         }
@@ -330,6 +458,10 @@ class WindowTransition(
             }
         })
         animator = a
+        WindowAnimLog.add(
+            "START $label | planned ${plannedMs}ms | waited ${beganAt - createdAt}ms | " +
+                "front ${describe(front)} | back ${describe(back)}"
+        )
         a.start()
     }
 
@@ -338,7 +470,7 @@ class WindowTransition(
         val q = p.coerceAtLeast(0f)
         val full = p.coerceIn(0f, 1f)
 
-        front.translationX = (1f - p) * front.width
+        front.translationX = (1f - p) * frontWidth()
         val scale = style.startSize + (1f - style.startSize) * q
         front.scaleX = scale
         front.scaleY = scale
@@ -353,8 +485,13 @@ class WindowTransition(
             it.translationX = -style.backShift * it.width * full
             backOutline.radius = style.radiusPx * full
             it.invalidateOutline()
-            if (style.blurOn) {
-                WindowAnim.setBlur(it, style.backBlurPx * full)
+            if (style.blurOn && style.backBlurPx > 0f) {
+                // A new blur costs a lot, so it only changes in 8 steps, not on every frame.
+                val step = Math.round(full * 8f)
+                if (step != lastBlurStep) {
+                    lastBlurStep = step
+                    WindowAnim.setBlur(it, style.backBlurPx * step / 8f)
+                }
             }
         }
     }
@@ -369,6 +506,7 @@ class WindowTransition(
         front.scaleX = 1f
         front.scaleY = 1f
         front.elevation = oldFrontElevation
+        front.setLayerType(oldFrontLayer, null)
         if (opening && style.keepCorners) {
             frontOutline.radius = style.radiusPx
             front.invalidateOutline()
@@ -386,14 +524,31 @@ class WindowTransition(
             it.translationX = 0f
             it.outlineProvider = oldBackProvider
             it.clipToOutline = oldBackClip
+            it.setLayerType(oldBackLayer, null)
             if (style.blurOn) {
                 WindowAnim.setBlur(it, 0f)
             }
         }
 
         restoreBackdrop?.invoke()
+        if (beganAt == 0L) {
+            WindowAnimLog.add("END $label | never started")
+        } else {
+            WindowAnimLog.add(
+                "END $label | took ${SystemClock.uptimeMillis() - beganAt}ms of ${plannedMs}ms | frames $frames | " +
+                    "worst gap ${worstGap}ms | slow frames $slowFrames | interrupted=$interrupted"
+            )
+        }
         onEnd()
+        if (started) {
+            WindowAnim.transitionEnded()
+        }
     }
+}
+
+/** Runs [block] on the main thread, once the running window animation (if any) is over. */
+fun Activity.runAfterTransition(block: () -> Unit) {
+    runOnUiThread { WindowAnim.afterTransition(block) }
 }
 
 /** Pop-up look for a dialog: it grows in, the screen below blurs and the dim fades in. */
@@ -404,6 +559,7 @@ fun Dialog.applyPopupAnimation(activity: Activity) {
         return
     }
 
+    WindowAnimLog.add("POPUP over ${WindowAnim.screenLabel} | ${s.popupMs}ms | blur ${if (s.blurOn) "on" else "off"}")
     win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
     win.setDimAmount(0f)
     val decor = win.decorView

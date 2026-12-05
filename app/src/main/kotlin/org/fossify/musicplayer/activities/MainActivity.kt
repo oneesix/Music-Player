@@ -854,11 +854,31 @@ class MainActivity : SimpleMusicActivity() {
     /** The screen below a page that opens or closes: the library, or the page under it. */
     private fun mainBackView(): View = if (currentNav == NAV_HOME) binding.homeBlank else binding.viewPager
 
+    private fun pageName(page: SubPageView) = "${page.javaClass.simpleName} '${page.title}'"
+
+    private fun screenName(): String = subPages.lastOrNull()?.let { pageName(it) } ?: "library"
+
+    /**
+     * The holder of the pages has a solid background. It has to be see-through while a page moves,
+     * or it hides the screen below, which is then never seen shrinking or blurring.
+     */
+    private fun pageBackdrop(): (Int) -> (() -> Unit) = fun(color: Int): () -> Unit {
+        val restoreHost = WindowAnim.viewBackdrop(binding.contentHost)(color)
+        val holder = binding.subPageContainer
+        val oldBackground = holder.background
+        holder.background = null
+        return {
+            holder.background = oldBackground
+            restoreHost()
+        }
+    }
+
     private fun pushSubPage(page: SubPageView) {
         hideKeyboard()
         windowTransition?.finishNow()
         val style = WindowAnimStyle.from(this)
         val back: View? = if (style.enabled) subPages.lastOrNull() ?: mainBackView() else null
+        val from = screenName()
         subPages.lastOrNull()?.beGone()
         subPages.add(page)
         binding.subPageContainer.addView(
@@ -871,11 +891,12 @@ class MainActivity : SimpleMusicActivity() {
         updateBarState()
         updateContentInsets()
         binding.bottomBars.root.post { updateContentInsets() }
+        WindowAnim.screenLabel = screenName()
 
         if (back != null) {
             // Keep the screen below visible while the page slides in over it.
             back.visibility = View.VISIBLE
-            windowTransition = WindowTransition(this, page, back, true, style, WindowAnim.viewBackdrop(binding.contentHost)) {
+            windowTransition = WindowTransition(this, page, back, true, style, pageBackdrop(), "OPEN ${pageName(page)} over $from") {
                 windowTransition = null
                 if (back is SubPageView) {
                     if (subPages.lastOrNull() !== back) {
@@ -913,11 +934,12 @@ class MainActivity : SimpleMusicActivity() {
         }
         updateMainContentVisibility()
         updateBarState()
+        WindowAnim.screenLabel = screenName()
 
         if (back != null) {
             // The page stays on screen until it has slid out.
             back.visibility = View.VISIBLE
-            windowTransition = WindowTransition(this, page, back, false, style, WindowAnim.viewBackdrop(binding.contentHost)) {
+            windowTransition = WindowTransition(this, page, back, false, style, pageBackdrop(), "CLOSE ${pageName(page)} back to ${screenName()}") {
                 windowTransition = null
                 binding.subPageContainer.removeView(page)
                 if (subPages.isEmpty()) {
