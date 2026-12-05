@@ -79,7 +79,12 @@ class AikuSettingsActivity : SimpleControllerActivity() {
 
     private fun refreshPreview(talk: Boolean) {
         val density = resources.displayMetrics.density
-        binding.aikuPreview.applyAiku((52 * density).roundToInt(), 0, player)
+        val titleColor = if (player && config.colorfulXEnabled) {
+            getValue(AikuStyle.KEY_CX_TITLE, getProperTextColor())
+        } else {
+            null
+        }
+        binding.aikuPreview.applyAiku((52 * density).roundToInt(), 0, player, titleColor)
         binding.aikuPreviewHolder.post {
             if (talk) {
                 binding.aikuPreview.poke()
@@ -133,6 +138,12 @@ class AikuSettingsActivity : SimpleControllerActivity() {
         }
         binding.aikuSettingsHolder.addView(row)
         return row
+    }
+
+    /** A setting that ColorfulX handles by itself in the player. It stays saved, it only cannot be changed here. */
+    private fun addDisabledRow(labelRes: Int, noteRes: Int) {
+        val row = addTextRow("${getString(labelRes)}: ${getString(noteRes)}") {}
+        row.alpha = 0.5f
     }
 
     private fun addChoice(choice: AikuChoice) {
@@ -234,9 +245,16 @@ class AikuSettingsActivity : SimpleControllerActivity() {
 
         addSection(R.string.ai_group_body)
         addChoice(AikuStyle.choice(AikuStyle.KEY_SHAPE))
-        addPresets()
-        addColor(AikuStyle.KEY_CENTER_COLOR, R.string.ai_center_color)
-        addColor(AikuStyle.KEY_EDGE_COLOR, R.string.ai_edge_color)
+        if (player && config.colorfulXEnabled) {
+            // ColorfulX in the player: the title text color is the base color.
+            addDisabledRow(R.string.ai_center_color, R.string.ai_cx_center_note)
+            addSlider(AikuStyle.slider(AikuStyle.KEY_CENTER_SHADE))
+            addDisabledRow(R.string.ai_edge_color, R.string.ai_cx_edge_note)
+        } else {
+            addPresets()
+            addColor(AikuStyle.KEY_CENTER_COLOR, R.string.ai_center_color)
+            addColor(AikuStyle.KEY_EDGE_COLOR, R.string.ai_edge_color)
+        }
         addSlider(AikuStyle.slider(AikuStyle.KEY_CENTER_SIZE))
         addSlider(AikuStyle.slider(AikuStyle.KEY_DEPTH))
 
@@ -254,7 +272,11 @@ class AikuSettingsActivity : SimpleControllerActivity() {
 
         addSection(R.string.ai_group_eyes)
         addChoice(AikuStyle.choice(AikuStyle.KEY_EYES))
-        addColor(AikuStyle.KEY_EYE_COLOR, R.string.ai_eye_color)
+        if (player && config.colorfulXEnabled) {
+            addDisabledRow(R.string.ai_eye_color, R.string.ai_cx_eye_note)
+        } else {
+            addColor(AikuStyle.KEY_EYE_COLOR, R.string.ai_eye_color)
+        }
         AikuStyle.sliders.filter { it.group == R.string.ai_group_eyes }.forEach { addSlider(it) }
 
         addSection(R.string.ai_group_bubble)

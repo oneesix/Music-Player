@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
@@ -86,8 +88,8 @@ class AikuView @JvmOverloads constructor(
     }
 
     /** Reads the saved settings again. [defaultSizePx] is used when the size setting is on Auto. */
-    fun applyAiku(defaultSizePx: Int, marginEndPx: Int = 0, player: Boolean = false) {
-        cfg = AikuConfig.from(context, player)
+    fun applyAiku(defaultSizePx: Int, marginEndPx: Int = 0, player: Boolean = false, titleColor: Int? = null) {
+        cfg = AikuConfig.from(context, player, titleColor)
         visibility = if (cfg.enabled) VISIBLE else GONE
         val density = resources.displayMetrics.density
         val size = if (cfg.sizeDp > 0) (cfg.sizeDp * density).roundToInt() else defaultSizePx
@@ -156,6 +158,7 @@ class AikuView @JvmOverloads constructor(
             Shader.TileMode.CLAMP,
         )
         eyePaint.color = cfg.eyeColor
+        eyePaint.xfermode = if (cfg.eyeClear) PorterDuffXfermode(PorterDuff.Mode.CLEAR) else null
         updateShader()
         invalidate()
     }
@@ -267,6 +270,8 @@ class AikuView @JvmOverloads constructor(
         }
         val s = size / 100f
         updateShader()
+        /* Cut-out eyes need their own layer, so they clear the body and not the player behind it. */
+        val layer = if (cfg.eyeClear) canvas.saveLayer(0f, 0f, width.toFloat(), height.toFloat(), null) else -1
         canvas.drawPath(body, bodyPaint)
 
         val base = AikuStyle.eyeBases[cfg.eyes]
@@ -313,6 +318,9 @@ class AikuView @JvmOverloads constructor(
             canvas.restore()
         }
         canvas.restore()
+        if (layer != -1) {
+            canvas.restoreToCount(layer)
+        }
     }
 
     companion object {

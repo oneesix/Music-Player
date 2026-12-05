@@ -2,6 +2,7 @@ package org.fossify.musicplayer.helpers
 
 import android.content.Context
 import androidx.annotation.StringRes
+import androidx.core.graphics.ColorUtils
 import org.fossify.musicplayer.R
 import org.fossify.musicplayer.extensions.config
 import java.util.Locale
@@ -50,6 +51,10 @@ object AikuStyle {
     const val KEY_BUBBLE_STYLE = "bubble_style"
     const val KEY_BUBBLE_TEXT = "bubble_text"
     const val KEY_DEPTH = "depth"
+    const val KEY_CENTER_SHADE = "center_shade"
+
+    /** The title color the player last used with ColorfulX, so the settings preview can show the same colors. */
+    const val KEY_CX_TITLE = "cx_title_color"
 
     const val UNIT_HUNDREDTHS = "x0.01"
 
@@ -101,6 +106,7 @@ object AikuStyle {
         AikuSlider(KEY_EYE_RADIUS, R.string.ai_eye_radius, 0, 100, 100, "%", R.string.ai_group_eyes),
         AikuSlider(KEY_CENTER_SIZE, R.string.ai_center_size, 0, 70, 20, "%", R.string.ai_group_body),
         AikuSlider(KEY_DEPTH, R.string.ai_depth, 0, 100, 60, "%", R.string.ai_group_body),
+        AikuSlider(KEY_CENTER_SHADE, R.string.ai_center_shade, -100, 100, 0, "%", R.string.ai_group_body),
         AikuSlider(KEY_BUBBLE_X, R.string.ai_nudge_x, -60, 60, 0, "dp", R.string.ai_group_bubble),
         AikuSlider(KEY_BUBBLE_Y, R.string.ai_nudge_y, -60, 60, 0, "dp", R.string.ai_group_bubble),
         AikuSlider(KEY_BUBBLE_TEXT, R.string.ai_text_size, 10, 28, 13, "sp", R.string.ai_group_bubble),
@@ -162,6 +168,8 @@ class AikuConfig(
     val centerColor: Int,
     val edgeColor: Int,
     val eyeColor: Int,
+    /** The eyes are cut out of the body, so the player background shows through (ColorfulX in the player). */
+    val eyeClear: Boolean,
     val centerSize: Float,
     val bubblePos: Int,
     val bubbleX: Int,
@@ -176,9 +184,14 @@ class AikuConfig(
     val edgeOpacity: Float,
 ) {
     companion object {
-        /** [player] reads the separate set of values of Aiku in the player (off until it is turned on). */
-        fun from(context: Context, player: Boolean = false): AikuConfig {
+        /**
+         * [player] reads the separate set of values of Aiku in the player (off until it is turned on).
+         * With ColorfulX on in the player, [titleColor] is the base: the edge is that color, the center is
+         * that color made darker or lighter by the shade slider, and the eyes are see-through.
+         */
+        fun from(context: Context, player: Boolean = false, titleColor: Int? = null): AikuConfig {
             val config = context.config
+            val base = if (player && titleColor != null && config.colorfulXEnabled) titleColor or 0xFF000000.toInt() else null
             fun slider(key: String) = config.getAikuValue(AikuStyle.key(key, player), AikuStyle.slider(key).def)
             fun choice(key: String) = config.getAikuValue(AikuStyle.key(key, player), AikuStyle.choice(key).def)
             fun color(key: String) = config.getAikuValue(AikuStyle.key(key, player), AikuStyle.defaultColor(key))
@@ -193,9 +206,10 @@ class AikuConfig(
                 eyeWidth = slider(AikuStyle.KEY_EYE_WEIGHT) / 100f,
                 eyeHeight = slider(AikuStyle.KEY_EYE_HEIGHT) / 100f,
                 eyeRound = slider(AikuStyle.KEY_EYE_RADIUS) / 100f,
-                centerColor = color(AikuStyle.KEY_CENTER_COLOR),
-                edgeColor = color(AikuStyle.KEY_EDGE_COLOR),
+                centerColor = if (base != null) shade(base, slider(AikuStyle.KEY_CENTER_SHADE)) else color(AikuStyle.KEY_CENTER_COLOR),
+                edgeColor = base ?: color(AikuStyle.KEY_EDGE_COLOR),
                 eyeColor = color(AikuStyle.KEY_EYE_COLOR),
+                eyeClear = base != null,
                 centerSize = slider(AikuStyle.KEY_CENTER_SIZE) / 100f,
                 bubblePos = choice(AikuStyle.KEY_BUBBLE_POS).coerceIn(0, 3),
                 bubbleX = slider(AikuStyle.KEY_BUBBLE_X),
@@ -207,6 +221,12 @@ class AikuConfig(
                 centerOpacity = config.getAikuGlassValue(AikuGlass.KEY_CENTER_OPACITY, AikuGlass.setting(AikuGlass.KEY_CENTER_OPACITY).def) / 100f,
                 edgeOpacity = config.getAikuGlassValue(AikuGlass.KEY_EDGE_OPACITY, AikuGlass.setting(AikuGlass.KEY_EDGE_OPACITY).def) / 100f,
             )
+        }
+
+        /** [amount] is -100..100: toward black or toward white, at most halfway. */
+        private fun shade(base: Int, amount: Int): Int {
+            val target = if (amount >= 0) 0xFFFFFFFF.toInt() else 0xFF000000.toInt()
+            return ColorUtils.blendARGB(base, target, Math.abs(amount.coerceIn(-100, 100)) / 200f)
         }
     }
 }

@@ -484,6 +484,10 @@
     <string name="ai_center_color">Center color</string>
     <string name="ai_edge_color">Edge color</string>
     <string name="ai_eye_color">Eye color</string>
+    <string name="ai_center_shade">Center shade (Darker to Lighter)</string>
+    <string name="ai_cx_center_note">Auto, from the title text color (ColorfulX)</string>
+    <string name="ai_cx_edge_note">Auto, same color as the center (ColorfulX)</string>
+    <string name="ai_cx_eye_note">Transparent (ColorfulX)</string>
     <string name="ai_bubble_pos">Bubble position</string>
     <string name="ai_pos_bottom_right">Bottom right</string>
     <string name="ai_pos_bottom_left">Bottom left</string>

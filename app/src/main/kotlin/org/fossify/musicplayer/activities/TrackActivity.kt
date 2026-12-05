@@ -673,7 +673,12 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             if (!aikuOn) {
                 activityTrackPlayPause.setViewHeight(playSize)
             }
-            activityTrackAiku.applyAiku(playSize, 0, player = true)
+            // With ColorfulX, Aiku takes its colors from the title text color (the eyes are see-through).
+            val aikuTitle = if (config.colorfulXEnabled) cxText ?: getProperTextColor() else null
+            if (aikuTitle != null) {
+                config.setAikuValue(AikuStyle.KEY_CX_TITLE, aikuTitle)
+            }
+            activityTrackAiku.applyAiku(playSize, 0, player = true, titleColor = aikuTitle)
 
             // volume
             activityTrackVolumeRow.setRowMargins(gap, side + dp(s["pad_volume_sides"]))
