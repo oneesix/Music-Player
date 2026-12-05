@@ -1,0 +1,422 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/BottomBarSettingsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/BottomBarSettingsActivity.kt
+index eaae924..bbfbd64 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/BottomBarSettingsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/BottomBarSettingsActivity.kt
+@@ -168,6 +168,7 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
+         return getString(
+             when (id) {
+                 BarLayout.AIKU -> R.string.bb_icon_aiku
++                BarLayout.SPACE -> R.string.bb_icon_space
+                 BarIcons.MORE -> R.string.bb_icon_more
+                 BarIcons.HOME -> R.string.bb_icon_home
+                 BarIcons.LIBRARY -> R.string.bb_icon_library
+@@ -193,9 +194,14 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
+         val first = unit.items.first()
+         when {
+             first == BarLayout.AIKU -> toast(R.string.bb_aiku_no_group)
+-            unit.items.size > 1 -> saveUnits(
+-                currentUnits().filter { it.items.first() != first } + unit.items.map { BarUnit(listOf(it), unit.pos) }
+-            )
++            first == BarLayout.SPACE -> toast(R.string.bb_space_no_group)
++            unit.items.size > 1 -> {
++                val units = currentUnits().toMutableList()
++                val at = units.indexOfFirst { it.items.first() == first }
++                units.removeAt(at)
++                units.addAll(at, unit.items.map { BarUnit(listOf(it)) })
++                saveUnits(units)
++            }
+ 
+             else -> {
+                 picked = mutableListOf(first)
+@@ -209,6 +215,7 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
+         val first = unit.items.first()
+         when {
+             first == BarLayout.AIKU -> toast(R.string.bb_aiku_no_group)
++            first == BarLayout.SPACE -> toast(R.string.bb_space_no_group)
+             first in list -> {
+                 list.remove(first)
+                 if (list.isEmpty()) {
+@@ -218,8 +225,7 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
+             }
+ 
+             else -> {
+-                val units = currentUnits()
+-                val total = units.filter { it.items.first() in list }.sumOf { it.items.size } + unit.items.size
++                val total = currentUnits().filter { it.items.first() in list }.sumOf { it.items.size } + unit.items.size
+                 if (total > BarLayout.MAX_GROUP) {
+                     toast(R.string.bb_group_max)
+                 } else {
+@@ -239,9 +245,25 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
+ 
+         val units = currentUnits()
+         val chosen = units.filter { it.items.first() in list }
+-        val merged = BarUnit(chosen.flatMap { it.items }, chosen.first().pos)
++        val at = units.indexOfFirst { it.items.first() in list }
++        val rest = units.filter { it !in chosen }.toMutableList()
++        rest.add(at, BarUnit(BarLayout.sortGroup(chosen.flatMap { it.items })))
+         picked = null
+-        saveUnits(units.filter { it !in chosen } + merged)
++        saveUnits(rest)
++    }
++
++    /** Moves a button or group one place to the left (step -1) or to the right (step 1) on the bar. */
++    private fun moveUnit(index: Int, step: Int) {
++        val units = currentUnits().toMutableList()
++        val target = index + step
++        if (target !in units.indices) {
++            return
++        }
++
++        val moved = units[index]
++        units[index] = units[target]
++        units[target] = moved
++        saveUnits(units)
+     }
+ 
+     private fun renderButtons() {
+@@ -253,14 +275,16 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
+         val textColor = getProperTextColor()
+         val primary = getProperPrimaryColor()
+         val selecting = picked
++        val units = currentUnits()
+ 
+-        currentUnits().forEach { unit ->
++        units.forEachIndexed { index, unit ->
+             val first = unit.items.first()
++            val fixed = BarLayout.isFixed(unit)
+             val isPicked = selecting != null && first in selecting
+             val row = LinearLayout(this).apply {
+                 orientation = LinearLayout.HORIZONTAL
+                 gravity = Gravity.CENTER_VERTICAL
+-                setPadding(pad, pad / 2, pad / 2, pad / 2)
++                setPadding(pad, pad / 4, pad / 2, pad / 4)
+                 if (isPicked) {
+                     setBackgroundColor((primary and 0x00FFFFFF) or 0x33000000)
+                 }
+@@ -271,30 +295,28 @@ class BottomBarSettingsActivity : SimpleControllerActivity() {
+                 setOnClickListener { tapUnit(unit) }
+             }
+ 
+-            val mark = if (selecting == null || first == BarLayout.AIKU) "" else if (isPicked) "\u2611 " else "\u2610 "
++            val mark = if (selecting == null || fixed) "" else if (isPicked) "\u2611 " else "\u2610 "
+             row.addView(TextView(this).apply {
+                 text = mark + unit.items.joinToString(" + ") { itemName(it) }
+                 setTextColor(textColor)
+                 textSize = 16f
+-                alpha = if (selecting != null && first == BarLayout.AIKU) 0.4f else 1f
++                alpha = if (selecting != null && fixed) 0.4f else 1f
+                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+             })
+ 
+-            listOf(
+-                BarLayout.LEFT to R.string.bb_pos_left,
+-                BarLayout.CENTER to R.string.bb_pos_middle,
+-                BarLayout.RIGHT to R.string.bb_pos_right,
+-            ).forEach { (pos, label) ->
++            listOf(-1 to "\u25C0", 1 to "\u25B6").forEach { (step, symbol) ->
++                val enabled = index + step in units.indices
+                 row.addView(Button(this).apply {
+-                    setText(label)
+-                    isAllCaps = false
++                    text = symbol
+                     minWidth = 0
+                     minimumWidth = 0
+-                    setPadding(pad / 2, 0, pad / 2, 0)
+-                    alpha = if (unit.pos == pos) 1f else 0.45f
+-                    setTextColor(if (unit.pos == pos) primary else textColor)
++                    setPadding(pad, 0, pad, 0)
++                    isEnabled = enabled
++                    alpha = if (enabled) 1f else 0.3f
++                    setTextColor(textColor)
+                     setOnClickListener {
+-                        saveUnits(currentUnits().map { if (it.items.first() == first) BarUnit(it.items, pos) else it })
++                        picked = null
++                        moveUnit(index, step)
+                     }
+                 })
+             }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/BarLayout.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/BarLayout.kt
+index e2297a4..50a99ac 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/BarLayout.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/BarLayout.kt
+@@ -1,33 +1,40 @@
+ package org.fossify.musicplayer.helpers
+ 
+-/** One button, or one group of buttons, of the bottom bar, and the side of the bar it sits on. */
+-class BarUnit(val items: List<String>, val pos: Int)
++/** One button, one group of buttons, or one flexible space of the bottom bar. */
++class BarUnit(val items: List<String>)
+ 
+ /**
+- * Where the bottom bar buttons are and which of them are joined in one group.
+- * Saved as text, for example "aiku|0;more|0;home+library+search|2" (pos 0 = left, 1 = middle, 2 = right).
++ * The order of the bottom bar buttons, from left to right, and which of them are joined in one group.
++ * Saved as text, for example "aiku;more;space;space;home+library+search".
++ * A space pushes the buttons next to it apart.
+  */
+ object BarLayout {
+-    const val LEFT = 0
+-    const val CENTER = 1
+-    const val RIGHT = 2
+     const val AIKU = "aiku"
++    const val SPACE = "space"
+     const val MAX_GROUP = 4
+-    const val DEFAULT = "aiku|0;more|0;home+library+search|2"
++    const val SPACES = 2
++    const val DEFAULT = "aiku;more;space;space;home+library+search"
+ 
+-    val ORDER = listOf(AIKU, BarIcons.MORE, BarIcons.HOME, BarIcons.LIBRARY, BarIcons.SEARCH)
++    /** The buttons that can be put in a group, in the order they have inside a group. */
++    private val BUTTONS = listOf(BarIcons.MORE, BarIcons.HOME, BarIcons.LIBRARY, BarIcons.SEARCH)
++    private val ALL = listOf(AIKU) + BUTTONS
+ 
+-    private fun orderOf(id: String) = ORDER.indexOf(id)
++    fun isFixed(unit: BarUnit) = unit.items.first() == AIKU || unit.items.first() == SPACE
+ 
+-    fun sorted(units: List<BarUnit>): List<BarUnit> {
+-        return units.map { BarUnit(it.items.sortedBy(::orderOf), it.pos) }.sortedBy { orderOf(it.items.first()) }
+-    }
++    fun sortGroup(items: List<String>) = items.sortedBy { BUTTONS.indexOf(it) }
+ 
+     private fun read(raw: String): List<BarUnit> {
+-        return raw.split(";").map { part ->
+-            val pieces = part.split("|")
+-            BarUnit(pieces[0].split("+"), pieces[1].toInt())
++        if (raw.contains("|")) {
++            /* The first version saved a side for every unit: left, middle or right */
++            val sides = List(3) { ArrayList<BarUnit>() }
++            raw.split(";").forEach { part ->
++                val pieces = part.split("|")
++                sides[pieces[1].toInt()].add(BarUnit(pieces[0].split("+")))
++            }
++            return sides[0] + BarUnit(listOf(SPACE)) + sides[1] + BarUnit(listOf(SPACE)) + sides[2]
+         }
++
++        return raw.split(";").map { BarUnit(it.split("+")) }
+     }
+ 
+     fun parse(raw: String?): List<BarUnit> {
+@@ -38,17 +45,17 @@ object BarLayout {
+         }
+ 
+         val valid = parsed != null &&
+-            parsed.flatMap { it.items }.sortedBy(::orderOf) == ORDER &&
++            parsed.flatMap { it.items }.filter { it != SPACE }.sortedBy { ALL.indexOf(it) } == ALL &&
++            parsed.count { it.items.first() == SPACE } == SPACES &&
+             parsed.all { unit ->
+-                unit.pos in LEFT..RIGHT &&
+-                    unit.items.size <= MAX_GROUP &&
+-                    (unit.items.size == 1 || AIKU !in unit.items)
++                unit.items.size <= MAX_GROUP &&
++                    (unit.items.size == 1 || (AIKU !in unit.items && SPACE !in unit.items))
+             }
+ 
+-        return sorted(if (valid) parsed!! else read(DEFAULT))
++        return (if (valid) parsed!! else read(DEFAULT)).map { BarUnit(sortGroup(it.items)) }
+     }
+ 
+     fun serialize(units: List<BarUnit>): String {
+-        return sorted(units).joinToString(";") { "${it.items.joinToString("+")}|${it.pos}" }
++        return units.joinToString(";") { it.items.joinToString("+") }
+     }
+ }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt
+index f25aa93..31d48cd 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/BottomBarStyle.kt
+@@ -313,19 +313,26 @@ fun ViewBottomBarsBinding.applyBarStyle(style: BarStyle, selectedNav: Int?) {
+         Triple(navSearch, BarIcons.SEARCH, NAV_SEARCH),
+     ).associateBy { it.second }
+ 
+-    /* Take the bar apart, then build the groups of the saved layout on the left, middle and right side */
++    /* Take the bar apart, then build it again in the saved order. A space pushes the buttons next to it apart. */
+     groupViews().forEach { (it as ViewGroup).removeAllViews() }
+-    val zones = listOf(barZoneLeft, barZoneCenter, barZoneRight)
+-    zones.forEach { it.removeAllViews() }
++    barsTopRow.removeAllViews()
+ 
++    var afterButton = false
+     BarLayout.parse(context.config.barLayout).forEach { unit ->
+-        val zone = zones[unit.pos]
+-        val before = if (zone.childCount > 0) style.gap else 0
++        val first = unit.items.first()
++        if (first == BarLayout.SPACE) {
++            barsTopRow.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
++            afterButton = false
++            return@forEach
++        }
++
++        val before = if (afterButton) style.gap else 0
++        afterButton = true
+ 
+-        if (unit.items.first() == BarLayout.AIKU) {
++        if (first == BarLayout.AIKU) {
+             val size = barAiku.layoutParams
+             barAiku.layoutParams = LinearLayout.LayoutParams(size.width, size.height).apply { marginStart = before }
+-            zone.addView(barAiku)
++            barsTopRow.addView(barAiku)
+             return@forEach
+         }
+ 
+@@ -359,7 +366,7 @@ fun ViewBottomBarsBinding.applyBarStyle(style: BarStyle, selectedNav: Int?) {
+             }
+             group.addView(view)
+         }
+-        zone.addView(group)
++        barsTopRow.addView(group)
+     }
+ 
+     currentTrackBar.root.applyStyle(style)
+@@ -430,7 +437,5 @@ fun Context.showBarMenu(anchor: View, items: List<Pair<String, () -> Unit>>, che
+ 
+ /** The rounded containers that hold the buttons of the bottom bar (one for every single button or group). */
+ fun ViewBottomBarsBinding.groupViews(): List<View> {
+-    return listOf(barZoneLeft, barZoneCenter, barZoneRight).flatMap { zone ->
+-        (0 until zone.childCount).map { zone.getChildAt(it) }
+-    }.filter { it.tag == BAR_GROUP_TAG }
++    return (0 until barsTopRow.childCount).map { barsTopRow.getChildAt(it) }.filter { it.tag == BAR_GROUP_TAG }
+ }
+diff --git a/app/src/main/res/layout/view_bottom_bars.xml b/app/src/main/res/layout/view_bottom_bars.xml
+index 6728222..ac27091 100644
+--- a/app/src/main/res/layout/view_bottom_bars.xml
++++ b/app/src/main/res/layout/view_bottom_bars.xml
+@@ -7,80 +7,49 @@
+     android:clipToPadding="false"
+     android:orientation="vertical">
+ 
+-    <FrameLayout
++    <LinearLayout
+         android:id="@+id/bars_top_row"
+         android:layout_width="match_parent"
+         android:layout_height="wrap_content"
+         android:clipChildren="false"
+-        android:clipToPadding="false">
+-
+-        <LinearLayout
+-            android:id="@+id/bar_zone_left"
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:layout_gravity="start|center_vertical"
+-            android:clipChildren="false"
+-            android:clipToPadding="false"
+-            android:gravity="center_vertical"
+-            android:orientation="horizontal">
+-
+-            <org.fossify.musicplayer.views.AikuView
+-                android:id="@+id/bar_aiku"
+-                android:layout_width="52dp"
+-                android:layout_height="52dp" />
+-
+-            <ImageView
+-                android:id="@+id/bar_more"
+-                android:layout_width="52dp"
+-                android:layout_height="52dp"
+-                android:contentDescription="@string/bb_icon_more"
+-                android:scaleType="fitCenter" />
+-
+-        </LinearLayout>
+-
+-        <LinearLayout
+-            android:id="@+id/bar_zone_center"
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:layout_gravity="center"
+-            android:clipChildren="false"
+-            android:clipToPadding="false"
+-            android:gravity="center_vertical"
+-            android:orientation="horizontal" />
+-
+-        <LinearLayout
+-            android:id="@+id/bar_zone_right"
+-            android:layout_width="wrap_content"
+-            android:layout_height="wrap_content"
+-            android:layout_gravity="end|center_vertical"
+-            android:clipChildren="false"
+-            android:clipToPadding="false"
+-            android:gravity="center_vertical"
+-            android:orientation="horizontal">
+-
+-            <ImageView
+-                android:id="@+id/nav_home"
+-                android:layout_width="63dp"
+-                android:layout_height="52dp"
+-                android:contentDescription="@string/bb_icon_home"
+-                android:scaleType="fitCenter" />
+-
+-            <ImageView
+-                android:id="@+id/nav_library"
+-                android:layout_width="63dp"
+-                android:layout_height="52dp"
+-                android:contentDescription="@string/bb_icon_library"
+-                android:scaleType="fitCenter" />
+-
+-            <ImageView
+-                android:id="@+id/nav_search"
+-                android:layout_width="63dp"
+-                android:layout_height="52dp"
+-                android:contentDescription="@string/bb_icon_search"
+-                android:scaleType="fitCenter" />
+-
+-        </LinearLayout>
+-    </FrameLayout>
++        android:clipToPadding="false"
++        android:gravity="center_vertical"
++        android:orientation="horizontal">
++
++        <org.fossify.musicplayer.views.AikuView
++            android:id="@+id/bar_aiku"
++            android:layout_width="52dp"
++            android:layout_height="52dp" />
++
++        <ImageView
++            android:id="@+id/bar_more"
++            android:layout_width="52dp"
++            android:layout_height="52dp"
++            android:contentDescription="@string/bb_icon_more"
++            android:scaleType="fitCenter" />
++
++        <ImageView
++            android:id="@+id/nav_home"
++            android:layout_width="63dp"
++            android:layout_height="52dp"
++            android:contentDescription="@string/bb_icon_home"
++            android:scaleType="fitCenter" />
++
++        <ImageView
++            android:id="@+id/nav_library"
++            android:layout_width="63dp"
++            android:layout_height="52dp"
++            android:contentDescription="@string/bb_icon_library"
++            android:scaleType="fitCenter" />
++
++        <ImageView
++            android:id="@+id/nav_search"
++            android:layout_width="63dp"
++            android:layout_height="52dp"
++            android:contentDescription="@string/bb_icon_search"
++            android:scaleType="fitCenter" />
++
++    </LinearLayout>
+ 
+     <include
+         android:id="@+id/current_track_bar"
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 94d7241..3420b58 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -131,12 +131,11 @@
+     <string name="bb_icon_failed">Could not use this image</string>
+     <string name="bb_group_buttons">Buttons: group and position</string>
+     <string name="bb_icon_aiku">Aiku</string>
+-    <string name="bb_pos_left">Left</string>
+-    <string name="bb_pos_middle">Middle</string>
+-    <string name="bb_pos_right">Right</string>
+     <string name="bb_group_done">Done</string>
+     <string name="bb_group_cancel">Cancel</string>
+-    <string name="bb_group_hint">Hold a button to select it, tap more buttons, then tap Done. Hold a group to ungroup it. Aiku can\'t be grouped.</string>
++    <string name="bb_group_hint">Use ◀ ▶ to move a button. Hold a button to select it, tap more buttons, then tap Done. Hold a group to ungroup it. A space pushes the buttons apart. Aiku and Space can\'t be grouped.</string>
++    <string name="bb_icon_space">Space</string>
++    <string name="bb_space_no_group">Space can\'t be grouped</string>
+     <string name="bb_aiku_no_group">Aiku can\'t be grouped</string>
+     <string name="bb_group_max">Up to 4 buttons in a group</string>
+     <string name="bb_group_select_two">Select at least 2 buttons</string>
