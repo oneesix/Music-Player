@@ -260,10 +260,6 @@ class TracksPageView(
                         }.apply {
                             binding.tracksList.adapter = this
                         }
-
-                        if (host.areSystemAnimationsEnabled) {
-                            binding.tracksList.scheduleLayoutAnimation()
-                        }
                     } else {
                         (currAdapter as TracksHeaderAdapter).updateItems(listItems)
                     }
@@ -281,10 +277,6 @@ class TracksPageView(
                             itemClicked(it as Track)
                         }.apply {
                             binding.tracksList.adapter = this
-                        }
-
-                        if (host.areSystemAnimationsEnabled) {
-                            binding.tracksList.scheduleLayoutAnimation()
                         }
                     } else {
                         (currAdapter as TracksAdapter).updateItems(tracks)

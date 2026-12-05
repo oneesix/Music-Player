@@ -78,10 +78,6 @@ class AlbumsPageView(
                 }.apply {
                     binding.albumsList.adapter = this
                 }
-
-                if (host.areSystemAnimationsEnabled) {
-                    binding.albumsList.scheduleLayoutAnimation()
-                }
             }
         }
     }
