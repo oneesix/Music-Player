@@ -508,6 +508,10 @@
     <string name="ai_shape_pill">Pill</string>
     <string name="ai_shape_hexagon">Hexagon</string>
     <string name="ai_shape_ball">Ball</string>
+    <string name="ai_shape_circle">Circle</string>
+    <string name="ai_shape_hex_flat">Hex flat</string>
+    <string name="ai_idle">Idle mode (glances on its own while nothing touches the screen)</string>
+    <string name="ai_idle_every">Glance every</string>
     <string name="ai_eyes">Eyes</string>
     <string name="ai_eyes_slant">Slant</string>
     <string name="ai_eyes_dots">Dots</string>

@@ -241,7 +241,19 @@ class AikuSettingsActivity : SimpleControllerActivity() {
         holder.addView(switch)
 
         addSection(R.string.ai_group_motion)
-        AikuStyle.sliders.filter { it.group == R.string.ai_group_motion }.forEach { addSlider(it) }
+        AikuStyle.sliders.filter { it.group == R.string.ai_group_motion && it.key != AikuStyle.KEY_IDLE_EVERY }.forEach { addSlider(it) }
+        val idleSwitch = Switch(this).apply {
+            setText(R.string.ai_idle)
+            setTextColor(getProperTextColor())
+            isChecked = getValue(AikuStyle.KEY_IDLE, 0) == 1
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setOnCheckedChangeListener { _, checked ->
+                putValue(AikuStyle.KEY_IDLE, if (checked) 1 else 0)
+                refreshPreview(false)
+            }
+        }
+        holder.addView(idleSwitch)
+        addSlider(AikuStyle.slider(AikuStyle.KEY_IDLE_EVERY))
 
         addSection(R.string.ai_group_body)
         addChoice(AikuStyle.choice(AikuStyle.KEY_SHAPE))

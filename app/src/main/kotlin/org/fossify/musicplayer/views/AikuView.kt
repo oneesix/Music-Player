@@ -27,6 +27,7 @@ import androidx.core.graphics.PathParser
 import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.musicplayer.helpers.AikuConfig
 import org.fossify.musicplayer.helpers.AikuLog
+import org.fossify.musicplayer.helpers.AikuMorph
 import org.fossify.musicplayer.helpers.AikuStyle
 import kotlin.math.abs
 import kotlin.math.asin
@@ -34,6 +35,7 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -74,6 +76,20 @@ class AikuView @JvmOverloads constructor(
 
     private var still = false
 
+    /** The shape that is drawn (or being morphed to), and the distances of the outline while it morphs. */
+    private var shownShape = -1
+    private var morphing = false
+    private var morphShown: FloatArray? = null
+    private var morphFrom: FloatArray? = null
+    private var morphTo: FloatArray? = null
+    private var morphStart = 0L
+    private val morphRun = Runnable { morphStep() }
+
+    /** Idle: with nothing touching the screen it glances somewhere every few seconds. */
+    private var touching = false
+    private val glanceRun = Runnable { glance() }
+    private val glanceBack = Runnable { glanceHome() }
+
     private val tick = Runnable {
         try {
             step(SystemClock.uptimeMillis())
@@ -100,6 +116,11 @@ class AikuView @JvmOverloads constructor(
         layoutParams = params
         rebuild()
         wake()
+        if (!cfg.idle && !touching) {
+            aimX = 0f
+            aimY = 0f
+        }
+        armGlance()
     }
 
     /** Says [text] in the bubble, like a poke does with one of its own lines. */
@@ -124,6 +145,9 @@ class AikuView @JvmOverloads constructor(
         if (!cfg.enabled || width == 0) {
             return
         }
+        touching = true
+        removeCallbacks(glanceRun)
+        removeCallbacks(glanceBack)
         getLocationOnScreen(location)
         val dx = rawX - (location[0] + width / 2f)
         val dy = rawY - (location[1] + height / 2f)
@@ -136,9 +160,11 @@ class AikuView @JvmOverloads constructor(
     }
 
     fun lookRest() {
+        touching = false
         aimX = 0f
         aimY = 0f
         wake()
+        armGlance()
     }
 
     private fun rebuild() {
@@ -147,10 +173,18 @@ class AikuView @JvmOverloads constructor(
             return
         }
         val scale = size / 100f
-        body.set(PathParser.createPathFromPathData(AikuStyle.shapePaths[cfg.shape]))
-        work.setScale(scale, scale)
-        body.transform(work)
-        body.computeBounds(bounds, true)
+        val target = cfg.shape
+        if (still && morphing) {
+            morphing = false
+            morphShown = null
+            removeCallbacks(morphRun)
+        }
+        if (shownShape != -1 && shownShape != target && !still) {
+            startMorph(shownShape, scale)
+        } else if (!morphing) {
+            setExactBody(target, scale)
+        }
+        shownShape = target
 
         /* a radial gradient over the body's own box, like an SVG one: the centre colour up to
            the centre size, then fading to the edge colour at the rim. With Aiku's liquid glass on the
@@ -198,10 +232,23 @@ class AikuView @JvmOverloads constructor(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         wake()
+        armGlance()
     }
 
     override fun onDetachedFromWindow() {
         removeCallbacks(tick)
+        removeCallbacks(glanceRun)
+        removeCallbacks(glanceBack)
+        removeCallbacks(morphRun)
+        if (morphing) {
+            morphing = false
+            morphShown = null
+            val size = min(width, height).toFloat()
+            if (size > 0f && shownShape >= 0) {
+                setExactBody(shownShape, size / 100f)
+                updateShader()
+            }
+        }
         bubble.dismiss()
         super.onDetachedFromWindow()
     }
@@ -213,8 +260,11 @@ class AikuView @JvmOverloads constructor(
         }
         if (visibility == VISIBLE) {
             wake()
+            armGlance()
         } else {
             removeCallbacks(tick)
+            removeCallbacks(glanceRun)
+            removeCallbacks(glanceBack)
         }
     }
 
@@ -226,6 +276,91 @@ class AikuView @JvmOverloads constructor(
         removeCallbacks(tick)
         prev = 0L
         postOnAnimation(tick)
+    }
+
+    private fun armGlance() {
+        removeCallbacks(glanceRun)
+        removeCallbacks(glanceBack)
+        if (cfg.idle && cfg.enabled && !touching && isAttachedToWindow) {
+            postDelayed(glanceRun, cfg.idleEverySec * 1000L)
+        }
+    }
+
+    /** Looks off in a random direction for a moment, then comes back and waits for the next one. */
+    private fun glance() {
+        if (!cfg.enabled || touching || !isAttachedToWindow) {
+            return
+        }
+        val angle = Math.random() * Math.PI * 2
+        val far = 0.45f + (Math.random() * 0.25).toFloat()
+        aimX = (cos(angle) * far).toFloat()
+        aimY = (sin(angle) * far).toFloat()
+        wake()
+        postDelayed(glanceBack, 900L)
+    }
+
+    private fun glanceHome() {
+        aimX = 0f
+        aimY = 0f
+        wake()
+        armGlance()
+    }
+
+    private fun setExactBody(index: Int, scale: Float) {
+        body.set(PathParser.createPathFromPathData(AikuStyle.shapePaths[index]))
+        work.setScale(scale, scale)
+        body.transform(work)
+        body.computeBounds(bounds, true)
+    }
+
+    /** A change of shape is a morph, not a swap: the outline eases across in about half a second. */
+    private fun startMorph(from: Int, scale: Float) {
+        val start = morphShown ?: AikuMorph.radii(from)
+        morphFrom = start
+        morphTo = AikuMorph.radii(cfg.shape)
+        morphShown = start
+        morphStart = SystemClock.uptimeMillis()
+        morphing = true
+        AikuMorph.outline(start, scale, body)
+        body.computeBounds(bounds, true)
+        removeCallbacks(morphRun)
+        postOnAnimation(morphRun)
+    }
+
+    private fun morphStep() {
+        try {
+            val from = morphFrom
+            val to = morphTo
+            val size = min(width, height).toFloat()
+            if (!morphing || from == null || to == null || size <= 0f) {
+                return
+            }
+            val u = min(1f, (SystemClock.uptimeMillis() - morphStart) / 520f)
+            /* ease out with a touch of overshoot */
+            val c = 1.3f
+            val e = 1f + (c + 1f) * (u - 1f).pow(3) + c * (u - 1f).pow(2)
+            val r = FloatArray(from.size) { from[it] + (to[it] - from[it]) * e }
+            morphShown = r
+            AikuMorph.outline(r, size / 100f, body)
+            body.computeBounds(bounds, true)
+            updateShader()
+            invalidate()
+            if (u < 1f) {
+                postOnAnimation(morphRun)
+            } else {
+                morphing = false
+                morphShown = null
+                morphFrom = null
+                morphTo = null
+                setExactBody(shownShape, size / 100f)
+                updateShader()
+                invalidate()
+            }
+        } catch (t: Throwable) {
+            morphing = false
+            morphShown = null
+            AikuLog.save(context, t)
+        }
     }
 
     private fun step(now: Long) {
