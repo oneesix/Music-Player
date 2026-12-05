@@ -1,0 +1,642 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 67729fd..bb7cf18 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -153,7 +153,7 @@
+             android:configChanges="orientation"
+             android:exported="true"
+             android:parentActivityName=".activities.MainActivity"
+-            android:theme="@style/TranslucentTheme">
++            android:theme="@style/PlayerWindowTheme">
+ 
+             <intent-filter>
+                 <action android:name="android.intent.action.VIEW" />
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+index f609cab..a16d0dd 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+@@ -854,11 +854,31 @@ class MainActivity : SimpleMusicActivity() {
+     /** The screen below a page that opens or closes: the library, or the page under it. */
+     private fun mainBackView(): View = if (currentNav == NAV_HOME) binding.homeBlank else binding.viewPager
+ 
++    private fun pageName(page: SubPageView) = "${page.javaClass.simpleName} '${page.title}'"
++
++    private fun screenName(): String = subPages.lastOrNull()?.let { pageName(it) } ?: "library"
++
++    /**
++     * The holder of the pages has a solid background. It has to be see-through while a page moves,
++     * or it hides the screen below, which is then never seen shrinking or blurring.
++     */
++    private fun pageBackdrop(): (Int) -> (() -> Unit) = fun(color: Int): () -> Unit {
++        val restoreHost = WindowAnim.viewBackdrop(binding.contentHost)(color)
++        val holder = binding.subPageContainer
++        val oldBackground = holder.background
++        holder.background = null
++        return {
++            holder.background = oldBackground
++            restoreHost()
++        }
++    }
++
+     private fun pushSubPage(page: SubPageView) {
+         hideKeyboard()
+         windowTransition?.finishNow()
+         val style = WindowAnimStyle.from(this)
+         val back: View? = if (style.enabled) subPages.lastOrNull() ?: mainBackView() else null
++        val from = screenName()
+         subPages.lastOrNull()?.beGone()
+         subPages.add(page)
+         binding.subPageContainer.addView(
+@@ -871,11 +891,12 @@ class MainActivity : SimpleMusicActivity() {
+         updateBarState()
+         updateContentInsets()
+         binding.bottomBars.root.post { updateContentInsets() }
++        WindowAnim.screenLabel = screenName()
+ 
+         if (back != null) {
+             // Keep the screen below visible while the page slides in over it.
+             back.visibility = View.VISIBLE
+-            windowTransition = WindowTransition(this, page, back, true, style, WindowAnim.viewBackdrop(binding.contentHost)) {
++            windowTransition = WindowTransition(this, page, back, true, style, pageBackdrop(), "OPEN ${pageName(page)} over $from") {
+                 windowTransition = null
+                 if (back is SubPageView) {
+                     if (subPages.lastOrNull() !== back) {
+@@ -913,11 +934,12 @@ class MainActivity : SimpleMusicActivity() {
+         }
+         updateMainContentVisibility()
+         updateBarState()
++        WindowAnim.screenLabel = screenName()
+ 
+         if (back != null) {
+             // The page stays on screen until it has slid out.
+             back.visibility = View.VISIBLE
+-            windowTransition = WindowTransition(this, page, back, false, style, WindowAnim.viewBackdrop(binding.contentHost)) {
++            windowTransition = WindowTransition(this, page, back, false, style, pageBackdrop(), "CLOSE ${pageName(page)} back to ${screenName()}") {
+                 windowTransition = null
+                 binding.subPageContainer.removeView(page)
+                 if (subPages.isEmpty()) {
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+index 9523cc5..0430fc5 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+@@ -18,6 +18,7 @@ import android.view.View
+ import android.app.Activity
+ import androidx.lifecycle.Lifecycle
+ import org.fossify.musicplayer.helpers.WindowAnim
++import org.fossify.musicplayer.helpers.WindowAnimLog
+ import org.fossify.musicplayer.helpers.WindowAnimStyle
+ import org.fossify.musicplayer.helpers.WindowTransition
+ import android.view.ViewGroup
+@@ -129,6 +130,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+ 
+     private var windowTransition: WindowTransition? = null
+     private var backActivity: Activity? = null
++    private var animatedOpen = false
+     private var closeAnimationDone = false
+     private var closeAnimationStarted = false
+ 
+@@ -180,10 +182,22 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+             return
+         }
+ 
+-        overridePendingTransition(0, 0)
+         backActivity = WindowAnim.activityBelow(this)
++        val below = backActivity?.javaClass?.simpleName ?: "none"
++        val attrs = obtainStyledAttributes(intArrayOf(android.R.attr.windowIsTranslucent))
++        val translucent = attrs.getBoolean(0, false)
++        attrs.recycle()
++        if (!translucent) {
++            // Without a see-through window the slide leaves trails and a black screen.
++            WindowAnimLog.add("PLAYER not animated: the window is not see-through (below=$below)")
++            return
++        }
++
++        animatedOpen = true
++        overridePendingTransition(0, 0)
+         val back = backActivity?.findViewById<View>(android.R.id.content)
+-        windowTransition = WindowTransition(this, content, back, true, style, WindowAnim.playerBackdrop(this, backActivity)) {
++        val label = "OPEN player from ${WindowAnim.screenLabel} [below=$below, translucent=$translucent]"
++        windowTransition = WindowTransition(this, content, back, true, style, WindowAnim.playerBackdrop(this, backActivity), label) {
+             windowTransition = null
+         }
+         windowTransition?.start()
+@@ -193,7 +207,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+         val style = WindowAnimStyle.from(this)
+         val content = findViewById<View>(android.R.id.content)
+         val canAnimate = style.enabled && content != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+-        if (closeAnimationDone || closeAnimationStarted || !canAnimate) {
++        if (!animatedOpen || closeAnimationDone || closeAnimationStarted || !canAnimate) {
+             super.finish()
+             return
+         }
+@@ -202,7 +216,8 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+         windowTransition?.finishNow()
+         val below = backActivity?.takeIf { !it.isFinishing && !it.isDestroyed }
+         val back = below?.findViewById<View>(android.R.id.content)
+-        windowTransition = WindowTransition(this, content, back, false, style, WindowAnim.playerBackdrop(this, below)) {
++        val label = "CLOSE player back to ${WindowAnim.screenLabel} [below=${below?.javaClass?.simpleName ?: "none"}]"
++        windowTransition = WindowTransition(this, content, back, false, style, WindowAnim.playerBackdrop(this, below), label) {
+             windowTransition = null
+             closeAnimationDone = true
+             finish()
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/WindowAnimSettingsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/WindowAnimSettingsActivity.kt
+index 9acc616..5864a5f 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/WindowAnimSettingsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/WindowAnimSettingsActivity.kt
+@@ -1,5 +1,8 @@
+ package org.fossify.musicplayer.activities
+ 
++import android.content.ClipData
++import android.content.ClipboardManager
++import android.content.Context
+ import android.os.Bundle
+ import android.os.Handler
+ import android.os.Looper
+@@ -14,6 +17,7 @@ import org.fossify.commons.dialogs.RadioGroupDialog
+ import org.fossify.commons.extensions.getProperBackgroundColor
+ import org.fossify.commons.extensions.getProperPrimaryColor
+ import org.fossify.commons.extensions.getProperTextColor
++import org.fossify.commons.extensions.toast
+ import org.fossify.commons.extensions.updateTextColors
+ import org.fossify.commons.extensions.viewBinding
+ import org.fossify.commons.helpers.NavigationIcon
+@@ -25,6 +29,7 @@ import org.fossify.musicplayer.databinding.ItemBarSettingBinding
+ import org.fossify.musicplayer.extensions.config
+ import org.fossify.musicplayer.helpers.GlassSetting
+ import org.fossify.musicplayer.helpers.WindowAnim
++import org.fossify.musicplayer.helpers.WindowAnimLog
+ import org.fossify.musicplayer.helpers.WindowAnimStyle
+ import org.fossify.musicplayer.helpers.WindowTransition
+ 
+@@ -41,6 +46,7 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
+         setupEdgeToEdge(padBottomSystem = listOf(binding.waSettingsScrollview))
+         setupMaterialScrollListener(binding.waSettingsScrollview, binding.waSettingsAppbar)
+         binding.waPreviewPlay.setOnClickListener { playPreview() }
++        binding.waCopyDebug.setOnClickListener { copyDebug() }
+         buildRows()
+     }
+ 
+@@ -57,6 +63,12 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
+         binding.waPreviewFront.visibility = View.INVISIBLE
+     }
+ 
++    private fun copyDebug() {
++        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
++        clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.wa_title), WindowAnimLog.dump(this)))
++        toast(R.string.wa_debug_copied)
++    }
++
+     private fun applyPreviewColors() {
+         val background = getProperBackgroundColor()
+         val text = getProperTextColor()
+@@ -75,9 +87,9 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
+         val back = binding.waPreviewBack
+         val host = binding.waPreviewHolder
+         front.visibility = View.VISIBLE
+-        previewTransition = WindowTransition(this, front, back, true, style, WindowAnim.viewBackdrop(host)) {
++        previewTransition = WindowTransition(this, front, back, true, style, WindowAnim.viewBackdrop(host), "PREVIEW open") {
+             handler.postDelayed({
+-                previewTransition = WindowTransition(this, front, back, false, style, WindowAnim.viewBackdrop(host)) {
++                previewTransition = WindowTransition(this, front, back, false, style, WindowAnim.viewBackdrop(host), "PREVIEW close") {
+                     front.visibility = View.INVISIBLE
+                     previewTransition = null
+                 }
+@@ -133,6 +145,15 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
+         }
+         holder.addView(reset)
+ 
++        val clearDebug = Button(this).apply {
++            setText(R.string.wa_clear_debug)
++            setOnClickListener {
++                WindowAnimLog.clear()
++                toast(R.string.wa_debug_cleared)
++            }
++        }
++        holder.addView(clearDebug)
++
+         updateTextColors(holder)
+     }
+ 
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt
+index 3c47eff..fb076b5 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt
+@@ -28,6 +28,9 @@ import org.fossify.commons.extensions.getProperBackgroundColor
+ import org.fossify.musicplayer.R
+ import org.fossify.musicplayer.extensions.config
+ import java.lang.ref.WeakReference
++import java.text.SimpleDateFormat
++import java.util.Date
++import java.util.Locale
+ 
+ /** Settings of the window animation (Settings - Appearance - Window animation). Stored as "wanim_<key>". */
+ object WindowAnim {
+@@ -134,6 +137,34 @@ object WindowAnim {
+         )
+     }
+ 
++    /** What the main screen shows right now, for the debug log. */
++    var screenLabel = "library"
++
++    private var running = 0
++    private val pending = ArrayList<() -> Unit>()
++
++    fun transitionStarted() {
++        running++
++    }
++
++    fun transitionEnded() {
++        running = (running - 1).coerceAtLeast(0)
++        if (running == 0 && pending.isNotEmpty()) {
++            val list = ArrayList(pending)
++            pending.clear()
++            list.forEach { it() }
++        }
++    }
++
++    /** Runs [block] now, or when the running window animation ends, so loading a list does not compete with the slide. */
++    fun afterTransition(block: () -> Unit) {
++        if (running == 0) {
++            block()
++        } else {
++            pending.add(block)
++        }
++    }
++
+     private var pausedActivity: WeakReference<Activity>? = null
+     private var pausedAt = 0L
+ 
+@@ -241,9 +272,51 @@ internal class RoundOutline : ViewOutlineProvider() {
+     }
+ }
+ 
++/** The last window animation events, so they can be copied from the settings and sent for a check. */
++object WindowAnimLog {
++    private val lines = ArrayList<String>()
++    private val format = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
++
++    @Synchronized
++    fun add(text: String) {
++        lines.add("${format.format(Date())}  $text")
++        while (lines.size > 150) {
++            lines.removeAt(0)
++        }
++    }
++
++    @Synchronized
++    fun clear() {
++        lines.clear()
++    }
++
++    @Synchronized
++    fun count() = lines.size
++
++    @Synchronized
++    fun dump(context: Context): String {
++        val s = WindowAnimStyle.from(context)
++        val out = StringBuilder()
++        out.append("Window animation debug\n")
++        out.append("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
++        out.append("Settings: enabled=${s.enabled}, blur=${s.blurOn}, keepCorners=${s.keepCorners}, backdrop=${s.backdrop}\n")
++        out.append("Open ${s.openMs}ms ${s.openCurve.joinToString(",")} | Close ${s.closeMs}ms ${s.closeCurve.joinToString(",")} | Pop-up ${s.popupMs}ms\n")
++        out.append("New window: start ${s.startSize}, radius ${s.radiusPx}px, shadow ${s.shadowPx}px\n")
++        out.append("Back window: size ${s.backSize}, shift ${s.backShift}, blur ${s.backBlurPx}px\n")
++        out.append("Pop-up: blur ${s.popupBlurPx}px, dim ${s.popupDim}, start ${s.popupSize}\n\n")
++        if (lines.isEmpty()) {
++            out.append("(no events yet)")
++        } else {
++            lines.forEach { out.append(it).append('\n') }
++        }
++        return out.toString()
++    }
++}
++
+ /**
+  * Opens or closes one window: [front] slides in from the right (or back out) and the window
+  * below it, [back], shrinks, shifts left and blurs. Call [start] once. [onEnd] runs when it is over.
++ * [label] only names the event in the debug log.
+  */
+ class WindowTransition(
+     private val context: Context,
+@@ -251,7 +324,8 @@ class WindowTransition(
+     private val back: View?,
+     private val opening: Boolean,
+     private val style: WindowAnimStyle,
+-    private val backdrop: ((Int) -> (() -> Unit))? = null,
++    private val backdrop: ((Int) -> (() -> Unit))?,
++    private val label: String,
+     private val onEnd: () -> Unit,
+ ) {
+     private val frontOutline = RoundOutline()
+@@ -260,22 +334,35 @@ class WindowTransition(
+     private val oldFrontProvider = front.outlineProvider
+     private val oldFrontClip = front.clipToOutline
+     private val oldFrontElevation = front.elevation
++    private val oldFrontLayer = front.layerType
+     private val oldBackProvider = back?.outlineProvider
+     private val oldBackClip = back?.clipToOutline ?: false
++    private val oldBackLayer = back?.layerType ?: View.LAYER_TYPE_NONE
++    private val createdAt = SystemClock.uptimeMillis()
++    private val plannedMs = if (opening) style.openMs else style.closeMs
+     private var animator: ValueAnimator? = null
+     private var restoreBackdrop: (() -> Unit)? = null
++    private var started = false
+     private var done = false
++    private var interrupted = false
++    private var beganAt = 0L
++    private var lastFrameAt = 0L
++    private var frames = 0
++    private var slowFrames = 0
++    private var worstGap = 0L
++    private var lastBlurStep = -1
+ 
+     fun start() {
+-        front.doOnPreDraw {
+-            if (!done) {
+-                begin()
+-            }
++        if (started || done) {
++            return
+         }
+ 
++        started = true
++        WindowAnim.transitionStarted()
++        begin()
++
+         // If the window never draws (for example the app is in the background), do not get stuck.
+-        val duration = if (opening) style.openMs else style.closeMs
+-        Handler(Looper.getMainLooper()).postDelayed({ finishNow() }, duration + 800L)
++        Handler(Looper.getMainLooper()).postDelayed({ finishNow() }, plannedMs + 800L)
+     }
+ 
+     /** Jumps to the end state, for example when another window opens before this one is finished. */
+@@ -286,6 +373,7 @@ class WindowTransition(
+ 
+         val a = animator
+         if (a != null) {
++            interrupted = true
+             a.end()
+         } else {
+             complete()
+@@ -301,16 +389,43 @@ class WindowTransition(
+         }
+     }
+ 
++    private fun describe(view: View?): String {
++        if (view == null) {
++            return "none"
++        }
++
++        val visibility = when (view.visibility) {
++            View.VISIBLE -> "visible"
++            View.INVISIBLE -> "invisible"
++            else -> "gone"
++        }
++        return "${view.javaClass.simpleName} ${view.width}x${view.height} $visibility alpha=${view.alpha}"
++    }
++
++    private fun frontWidth(): Float {
++        val own = front.width
++        if (own > 0) {
++            return own.toFloat()
++        }
++
++        val parent = (front.parent as? View)?.width ?: 0
++        return if (parent > 0) parent.toFloat() else context.resources.displayMetrics.widthPixels.toFloat()
++    }
++
+     private fun begin() {
++        beganAt = SystemClock.uptimeMillis()
+         if (!frontHadBackground) {
+             front.setBackgroundColor(context.getProperBackgroundColor())
+         }
+ 
+         front.outlineProvider = frontOutline
+         front.clipToOutline = true
++        // The moving windows are drawn once as a flat image, so the slide stays smooth.
++        front.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+         back?.let {
+             it.outlineProvider = backOutline
+             it.clipToOutline = true
++            it.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+         }
+ 
+         restoreBackdrop = backdrop?.invoke(backdropColor())
+@@ -318,9 +433,22 @@ class WindowTransition(
+ 
+         val interpolator = WindowAnim.interpolator(if (opening) style.openCurve else style.closeCurve)
+         val a = ValueAnimator.ofFloat(0f, 1f)
+-        a.duration = if (opening) style.openMs else style.closeMs
++        a.duration = plannedMs
+         a.interpolator = LinearInterpolator()
+         a.addUpdateListener {
++            val now = SystemClock.uptimeMillis()
++            if (lastFrameAt != 0L) {
++                val gap = now - lastFrameAt
++                if (gap > worstGap) {
++                    worstGap = gap
++                }
++                if (gap > 24L) {
++                    slowFrames++
++                }
++            }
++            lastFrameAt = now
++            frames++
++
+             val c = interpolator.getInterpolation(it.animatedValue as Float)
+             update(if (opening) c else 1f - c)
+         }
+@@ -330,6 +458,10 @@ class WindowTransition(
+             }
+         })
+         animator = a
++        WindowAnimLog.add(
++            "START $label | planned ${plannedMs}ms | waited ${beganAt - createdAt}ms | " +
++                "front ${describe(front)} | back ${describe(back)}"
++        )
+         a.start()
+     }
+ 
+@@ -338,7 +470,7 @@ class WindowTransition(
+         val q = p.coerceAtLeast(0f)
+         val full = p.coerceIn(0f, 1f)
+ 
+-        front.translationX = (1f - p) * front.width
++        front.translationX = (1f - p) * frontWidth()
+         val scale = style.startSize + (1f - style.startSize) * q
+         front.scaleX = scale
+         front.scaleY = scale
+@@ -353,8 +485,13 @@ class WindowTransition(
+             it.translationX = -style.backShift * it.width * full
+             backOutline.radius = style.radiusPx * full
+             it.invalidateOutline()
+-            if (style.blurOn) {
+-                WindowAnim.setBlur(it, style.backBlurPx * full)
++            if (style.blurOn && style.backBlurPx > 0f) {
++                // A new blur costs a lot, so it only changes in 8 steps, not on every frame.
++                val step = Math.round(full * 8f)
++                if (step != lastBlurStep) {
++                    lastBlurStep = step
++                    WindowAnim.setBlur(it, style.backBlurPx * step / 8f)
++                }
+             }
+         }
+     }
+@@ -369,6 +506,7 @@ class WindowTransition(
+         front.scaleX = 1f
+         front.scaleY = 1f
+         front.elevation = oldFrontElevation
++        front.setLayerType(oldFrontLayer, null)
+         if (opening && style.keepCorners) {
+             frontOutline.radius = style.radiusPx
+             front.invalidateOutline()
+@@ -386,16 +524,33 @@ class WindowTransition(
+             it.translationX = 0f
+             it.outlineProvider = oldBackProvider
+             it.clipToOutline = oldBackClip
++            it.setLayerType(oldBackLayer, null)
+             if (style.blurOn) {
+                 WindowAnim.setBlur(it, 0f)
+             }
+         }
+ 
+         restoreBackdrop?.invoke()
++        if (beganAt == 0L) {
++            WindowAnimLog.add("END $label | never started")
++        } else {
++            WindowAnimLog.add(
++                "END $label | took ${SystemClock.uptimeMillis() - beganAt}ms of ${plannedMs}ms | frames $frames | " +
++                    "worst gap ${worstGap}ms | slow frames $slowFrames | interrupted=$interrupted"
++            )
++        }
+         onEnd()
++        if (started) {
++            WindowAnim.transitionEnded()
++        }
+     }
+ }
+ 
++/** Runs [block] on the main thread, once the running window animation (if any) is over. */
++fun Activity.runAfterTransition(block: () -> Unit) {
++    runOnUiThread { WindowAnim.afterTransition(block) }
++}
++
+ /** Pop-up look for a dialog: it grows in, the screen below blurs and the dim fades in. */
+ fun Dialog.applyPopupAnimation(activity: Activity) {
+     val s = WindowAnimStyle.from(activity)
+@@ -404,6 +559,7 @@ fun Dialog.applyPopupAnimation(activity: Activity) {
+         return
+     }
+ 
++    WindowAnimLog.add("POPUP over ${WindowAnim.screenLabel} | ${s.popupMs}ms | blur ${if (s.blurOn) "on" else "off"}")
+     win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+     win.setDimAmount(0f)
+     val decor = win.decorView
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt
+index d327c0f..16b4a97 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt
+@@ -1,5 +1,6 @@
+ package org.fossify.musicplayer.views
+ 
++import org.fossify.musicplayer.helpers.runAfterTransition
+ import android.view.LayoutInflater
+ import android.view.View
+ import org.fossify.commons.dialogs.PermissionRequiredDialog
+@@ -55,7 +56,7 @@ class AlbumsPageView(
+             listItems.add(AlbumSection(tracksSectionLabel))
+             listItems.addAll(albumTracks)
+ 
+-            host.runOnUiThread {
++            host.runAfterTransition {
+                 AlbumsTracksAdapter(host, listItems, binding.albumsList) {
+                     host.hideKeyboard()
+                     if (it is Album) {
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/TracksPageView.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/TracksPageView.kt
+index 482eae7..5ce28c7 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/TracksPageView.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/TracksPageView.kt
+@@ -1,5 +1,6 @@
+ package org.fossify.musicplayer.views
+ 
++import org.fossify.musicplayer.helpers.runAfterTransition
+ import android.app.Activity
+ import android.content.ActivityNotFoundException
+ import android.content.Intent
+@@ -250,7 +251,7 @@ class TracksPageView(
+                 }
+             }
+ 
+-            host.runOnUiThread {
++            host.runAfterTransition {
+                 if (sourceType == TYPE_ALBUM) {
+                     val currAdapter = binding.tracksList.adapter
+                     if (currAdapter == null) {
+diff --git a/app/src/main/res/layout/activity_window_anim_settings.xml b/app/src/main/res/layout/activity_window_anim_settings.xml
+index ad88c56..00ce8ae 100644
+--- a/app/src/main/res/layout/activity_window_anim_settings.xml
++++ b/app/src/main/res/layout/activity_window_anim_settings.xml
+@@ -65,13 +65,28 @@
+ 
+         </FrameLayout>
+ 
+-        <Button
+-            android:id="@+id/wa_preview_play"
++        <LinearLayout
+             android:layout_width="match_parent"
+             android:layout_height="wrap_content"
+             android:layout_marginStart="@dimen/activity_margin"
+             android:layout_marginEnd="@dimen/activity_margin"
+-            android:text="@string/wa_preview_play" />
++            android:orientation="horizontal">
++
++            <Button
++                android:id="@+id/wa_preview_play"
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_weight="1"
++                android:text="@string/wa_preview_play" />
++
++            <Button
++                android:id="@+id/wa_copy_debug"
++                android:layout_width="0dp"
++                android:layout_height="wrap_content"
++                android:layout_weight="1"
++                android:text="@string/wa_copy_debug" />
++
++        </LinearLayout>
+ 
+         <androidx.core.widget.NestedScrollView
+             android:id="@+id/wa_settings_scrollview"
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index fd46680..aadb3d9 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -175,6 +175,10 @@
+     <string name="wa_popup_dim">Dim</string>
+     <string name="wa_popup_size">Start size</string>
+     <string name="wa_preview_play">Preview</string>
++    <string name="wa_copy_debug">Copy debug</string>
++    <string name="wa_clear_debug">Clear debug</string>
++    <string name="wa_debug_copied">Debug info copied</string>
++    <string name="wa_debug_cleared">Debug info cleared</string>
+     <string name="wa_preview_back">Library</string>
+     <string name="wa_preview_front">Album</string>
+     <string name="hz_title">Haze blur</string>
+diff --git a/app/src/main/res/values/styles.xml b/app/src/main/res/values/styles.xml
+index fe2cbc1..334ff54 100644
+--- a/app/src/main/res/values/styles.xml
++++ b/app/src/main/res/values/styles.xml
+@@ -6,6 +6,12 @@
+         <item name="bottomSheetStyle">@style/CustomBottomSheetStyle</item>
+     </style>
+ 
++    <!-- The player window must really be see-through, or its slide animation leaves trails and a black screen. -->
++    <style name="PlayerWindowTheme" parent="TranslucentTheme">
++        <item name="android:windowIsTranslucent">true</item>
++        <item name="android:backgroundDimEnabled">false</item>
++    </style>
++
+     <style name="CustomBottomSheetStyle" parent="Widget.Design.BottomSheet.Modal">
+         <item name="android:background">@android:color/transparent</item>
+     </style>
