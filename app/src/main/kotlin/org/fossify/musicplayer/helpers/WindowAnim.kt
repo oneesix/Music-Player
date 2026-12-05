@@ -101,6 +101,16 @@ object WindowAnim {
 
     fun setting(key: String) = settings.first { it.key == key }
 
+    /** The color that shows around the window behind another window, when it shrinks. */
+    fun backdropColor(context: Context, style: WindowAnimStyle): Int {
+        val bg = context.getProperBackgroundColor()
+        return when (style.backdrop) {
+            BACKDROP_THEME -> bg
+            BACKDROP_BLACK -> Color.BLACK
+            else -> ColorUtils.blendARGB(bg, Color.BLACK, 0.35f)
+        }
+    }
+
     fun curveKey(prefix: String) = "${prefix}_curve"
 
     fun defaultCurve(prefix: String) = if (prefix == OPEN) 0 else 1

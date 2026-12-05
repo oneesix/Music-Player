@@ -84,7 +84,7 @@ class GlassModel {
  * no copying and no timer, the blur follows every change of the content.
  */
 @Composable
-fun LiveContent(host: View, glassModel: GlassModel, hazeModel: HazeModel) {
+fun LiveContent(host: View, glassModel: GlassModel, hazeModel: HazeModel, pageModel: PageStackModel) {
     val backdrop = rememberLayerBackdrop()
     val hazeState = rememberHazeState()
     // Record the content only for the effects that are on.
@@ -98,7 +98,7 @@ fun LiveContent(host: View, glassModel: GlassModel, hazeModel: HazeModel) {
                 .then(if (hazeOn) Modifier.hazeSource(hazeState) else Modifier)
                 .then(if (glassOn) Modifier.layerBackdrop(backdrop) else Modifier)
         ) {
-            AndroidView(factory = { host }, modifier = Modifier.fillMaxSize())
+            PageStack(pageModel, host)
         }
         // The haze goes first, so the glass is drawn above it and stays visible.
         HazeBottomEffect(hazeModel, hazeState)

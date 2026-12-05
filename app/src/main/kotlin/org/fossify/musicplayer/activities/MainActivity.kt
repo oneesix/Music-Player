@@ -51,6 +51,8 @@ import org.fossify.musicplayer.views.GlassModel
 import org.fossify.musicplayer.views.GlassRect
 import org.fossify.musicplayer.views.HazeModel
 import org.fossify.musicplayer.views.LiveContent
+import org.fossify.musicplayer.views.PageEntry
+import org.fossify.musicplayer.views.PageStackModel
 import org.fossify.musicplayer.views.SubPageView
 import org.fossify.musicplayer.views.TracksPageView
 import org.fossify.musicplayer.playback.CustomCommands
@@ -73,6 +75,7 @@ class MainActivity : SimpleMusicActivity() {
     private var topAreaHeight = 0
     private val glassModel = GlassModel()
     private val hazeModel = HazeModel()
+    private val pageStack = PageStackModel()
     private var hazeStyle: HazeBottomStyle? = null
     private var hazeTopStyle: HazeBottomStyle? = null
     private var topBgOff = false
@@ -80,8 +83,6 @@ class MainActivity : SimpleMusicActivity() {
     private var lastTopInset = -1
     private var mainQuery = ""
     private val subPages = ArrayList<SubPageView>()
-    private var windowTransition: WindowTransition? = null
-    private var pendingOpen: (() -> Unit)? = null
 
     private val binding by viewBinding(ActivityMainBinding::inflate)
 
@@ -310,11 +311,13 @@ class MainActivity : SimpleMusicActivity() {
         topBgOff = !style.bgEnabled
         binding.topBarBorder.setBorder(if (style.bgEnabled) style.borderWidth else 0, style.borderColor(this), style.contentRadius)
         val glass = currentGlassStyle()
-        listOf(binding.viewPager, binding.homeBlank, binding.subPageContainer).forEach {
+        listOf(binding.viewPager, binding.homeBlank).forEach {
             it.setBackgroundColor(getProperBackgroundColor())
-            val underStrip = (it === binding.viewPager || it === binding.subPageContainer) && (glass.extendsContent || topBgOff)
+            val underStrip = it === binding.viewPager && (glass.extendsContent || topBgOff)
             roundTopCorners(it, if (underStrip || topBgOff) 0 else style.contentRadius)
         }
+        pageHolderRadius = if (glass.extendsContent || topBgOff) 0 else style.contentRadius
+        pageStack.entries.forEach { stylePageHolder(it.holder) }
 
         applyTopGlass(glass, style, areaHeight, statusInset)
         refreshTopBarTexts()
@@ -348,7 +351,7 @@ class MainActivity : SimpleMusicActivity() {
     private fun setupLiveContent() {
         val host = binding.contentHost
         (host.parent as? ViewGroup)?.removeView(host)
-        binding.glassLayer.setContent { LiveContent(host, glassModel, hazeModel) }
+        binding.glassLayer.setContent { LiveContent(host, glassModel, hazeModel, pageStack) }
     }
 
     /**
@@ -378,13 +381,12 @@ class MainActivity : SimpleMusicActivity() {
         // With a glass container the content runs behind it, so the glass has something to blur.
         // The opened sub pages (album, artist...) do the same as the pager, because the pager is hidden under them.
         val belowTop = statusInset + areaHeight
-        listOf<View>(binding.viewPager, binding.subPageContainer).forEach { view ->
-            (view.layoutParams as FrameLayout.LayoutParams).let {
-                // The glass layer already starts at the top of the screen, so the content runs from 0 (under the status bar too).
-                it.topMargin = if (glass.extendsContent || !style.bgEnabled) 0 else belowTop
-                view.layoutParams = it
-            }
+        (binding.viewPager.layoutParams as FrameLayout.LayoutParams).let {
+            // The glass layer already starts at the top of the screen, so the content runs from 0 (under the status bar too).
+            it.topMargin = if (glass.extendsContent || !style.bgEnabled) 0 else belowTop
+            binding.viewPager.layoutParams = it
         }
+        pageStack.topMarginPx = if (glass.extendsContent || !style.bgEnabled) 0 else belowTop
         (binding.homeBlank.layoutParams as FrameLayout.LayoutParams).let {
             it.topMargin = belowTop
             binding.homeBlank.layoutParams = it
@@ -621,7 +623,6 @@ class MainActivity : SimpleMusicActivity() {
         binding.homeBlank.beVisibleIf(currentNav == NAV_HOME)
         binding.viewPager.visibility = when {
             currentNav == NAV_HOME -> View.GONE
-            subPages.isNotEmpty() -> View.INVISIBLE
             else -> View.VISIBLE
         }
     }
@@ -856,80 +857,42 @@ class MainActivity : SimpleMusicActivity() {
         updateBarState()
     }
 
-    /** The screen below a page that opens or closes: the library, or the page under it. */
-    private fun mainBackView(): View = if (currentNav == NAV_HOME) binding.homeBlank else binding.viewPager
-
     private fun pageName(page: SubPageView) = "${page.javaClass.simpleName} '${page.title}'"
 
     private fun screenName(): String = subPages.lastOrNull()?.let { pageName(it) } ?: "library"
 
-    /**
-     * The holder of the pages has a solid background. It has to be see-through while a page moves,
-     * or it hides the screen below, which is then never seen shrinking or blurring.
-     */
-    private fun pageBackdrop(): (Int) -> (() -> Unit) = fun(color: Int): () -> Unit {
-        val restoreHost = WindowAnim.viewBackdrop(binding.contentHost)(color)
-        val holder = binding.subPageContainer
-        val oldBackground = holder.background
-        holder.background = null
-        return {
-            holder.background = oldBackground
-            restoreHost()
-        }
+    private var pageHolderRadius = 0
+
+    private fun stylePageHolder(holder: FrameLayout) {
+        holder.setBackgroundColor(getProperBackgroundColor())
+        roundTopCorners(holder, pageHolderRadius)
     }
 
     private fun pushSubPage(page: SubPageView) {
         hideKeyboard()
-        pendingOpen?.invoke()
-        windowTransition?.finishNow()
-        val style = WindowAnimStyle.from(this)
-        val back: View? = if (style.enabled) subPages.lastOrNull() ?: mainBackView() else null
         val from = screenName()
-        subPages.lastOrNull()?.beGone()
         subPages.add(page)
-        binding.subPageContainer.addView(
-            page,
-            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        )
-        binding.subPageContainer.beVisible()
+
+        // The page is drawn by Compose (see PageStack), which moves it while drawing, so the slide stays smooth.
+        val holder = FrameLayout(this)
+        holder.isClickable = true
+        holder.addView(page, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        stylePageHolder(holder)
+        val entry = PageEntry(page, holder)
+        page.whenContentReady { entry.ready = true }
+
+        val style = WindowAnimStyle.from(this).takeIf { it.enabled }
+        pageStack.style = style
+        pageStack.backdropColor = style?.let { WindowAnim.backdropColor(this, it) } ?: 0
+        WindowAnimLog.add("OPEN ${pageName(page)} over $from")
+        pageStack.entries.add(entry)
+
         updateMainContentVisibility()
         barStyle?.let { page.applyStyle(it) }
         updateBarState()
         updateContentInsets()
         binding.bottomBars.root.post { updateContentInsets() }
         WindowAnim.screenLabel = screenName()
-
-        if (back != null) {
-            // Keep the screen below visible while the page slides in over it.
-            back.visibility = View.VISIBLE
-
-            // The page waits for its list (but only a moment), so it slides in with its content already there.
-            page.visibility = View.INVISIBLE
-            var begun = false
-            val pushedAt = SystemClock.uptimeMillis()
-            val begin: (String) -> Unit = { reason ->
-                if (!begun) {
-                    begun = true
-                    pendingOpen = null
-                    WindowAnimLog.add("PAGE ${pageName(page)} slide starts after ${SystemClock.uptimeMillis() - pushedAt}ms ($reason)")
-                    page.visibility = View.VISIBLE
-                    windowTransition = WindowTransition(this, page, back, true, style, pageBackdrop(), "OPEN ${pageName(page)} over $from") {
-                        windowTransition = null
-                        if (back is SubPageView) {
-                            if (subPages.lastOrNull() !== back) {
-                                back.beGone()
-                            }
-                        } else {
-                            updateMainContentVisibility()
-                        }
-                    }
-                    windowTransition?.start()
-                }
-            }
-            pendingOpen = { begin("another action came first") }
-            page.whenContentReady { page.doOnPreDraw { begin("content ready") } }
-            Handler(Looper.getMainLooper()).postDelayed({ begin("timeout") }, WindowAnim.PAGE_WAIT_MS)
-        }
     }
 
     private fun popSubPage(animate: Boolean = true) {
@@ -938,39 +901,28 @@ class MainActivity : SimpleMusicActivity() {
         }
 
         hideKeyboard()
-        pendingOpen?.invoke()
-        windowTransition?.finishNow()
         val page = subPages.last()
         if (page.isSearchActive) {
             page.consumeBack()
         }
 
-        val style = WindowAnimStyle.from(this)
         subPages.removeAt(subPages.lastIndex)
-        val back: View? = if (animate && style.enabled) subPages.lastOrNull() ?: mainBackView() else null
-        if (back == null) {
-            binding.subPageContainer.removeView(page)
+        val style = WindowAnimStyle.from(this).takeIf { it.enabled && animate }
+        pageStack.style = style
+        pageStack.backdropColor = style?.let { WindowAnim.backdropColor(this, it) } ?: 0
+        val entry = pageStack.entries.lastOrNull { !it.closing }
+        if (entry != null) {
+            if (style == null) {
+                pageStack.entries.remove(entry)
+            } else {
+                entry.closing = true
+            }
         }
-        subPages.lastOrNull()?.beVisible()
-        if (subPages.isEmpty() && back == null) {
-            binding.subPageContainer.beGone()
-        }
+
         updateMainContentVisibility()
         updateBarState()
         WindowAnim.screenLabel = screenName()
-
-        if (back != null) {
-            // The page stays on screen until it has slid out.
-            back.visibility = View.VISIBLE
-            windowTransition = WindowTransition(this, page, back, false, style, pageBackdrop(), "CLOSE ${pageName(page)} back to ${screenName()}") {
-                windowTransition = null
-                binding.subPageContainer.removeView(page)
-                if (subPages.isEmpty()) {
-                    binding.subPageContainer.beGone()
-                }
-            }
-            windowTransition?.start()
-        }
+        WindowAnimLog.add("CLOSE ${pageName(page)} back to ${screenName()}")
     }
 
     private fun clearSubPages() {
