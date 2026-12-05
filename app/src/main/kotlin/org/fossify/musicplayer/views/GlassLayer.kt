@@ -22,7 +22,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.Matrix
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.GraphicsLayerScope
@@ -71,11 +73,17 @@ data class GlassRect(
     val bottomRadius: Float,
     /** The top bar container: [bottomRadius] is then the radius of the content card that overlaps its lower edge. */
     val strip: Boolean = false,
+    /** A free shape (in a 100 x 100 box, scaled to this rect) instead of a rounded rectangle. It has no lens. */
+    val pathData: String? = null,
 )
 
 class GlassModel {
     var style by mutableStateOf<GlassStyle?>(null)
     var rects by mutableStateOf<List<GlassRect>>(emptyList())
+
+    /** Aiku's own glass: its own style, and the one shape it is drawn in. */
+    var aikuStyle by mutableStateOf<GlassStyle?>(null)
+    var aikuRect by mutableStateOf<GlassRect?>(null)
 }
 
 /**
@@ -88,7 +96,7 @@ fun LiveContent(host: View, glassModel: GlassModel, hazeModel: HazeModel, pageMo
     val backdrop = rememberLayerBackdrop()
     val hazeState = rememberHazeState()
     // Record the content only for the effects that are on.
-    val glassOn = glassModel.style != null
+    val glassOn = glassModel.style != null || glassModel.aikuStyle != null
     val hazeOn = (hazeModel.style != null && hazeModel.heightPx > 0f) ||
         (hazeModel.topStyle != null && hazeModel.topHeightPx > 0f)
     Box(Modifier.fillMaxSize()) {
@@ -109,38 +117,63 @@ fun LiveContent(host: View, glassModel: GlassModel, hazeModel: HazeModel, pageMo
 
 @Composable
 fun GlassContent(model: GlassModel, backdrop: Backdrop) {
-    val style = model.style ?: return
-    val density = LocalDensity.current
+    val style = model.style
+    val aikuStyle = model.aikuStyle
+    val aikuRect = model.aikuRect
     Box(Modifier.fillMaxSize()) {
-        model.rects.forEach { rect ->
-            key(rect.id) {
-                val shape: Shape = if (rect.strip) {
-                    StripShape(rect.bottomRadius)
-                } else {
-                    RoundedCornerShape(
-                        topStart = rect.topRadius,
-                        topEnd = rect.topRadius,
-                        bottomEnd = rect.bottomRadius,
-                        bottomStart = rect.bottomRadius
-                    )
+        if (style != null) {
+            model.rects.forEach { rect ->
+                key(rect.id) {
+                    GlassShapeBox(rect, style, backdrop)
                 }
-                Box(
-                    Modifier
-                        .offset { IntOffset(rect.x.roundToInt(), rect.y.roundToInt()) }
-                        .size(with(density) { rect.width.toDp() }, with(density) { rect.height.toDp() })
-                        .drawBackdrop(
-                            backdrop = backdrop,
-                            shape = { shape },
-                            effects = { glassEffects(style, rect) },
-                            highlight = { highlightOf(style) },
-                            shadow = { shadowOf(style) },
-                            innerShadow = { innerShadowOf(style) },
-                            onDrawSurface = { drawRect(Color(style.surfaceColor).copy(alpha = style.tint)) },
-                            onDrawFront = { drawGlassOutline(style, shape) }
-                        )
-                )
             }
         }
+
+        // Aiku has its own glass style, so it works even when the bars' liquid glass is off.
+        if (aikuStyle != null && aikuRect != null) {
+            key(aikuRect.id) {
+                GlassShapeBox(aikuRect, aikuStyle, backdrop)
+            }
+        }
+    }
+}
+
+@Composable
+private fun GlassShapeBox(rect: GlassRect, style: GlassStyle, backdrop: Backdrop) {
+    val density = LocalDensity.current
+    val shape: Shape = when {
+        rect.pathData != null -> PathShape(rect.pathData)
+        rect.strip -> StripShape(rect.bottomRadius)
+        else -> RoundedCornerShape(
+            topStart = rect.topRadius,
+            topEnd = rect.topRadius,
+            bottomEnd = rect.bottomRadius,
+            bottomStart = rect.bottomRadius
+        )
+    }
+    Box(
+        Modifier
+            .offset { IntOffset(rect.x.roundToInt(), rect.y.roundToInt()) }
+            .size(with(density) { rect.width.toDp() }, with(density) { rect.height.toDp() })
+            .drawBackdrop(
+                backdrop = backdrop,
+                shape = { shape },
+                effects = { glassEffects(style, rect) },
+                highlight = { highlightOf(style) },
+                shadow = { shadowOf(style) },
+                innerShadow = { innerShadowOf(style) },
+                onDrawSurface = { drawRect(Color(style.surfaceColor).copy(alpha = style.tint)) },
+                onDrawFront = { drawGlassOutline(style, shape) }
+            )
+    )
+}
+
+/** A free shape given as path data in a 100 x 100 box, scaled to the size of the glass. */
+private class PathShape(private val data: String) : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val path = PathParser().parsePathString(data).toPath()
+        path.transform(Matrix().apply { scale(size.width / 100f, size.height / 100f) })
+        return Outline.Generic(path)
     }
 }
 
@@ -157,7 +190,7 @@ private fun BackdropEffectScope.glassEffects(style: GlassStyle, rect: GlassRect)
     }
     blur(style.blurDp.dp.toPx(), style.blurEdge)
 
-    if (rect.strip) {
+    if (rect.strip || rect.pathData != null) {
         // The lens only supports rounded rectangles.
         return
     }

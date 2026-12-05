@@ -500,5 +500,12 @@
     <string name="ai_copy">Copy</string>
     <string name="ai_clear">Clear</string>
     <string name="ai_close">Close</string>
+    <string name="ai_depth">Depth (center color follows the eyes)</string>
+    <string name="ai_group_glass">Liquid glass</string>
+    <string name="ai_glass_row">Liquid glass (Aiku)</string>
+    <string name="ai_glass_title">Liquid glass - Aiku</string>
+    <string name="ai_group_glass_opacity">Body opacity</string>
+    <string name="ai_center_opacity">Center color opacity</string>
+    <string name="ai_edge_opacity">Edge color opacity</string>
     <string name="ai_tap_hint">Tap Aiku to hear it talk. It follows your finger.</string>
 </resources>

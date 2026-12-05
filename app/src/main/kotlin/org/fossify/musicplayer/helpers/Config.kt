@@ -193,6 +193,18 @@ class Config(context: Context) : BaseConfig(context) {
         editor.apply()
     }
 
+    fun getAikuGlassValue(key: String, default: Int) = prefs.getInt("aiku_glass_$key", default)
+
+    fun setAikuGlassValue(key: String, value: Int) {
+        prefs.edit().putInt("aiku_glass_$key", value).apply()
+    }
+
+    fun resetAikuGlassValues() {
+        val editor = prefs.edit()
+        AikuGlass.settings.forEach { editor.remove("aiku_glass_${it.key}") }
+        editor.apply()
+    }
+
     fun getHazeValue(key: String, default: Int) = prefs.getInt("haze_bottom_$key", default)
 
     fun setHazeValue(key: String, value: Int) {

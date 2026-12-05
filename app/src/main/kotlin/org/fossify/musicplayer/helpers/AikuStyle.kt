@@ -49,6 +49,7 @@ object AikuStyle {
     const val KEY_BUBBLE_Y = "bubble_y"
     const val KEY_BUBBLE_STYLE = "bubble_style"
     const val KEY_BUBBLE_TEXT = "bubble_text"
+    const val KEY_DEPTH = "depth"
 
     const val UNIT_HUNDREDTHS = "x0.01"
 
@@ -95,9 +96,23 @@ object AikuStyle {
         AikuSlider(KEY_EYE_HEIGHT, R.string.ai_eye_height, 50, 200, 100, UNIT_HUNDREDTHS, R.string.ai_group_eyes),
         AikuSlider(KEY_EYE_RADIUS, R.string.ai_eye_radius, 0, 100, 100, "%", R.string.ai_group_eyes),
         AikuSlider(KEY_CENTER_SIZE, R.string.ai_center_size, 0, 70, 20, "%", R.string.ai_group_body),
+        AikuSlider(KEY_DEPTH, R.string.ai_depth, 0, 100, 60, "%", R.string.ai_group_body),
         AikuSlider(KEY_BUBBLE_X, R.string.ai_nudge_x, -60, 60, 0, "dp", R.string.ai_group_bubble),
         AikuSlider(KEY_BUBBLE_Y, R.string.ai_nudge_y, -60, 60, 0, "dp", R.string.ai_group_bubble),
         AikuSlider(KEY_BUBBLE_TEXT, R.string.ai_text_size, 10, 28, 13, "sp", R.string.ai_group_bubble),
+    )
+
+    /**
+     * The body as the glass engine needs it, as fractions of Aiku's square box. The glass is a rounded
+     * rectangle ([radius] 0 with a [path] is a free shape, which has no lens), in the same order as [shapePaths].
+     */
+    class GlassShape(val x: Float, val y: Float, val w: Float, val h: Float, val radius: Float, val path: String? = null)
+
+    val glassShapes = listOf(
+        GlassShape(0.06f, 0.06f, 0.88f, 0.88f, 0.24f),
+        GlassShape(0.01f, 0.17f, 0.98f, 0.66f, 0.33f),
+        GlassShape(0f, 0f, 1f, 1f, 0f, shapePaths[2]),
+        GlassShape(0f, 0f, 1f, 1f, 0.5f),
     )
 
     val colorKeys = listOf(KEY_CENTER_COLOR, KEY_EDGE_COLOR, KEY_EYE_COLOR)
@@ -143,6 +158,12 @@ class AikuConfig(
     val bubbleY: Int,
     val bubbleMatchBody: Boolean,
     val bubbleTextSp: Float,
+    /** How far the centre colour slides toward where the eyes look, 0..1. */
+    val depth: Float,
+    /** Aiku's own liquid glass is on: the colours are see-through by these amounts. */
+    val glassOn: Boolean,
+    val centerOpacity: Float,
+    val edgeOpacity: Float,
 ) {
     companion object {
         fun from(context: Context): AikuConfig {
@@ -169,6 +190,10 @@ class AikuConfig(
                 bubbleY = slider(AikuStyle.KEY_BUBBLE_Y),
                 bubbleMatchBody = choice(AikuStyle.KEY_BUBBLE_STYLE) == 0,
                 bubbleTextSp = slider(AikuStyle.KEY_BUBBLE_TEXT).toFloat(),
+                depth = slider(AikuStyle.KEY_DEPTH) / 100f,
+                glassOn = LiquidGlass.supported && config.getAikuGlassValue(LiquidGlass.KEY_ENABLED, 0) == 1,
+                centerOpacity = config.getAikuGlassValue(AikuGlass.KEY_CENTER_OPACITY, AikuGlass.setting(AikuGlass.KEY_CENTER_OPACITY).def) / 100f,
+                edgeOpacity = config.getAikuGlassValue(AikuGlass.KEY_EDGE_OPACITY, AikuGlass.setting(AikuGlass.KEY_EDGE_OPACITY).def) / 100f,
             )
         }
     }

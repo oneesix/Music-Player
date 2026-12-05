@@ -73,6 +73,7 @@ class MainActivity : SimpleMusicActivity() {
     private var contentBottomInset = 0
     private var lastBarsHeight = -1
     private var glassStyle: GlassStyle? = null
+    private var aikuGlass: GlassStyle? = null
     private var topAreaHeight = 0
     private val glassModel = GlassModel()
     private val hazeModel = HazeModel()
@@ -412,6 +413,44 @@ class MainActivity : SimpleMusicActivity() {
     }
 
     private fun refreshGlassRects() {
+        refreshMainGlassRects()
+        refreshAikuGlass()
+    }
+
+    /** Aiku's own liquid glass: its own style, drawn only behind Aiku's body. */
+    private fun refreshAikuGlass() {
+        val style = aikuGlass ?: GlassStyle.from(this, aiku = true).also { aikuGlass = it }
+        val view = binding.bottomBars.barAiku
+        val layer = binding.glassLayer
+        if (!style.active || !view.isShown || view.width == 0 || view.height == 0 || layer.width == 0) {
+            if (glassModel.aikuStyle != null) {
+                glassModel.aikuStyle = null
+                glassModel.aikuRect = null
+            }
+            return
+        }
+
+        val layerLocation = IntArray(2)
+        val location = IntArray(2)
+        layer.getLocationInWindow(layerLocation)
+        view.getLocationInWindow(location)
+        val size = minOf(view.width, view.height).toFloat()
+        val body = view.glassBody()
+        val radius = body.radius * size
+        glassModel.aikuRect = GlassRect(
+            id = 9,
+            x = location[0] - layerLocation[0] + body.x * size,
+            y = location[1] - layerLocation[1] + body.y * size,
+            width = body.w * size,
+            height = body.h * size,
+            topRadius = radius,
+            bottomRadius = radius,
+            pathData = body.path,
+        )
+        glassModel.aikuStyle = style
+    }
+
+    private fun refreshMainGlassRects() {
         val glass = glassStyle
         val layer = binding.glassLayer
         if (glass == null || !glass.active) {
@@ -538,6 +577,7 @@ class MainActivity : SimpleMusicActivity() {
         barStyle = style
         val glass = currentGlassStyle()
         glassStyle = glass
+        aikuGlass = GlassStyle.from(this, aiku = true)
         hazeStyle = HazeBottomStyle.from(this)
         hazeTopStyle = HazeBottomStyle.fromTop(this)
         binding.bottomBars.currentTrackBar.root.transparentBackground = glass.active && glass.bottom

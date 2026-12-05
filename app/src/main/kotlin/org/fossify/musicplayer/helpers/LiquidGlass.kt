@@ -192,11 +192,15 @@ data class GlassStyle(
     val extendsContent: Boolean get() = active && strip
 
     companion object {
-        fun from(context: Context): GlassStyle {
+        /** [aiku] reads the separate set of values that belongs to Aiku's own glass. */
+        fun from(context: Context, aiku: Boolean = false): GlassStyle {
             val config = context.config
             fun int(key: String): Int {
-                val setting = LiquidGlass.setting(key)
-                return config.getGlassValue(key, setting.def)
+                return if (aiku) {
+                    config.getAikuGlassValue(key, AikuGlass.setting(key).def)
+                } else {
+                    config.getGlassValue(key, LiquidGlass.setting(key).def)
+                }
             }
 
             fun flag(key: String) = int(key) == 1

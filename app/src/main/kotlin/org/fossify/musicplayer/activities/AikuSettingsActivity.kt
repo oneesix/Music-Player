@@ -4,6 +4,7 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.Gravity
@@ -227,6 +228,15 @@ class AikuSettingsActivity : SimpleControllerActivity() {
         addColor(AikuStyle.KEY_CENTER_COLOR, R.string.ai_center_color)
         addColor(AikuStyle.KEY_EDGE_COLOR, R.string.ai_edge_color)
         addSlider(AikuStyle.slider(AikuStyle.KEY_CENTER_SIZE))
+        addSlider(AikuStyle.slider(AikuStyle.KEY_DEPTH))
+
+        addSection(R.string.ai_group_glass)
+        addTextRow(getString(R.string.ai_glass_row)) {
+            startActivity(
+                Intent(this, LiquidGlassSettingsActivity::class.java)
+                    .putExtra(LiquidGlassSettingsActivity.EXTRA_AIKU, true)
+            )
+        }
 
         addSection(R.string.ai_group_eyes)
         addChoice(AikuStyle.choice(AikuStyle.KEY_EYES))

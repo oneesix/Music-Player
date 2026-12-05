@@ -21,6 +21,7 @@ import org.fossify.musicplayer.databinding.ActivityLiquidGlassSettingsBinding
 import org.fossify.musicplayer.databinding.ItemBarSectionBinding
 import org.fossify.musicplayer.databinding.ItemBarSettingBinding
 import org.fossify.musicplayer.extensions.config
+import org.fossify.musicplayer.helpers.AikuGlass
 import org.fossify.musicplayer.helpers.GlassSetting
 import org.fossify.musicplayer.helpers.LiquidGlass
 
@@ -28,9 +29,27 @@ class LiquidGlassSettingsActivity : SimpleControllerActivity() {
 
     private val binding by viewBinding(ActivityLiquidGlassSettingsBinding::inflate)
 
+    /** Opened from Settings - Feature - Aiku, this is Aiku's own copy of the settings, saved separately. */
+    private val aiku by lazy { intent.getBooleanExtra(EXTRA_AIKU, false) }
+    private val settingList get() = if (aiku) AikuGlass.settings else LiquidGlass.settings
+
+    private fun readValue(key: String, default: Int) =
+        if (aiku) config.getAikuGlassValue(key, default) else config.getGlassValue(key, default)
+
+    private fun writeValue(key: String, value: Int) {
+        if (aiku) config.setAikuGlassValue(key, value) else config.setGlassValue(key, value)
+    }
+
+    private fun resetValues() {
+        if (aiku) config.resetAikuGlassValues() else config.resetGlassValues()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(binding.root)
+        if (aiku) {
+            binding.lgSettingsToolbar.title = getString(R.string.ai_glass_title)
+        }
 
         setupEdgeToEdge(padBottomSystem = listOf(binding.lgSettingsScrollview))
         setupMaterialScrollListener(binding.lgSettingsScrollview, binding.lgSettingsAppbar)
@@ -65,13 +84,13 @@ class LiquidGlassSettingsActivity : SimpleControllerActivity() {
         }
 
         var lastGroup = 0
-        LiquidGlass.settings.forEach { setting ->
+        settingList.forEach { setting ->
             if (setting.group != lastGroup) {
                 lastGroup = setting.group
                 addSection(setting.group)
             }
 
-            val current = config.getGlassValue(setting.key, setting.def)
+            val current = readValue(setting.key, setting.def)
             when (setting.type) {
                 GlassSetting.SWITCH -> holder.addView(buildSwitch(setting, current, textColor))
                 GlassSetting.SLIDER -> holder.addView(buildSlider(setting, current))
@@ -83,7 +102,7 @@ class LiquidGlassSettingsActivity : SimpleControllerActivity() {
         val reset = Button(this).apply {
             setText(R.string.bb_reset_default)
             setOnClickListener {
-                config.resetGlassValues()
+                resetValues()
                 buildRows()
             }
         }
@@ -100,7 +119,7 @@ class LiquidGlassSettingsActivity : SimpleControllerActivity() {
             val pad = (16 * resources.displayMetrics.density).toInt()
             setPadding(pad, pad / 2, pad, pad / 2)
             setOnCheckedChangeListener { _, checked ->
-                config.setGlassValue(setting.key, if (checked) 1 else 0)
+                writeValue(setting.key, if (checked) 1 else 0)
             }
         }
     }
@@ -114,7 +133,7 @@ class LiquidGlassSettingsActivity : SimpleControllerActivity() {
         row.barSettingSeekbar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
                 val value = progress + setting.min
-                config.setGlassValue(setting.key, value)
+                writeValue(setting.key, value)
                 row.barSettingValue.text = LiquidGlass.format(this@LiquidGlassSettingsActivity, setting, value)
             }
 
@@ -131,12 +150,12 @@ class LiquidGlassSettingsActivity : SimpleControllerActivity() {
         row.barSettingValue.text = LiquidGlass.format(this, setting, current)
         row.barSettingSeekbar.visibility = View.GONE
         row.root.setOnClickListener {
-            val saved = config.getGlassValue(setting.key, setting.def)
+            val saved = readValue(setting.key, setting.def)
             val labels = setting.choices.map { getString(it) }.toTypedArray()
             AlertDialog.Builder(this)
                 .setTitle(setting.label)
                 .setSingleChoiceItems(labels, saved) { dialog, which ->
-                    config.setGlassValue(setting.key, which)
+                    writeValue(setting.key, which)
                     row.barSettingValue.text = LiquidGlass.format(this, setting, which)
                     dialog.dismiss()
                 }
@@ -152,7 +171,7 @@ class LiquidGlassSettingsActivity : SimpleControllerActivity() {
         row.barSettingValue.text = LiquidGlass.format(this, setting, current)
         row.barSettingSeekbar.visibility = View.GONE
         row.root.setOnClickListener {
-            val saved = config.getGlassValue(setting.key, setting.def)
+            val saved = readValue(setting.key, setting.def)
             val input = EditText(this).apply {
                 inputType = InputType.TYPE_CLASS_TEXT
                 hint = "#RRGGBB"
@@ -168,7 +187,7 @@ class LiquidGlassSettingsActivity : SimpleControllerActivity() {
                 .apply {
                     if (setting.key == LiquidGlass.KEY_TINT_COLOR) {
                         setNeutralButton(R.string.lg_auto) { _, _ ->
-                            config.setGlassValue(setting.key, 0)
+                            writeValue(setting.key, 0)
                             row.barSettingValue.text = LiquidGlass.format(this@LiquidGlassSettingsActivity, setting, 0)
                         }
                     }
@@ -185,7 +204,7 @@ class LiquidGlassSettingsActivity : SimpleControllerActivity() {
                         toast(R.string.lg_color_invalid)
                     } else {
                         val value = parsed or 0xFF000000.toInt()
-                        config.setGlassValue(setting.key, value)
+                        writeValue(setting.key, value)
                         row.barSettingValue.text = LiquidGlass.format(this, setting, value)
                         dialog.dismiss()
                     }
@@ -194,5 +213,9 @@ class LiquidGlassSettingsActivity : SimpleControllerActivity() {
             dialog.show()
         }
         return row.root
+    }
+
+    companion object {
+        const val EXTRA_AIKU = "aiku"
     }
 }

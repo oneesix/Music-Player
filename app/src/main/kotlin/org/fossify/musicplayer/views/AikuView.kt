@@ -49,6 +49,7 @@ class AikuView @JvmOverloads constructor(
 
     private var cfg = AikuConfig.from(context)
     private val bodyPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var bodyShader: RadialGradient? = null
     private val eyePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val body = Path()
     private val work = Matrix()
@@ -141,21 +142,41 @@ class AikuView @JvmOverloads constructor(
         body.computeBounds(bounds, true)
 
         /* a radial gradient over the body's own box, like an SVG one: the centre colour up to
-           the centre size, then fading to the edge colour at the rim */
-        val shader = RadialGradient(
+           the centre size, then fading to the edge colour at the rim. With Aiku's liquid glass on the
+           colours are see-through, so the glass shows through them. */
+        val centerAlpha = if (cfg.glassOn) cfg.centerOpacity else 1f
+        val edgeAlpha = if (cfg.glassOn) cfg.edgeOpacity else 1f
+        bodyShader = RadialGradient(
             0f, 0f, 1f,
-            intArrayOf(cfg.centerColor, cfg.edgeColor),
+            intArrayOf(
+                ColorUtils.setAlphaComponent(cfg.centerColor, (centerAlpha * 255f).roundToInt().coerceIn(0, 255)),
+                ColorUtils.setAlphaComponent(cfg.edgeColor, (edgeAlpha * 255f).roundToInt().coerceIn(0, 255)),
+            ),
             floatArrayOf(cfg.centerSize.coerceIn(0f, 0.95f), 1f),
             Shader.TileMode.CLAMP,
         )
-        val local = Matrix()
-        local.postScale(bounds.width() / 2f, bounds.height() / 2f)
-        local.postTranslate(bounds.centerX(), bounds.centerY())
-        shader.setLocalMatrix(local)
-        bodyPaint.shader = shader
         eyePaint.color = cfg.eyeColor
+        updateShader()
         invalidate()
     }
+
+    /* the depth: the centre colour slides toward where the eyes look, and the circle grows so the far
+       edge still gets its colour. The body stays flat, but the colour moves over it like light on a ball. */
+    private fun updateShader() {
+        val shader = bodyShader ?: return
+        val shift = cfg.depth * 0.3f
+        val sx = turnX.coerceIn(-1f, 1f) * shift
+        val sy = turnY.coerceIn(-1f, 1f) * shift
+        val r = 0.5f + hypot(sx, sy)
+        work.reset()
+        work.postScale(r * bounds.width(), r * bounds.height())
+        work.postTranslate(bounds.left + (0.5f + sx) * bounds.width(), bounds.top + (0.5f + sy) * bounds.height())
+        shader.setLocalMatrix(work)
+        bodyPaint.shader = shader
+    }
+
+    /** The body's box for the glass engine, in this view's pixels. */
+    fun glassBody(): AikuStyle.GlassShape = AikuStyle.glassShapes[cfg.shape]
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -245,6 +266,7 @@ class AikuView @JvmOverloads constructor(
             return
         }
         val s = size / 100f
+        updateShader()
         canvas.drawPath(body, bodyPaint)
 
         val base = AikuStyle.eyeBases[cfg.eyes]
