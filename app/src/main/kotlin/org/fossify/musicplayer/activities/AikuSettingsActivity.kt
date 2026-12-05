@@ -1,0 +1,233 @@
+package org.fossify.musicplayer.activities
+
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import org.fossify.commons.dialogs.ColorPickerDialog
+import org.fossify.commons.dialogs.RadioGroupDialog
+import org.fossify.commons.extensions.getProperPrimaryColor
+import org.fossify.commons.extensions.getProperTextColor
+import org.fossify.commons.extensions.updateTextColors
+import org.fossify.commons.extensions.viewBinding
+import org.fossify.commons.helpers.NavigationIcon
+import org.fossify.commons.models.RadioItem
+import org.fossify.musicplayer.R
+import org.fossify.musicplayer.databinding.ActivityAikuSettingsBinding
+import org.fossify.musicplayer.databinding.ItemBarSectionBinding
+import org.fossify.musicplayer.databinding.ItemBarSettingBinding
+import org.fossify.musicplayer.extensions.config
+import org.fossify.musicplayer.helpers.AikuChoice
+import org.fossify.musicplayer.helpers.AikuSlider
+import org.fossify.musicplayer.helpers.AikuStyle
+import kotlin.math.roundToInt
+
+/** Settings - Feature - Aiku. The buddy at the top is a live preview: tap it, or move your finger around it. */
+class AikuSettingsActivity : SimpleControllerActivity() {
+
+    private val binding by viewBinding(ActivityAikuSettingsBinding::inflate)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContentView(binding.root)
+
+        setupEdgeToEdge(padBottomSystem = listOf(binding.aikuSettingsScrollview))
+        setupMaterialScrollListener(binding.aikuSettingsScrollview, binding.aikuSettingsAppbar)
+        buildRows()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        setupTopAppBar(binding.aikuSettingsAppbar, NavigationIcon.Arrow)
+        refreshPreview(false)
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                val screen = resources.displayMetrics
+                binding.aikuPreview.lookAt(ev.rawX, ev.rawY, screen.widthPixels.toFloat(), screen.heightPixels.toFloat())
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> binding.aikuPreview.lookRest()
+        }
+
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun refreshPreview(talk: Boolean) {
+        val density = resources.displayMetrics.density
+        binding.aikuPreview.applyAiku((52 * density).roundToInt())
+        binding.aikuPreviewHolder.post {
+            if (talk) {
+                binding.aikuPreview.poke()
+            }
+        }
+    }
+
+    private fun dp(value: Int) = (value * resources.displayMetrics.density).roundToInt()
+
+    private fun addSection(labelRes: Int) {
+        val section = ItemBarSectionBinding.inflate(layoutInflater, binding.aikuSettingsHolder, false)
+        section.barSectionLabel.setText(labelRes)
+        section.barSectionLabel.setTextColor(getProperPrimaryColor())
+        binding.aikuSettingsHolder.addView(section.root)
+    }
+
+    private fun addSlider(setting: AikuSlider) {
+        val holder = binding.aikuSettingsHolder
+        val current = config.getAikuValue(setting.key, setting.def)
+        val row = ItemBarSettingBinding.inflate(layoutInflater, holder, false)
+        row.barSettingLabel.setText(setting.label)
+        row.barSettingValue.text = AikuStyle.format(this, setting, current)
+        row.barSettingSeekbar.max = setting.max - setting.min
+        row.barSettingSeekbar.progress = current - setting.min
+        row.barSettingSeekbar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                val value = progress + setting.min
+                config.setAikuValue(setting.key, value)
+                row.barSettingValue.text = AikuStyle.format(this@AikuSettingsActivity, setting, value)
+                refreshPreview(false)
+            }
+
+            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
+
+            override fun onStopTrackingTouch(seekBar: SeekBar?) {
+                if (setting.group == R.string.ai_group_bubble) {
+                    refreshPreview(true)
+                }
+            }
+        })
+        holder.addView(row.root)
+    }
+
+    private fun addTextRow(text: String, onClick: () -> Unit): TextView {
+        val row = TextView(this).apply {
+            this.text = text
+            setTextColor(getProperTextColor())
+            textSize = 16f
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            setOnClickListener { onClick() }
+        }
+        binding.aikuSettingsHolder.addView(row)
+        return row
+    }
+
+    private fun addChoice(choice: AikuChoice) {
+        val current = config.getAikuValue(choice.key, choice.def).coerceIn(0, choice.options.lastIndex)
+        addTextRow("${getString(choice.label)}: ${getString(choice.options[current])}") {
+            val items = ArrayList(choice.options.mapIndexed { index, res -> RadioItem(index, getString(res)) })
+            RadioGroupDialog(this, items, current) {
+                config.setAikuValue(choice.key, it as Int)
+                buildRows()
+                refreshPreview(choice.key == AikuStyle.KEY_BUBBLE_POS || choice.key == AikuStyle.KEY_BUBBLE_STYLE)
+            }
+        }
+    }
+
+    private fun addColor(key: String, labelRes: Int) {
+        val current = config.getAikuValue(key, AikuStyle.defaultColor(key))
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            setOnClickListener {
+                ColorPickerDialog(this@AikuSettingsActivity, current) { wasPositivePressed, color ->
+                    if (wasPositivePressed) {
+                        config.setAikuValue(key, color or 0xFF000000.toInt())
+                        buildRows()
+                        refreshPreview(true)
+                    }
+                }
+            }
+        }
+
+        val label = TextView(this).apply {
+            setText(labelRes)
+            setTextColor(getProperTextColor())
+            textSize = 16f
+        }
+        row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+
+        val dot = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(current)
+                setStroke(dp(1), getProperTextColor())
+            }
+        }
+        row.addView(dot, LinearLayout.LayoutParams(dp(28), dp(28)))
+        binding.aikuSettingsHolder.addView(row)
+    }
+
+    private fun addPresets() {
+        addTextRow(getString(R.string.ai_presets)) {
+            val items = ArrayList(AikuStyle.presets.mapIndexed { index, preset -> RadioItem(index, getString(preset.label)) })
+            RadioGroupDialog(this, items, -1) {
+                val preset = AikuStyle.presets[it as Int]
+                config.setAikuValue(AikuStyle.KEY_CENTER_COLOR, preset.center)
+                config.setAikuValue(AikuStyle.KEY_EDGE_COLOR, preset.edge)
+                config.setAikuValue(AikuStyle.KEY_EYE_COLOR, AikuStyle.DEF_EYE_COLOR)
+                buildRows()
+                refreshPreview(true)
+            }
+        }
+    }
+
+    private fun buildRows() {
+        val holder = binding.aikuSettingsHolder
+        holder.removeAllViews()
+
+        val switch = Switch(this).apply {
+            setText(R.string.ai_show)
+            setTextColor(getProperTextColor())
+            isChecked = config.getAikuValue(AikuStyle.KEY_ENABLED, 1) == 1
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            setOnCheckedChangeListener { _, checked ->
+                config.setAikuValue(AikuStyle.KEY_ENABLED, if (checked) 1 else 0)
+                refreshPreview(false)
+            }
+        }
+        holder.addView(switch)
+
+        addSection(R.string.ai_group_motion)
+        AikuStyle.sliders.filter { it.group == R.string.ai_group_motion }.forEach { addSlider(it) }
+
+        addSection(R.string.ai_group_body)
+        addChoice(AikuStyle.choice(AikuStyle.KEY_SHAPE))
+        addPresets()
+        addColor(AikuStyle.KEY_CENTER_COLOR, R.string.ai_center_color)
+        addColor(AikuStyle.KEY_EDGE_COLOR, R.string.ai_edge_color)
+        addSlider(AikuStyle.slider(AikuStyle.KEY_CENTER_SIZE))
+
+        addSection(R.string.ai_group_eyes)
+        addChoice(AikuStyle.choice(AikuStyle.KEY_EYES))
+        addColor(AikuStyle.KEY_EYE_COLOR, R.string.ai_eye_color)
+        AikuStyle.sliders.filter { it.group == R.string.ai_group_eyes }.forEach { addSlider(it) }
+
+        addSection(R.string.ai_group_bubble)
+        addChoice(AikuStyle.choice(AikuStyle.KEY_BUBBLE_POS))
+        addSlider(AikuStyle.slider(AikuStyle.KEY_BUBBLE_X))
+        addSlider(AikuStyle.slider(AikuStyle.KEY_BUBBLE_Y))
+        addChoice(AikuStyle.choice(AikuStyle.KEY_BUBBLE_STYLE))
+        addSlider(AikuStyle.slider(AikuStyle.KEY_BUBBLE_TEXT))
+
+        val reset = Button(this).apply {
+            setText(R.string.bb_reset_default)
+            setOnClickListener {
+                config.resetAikuValues()
+                buildRows()
+                refreshPreview(false)
+            }
+        }
+        holder.addView(reset)
+
+        updateTextColors(holder)
+    }
+}

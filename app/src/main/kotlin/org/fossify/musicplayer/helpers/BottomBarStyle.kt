@@ -299,10 +299,10 @@ fun ViewBottomBarsBinding.applyBarStyle(style: BarStyle, selectedNav: Int?) {
     }
 
     val circlePadding = max(0, (style.height - style.iconSize) / 2)
-    listOf(barBack to BarIcons.BACK, barMore to BarIcons.MORE).forEachIndexed { index, (view, id) ->
-        view.layoutParams = LinearLayout.LayoutParams(style.height, style.height).apply {
-            if (index == 0) marginEnd = style.gap
-        }
+    /* Aiku takes the place of the back button; unless the size is set, it is as big as the 3 dots button */
+    barAiku.applyAiku(style.height, style.gap)
+    listOf(barMore to BarIcons.MORE).forEach { (view, id) ->
+        view.layoutParams = LinearLayout.LayoutParams(style.height, style.height)
         view.background = style.backgroundDrawable(context)
         style.applyShadow(view)
         view.scaleType = ImageView.ScaleType.FIT_CENTER

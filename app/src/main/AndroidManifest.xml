@@ -107,6 +107,13 @@
             android:parentActivityName=".activities.SettingsActivity" />
 
         <activity
+            android:name=".activities.AikuSettingsActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/ai_title"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
             android:name=".activities.WindowAnimSettingsActivity"
             android:configChanges="orientation"
             android:exported="false"

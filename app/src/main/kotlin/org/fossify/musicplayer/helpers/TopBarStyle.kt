@@ -248,8 +248,17 @@ fun ViewTopBarBinding.applyTopStyle(style: TopStyle) {
     root.tag = style
 
     val circlePadding = max(0, (style.circle - style.iconSize) / 2)
-    topSort.layoutParams = LinearLayout.LayoutParams(style.circle, style.circle).apply {
+    topBack.layoutParams = LinearLayout.LayoutParams(style.circle, style.circle).apply {
         marginEnd = style.gap
+    }
+    topBack.background = style.fillDrawable(context, style.circleRadius)
+    style.applyShadow(topBack)
+    topBack.scaleType = ImageView.ScaleType.FIT_CENTER
+    topBack.setPadding(circlePadding, circlePadding, circlePadding, circlePadding)
+    topBack.setImageDrawable(BarIcons.icon(context, BarIcons.BACK, textColor))
+
+    topSort.layoutParams = LinearLayout.LayoutParams(style.circle, style.circle).apply {
+        marginStart = style.gap
     }
     topSort.background = style.fillDrawable(context, style.circleRadius)
     style.applyShadow(topSort)
@@ -334,18 +343,15 @@ private fun ViewTopBarBinding.applyTitlePadding(style: TopStyle) {
  * show for one frame with the spacing of the old one. [keepCountVisible] keeps the count bubble while the count is not known yet.
  */
 fun ViewTopBarBinding.setTopBarTexts(title: String, count: Int?, canSort: Boolean, keepCountVisible: Boolean = false) {
-    val countText = count?.toString().orEmpty()
+    /* the number of items is part of the middle text now, like "Tracks · 209" */
+    val shown = if (count != null) "$title \u00B7 $count" else title
     var titleChanged = false
-    if (topTitle.text.toString() != title) {
-        topTitle.text = title
+    if (topTitle.text.toString() != shown) {
+        topTitle.text = shown
         titleChanged = true
     }
 
-    if (topCount.text.toString() != countText) {
-        topCount.text = countText
-    }
-
-    topCount.visibility = if (count == null && !keepCountVisible) View.INVISIBLE else View.VISIBLE
+    topCount.visibility = View.GONE
     topSort.visibility = if (canSort) View.VISIBLE else View.INVISIBLE
 
     if (titleChanged) {

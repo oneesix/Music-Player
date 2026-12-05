@@ -165,6 +165,18 @@ class Config(context: Context) : BaseConfig(context) {
         editor.apply()
     }
 
+    fun getAikuValue(key: String, default: Int) = prefs.getInt("aiku_$key", default)
+
+    fun setAikuValue(key: String, value: Int) {
+        prefs.edit().putInt("aiku_$key", value).apply()
+    }
+
+    fun resetAikuValues() {
+        val editor = prefs.edit()
+        AikuStyle.allKeys.forEach { editor.remove("aiku_$it") }
+        editor.apply()
+    }
+
     fun getGlassValue(key: String, default: Int) = prefs.getInt("liquid_glass_$key", default)
 
     fun setGlassValue(key: String, value: Int) {

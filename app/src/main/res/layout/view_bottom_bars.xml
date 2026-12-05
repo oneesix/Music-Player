@@ -16,12 +16,10 @@
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
-        <ImageView
-            android:id="@+id/bar_back"
+        <org.fossify.musicplayer.views.AikuView
+            android:id="@+id/bar_aiku"
             android:layout_width="52dp"
-            android:layout_height="52dp"
-            android:contentDescription="@string/bb_icon_back"
-            android:scaleType="fitCenter" />
+            android:layout_height="52dp" />
 
         <ImageView
             android:id="@+id/bar_more"

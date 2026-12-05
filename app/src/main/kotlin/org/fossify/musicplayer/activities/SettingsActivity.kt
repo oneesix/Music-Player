@@ -44,6 +44,7 @@ class SettingsActivity : SimpleControllerActivity() {
         setupLiquidGlass()
         setupHazeBlur()
         setupWindowAnimation()
+        setupAiku()
         setupUseEnglish()
         setupLanguage()
         setupManageExcludedFolders()
@@ -55,6 +56,7 @@ class SettingsActivity : SimpleControllerActivity() {
         arrayOf(
             binding.settingsColorCustomizationSectionLabel,
             binding.settingsAppearanceLabel,
+            binding.settingsFeatureLabel,
             binding.settingsGeneralSettingsLabel
         ).forEach {
             it.setTextColor(getProperPrimaryColor())
@@ -103,6 +105,12 @@ class SettingsActivity : SimpleControllerActivity() {
     private fun setupWindowAnimation() {
         binding.settingsWindowAnimationHolder.setOnClickListener {
             startActivity(Intent(this, WindowAnimSettingsActivity::class.java))
+        }
+    }
+
+    private fun setupAiku() {
+        binding.settingsAikuHolder.setOnClickListener {
+            startActivity(Intent(this, AikuSettingsActivity::class.java))
         }
     }
 

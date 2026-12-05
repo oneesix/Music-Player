@@ -11,6 +11,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.core.view.doOnPreDraw
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -160,6 +161,20 @@ class MainActivity : SimpleMusicActivity() {
         bus?.unregister(this)
     }
 
+    /** Aiku, in the bottom bar, looks at the finger wherever it is on the screen. */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
+                val screen = resources.displayMetrics
+                binding.bottomBars.barAiku.lookAt(ev.rawX, ev.rawY, screen.widthPixels.toFloat(), screen.heightPixels.toFloat())
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> binding.bottomBars.barAiku.lookRest()
+        }
+
+        return super.dispatchTouchEvent(ev)
+    }
+
     override fun onBackPressedCompat(): Boolean {
         if (handleSubPageBack()) {
             return true
@@ -175,11 +190,6 @@ class MainActivity : SimpleMusicActivity() {
 
     private fun setupBottomBars() {
         binding.bottomBars.apply {
-            barBack.setOnClickListener {
-                if (!handleSubPageBack()) {
-                    goBackOnePage()
-                }
-            }
             barMore.setOnClickListener {
                 val page = subPages.lastOrNull()
                 if (page != null) {
@@ -213,6 +223,12 @@ class MainActivity : SimpleMusicActivity() {
                 withPlayer {
                     seekToNext()
                 }
+            }
+        }
+
+        binding.topBar.topBack.setOnClickListener {
+            if (!handleSubPageBack()) {
+                goBackOnePage()
             }
         }
 
@@ -368,7 +384,7 @@ class MainActivity : SimpleMusicActivity() {
         }
 
         if (glass.active && glass.top) {
-            listOf<View>(binding.topBar.topSort, binding.topBar.topTitle, binding.topBar.topCount, binding.topBar.topSearch).forEach {
+            listOf<View>(binding.topBar.topBack, binding.topBar.topSort, binding.topBar.topTitle, binding.topBar.topCount, binding.topBar.topSearch).forEach {
                 it.background = null
                 it.elevation = 0f
             }
@@ -438,8 +454,8 @@ class MainActivity : SimpleMusicActivity() {
             }
 
             if (glass.top) {
-                rectOf(1, binding.topBar.topSort, topStyle.circleRadius)?.let { rects.add(it) }
-                rectOf(2, binding.topBar.topCount, topStyle.circleRadius)?.let { rects.add(it) }
+                rectOf(1, binding.topBar.topBack, topStyle.circleRadius)?.let { rects.add(it) }
+                rectOf(2, binding.topBar.topSort, topStyle.circleRadius)?.let { rects.add(it) }
                 if (topStyle.showPill) {
                     rectOf(3, binding.topBar.topTitle, topStyle.pillRadius)?.let { rects.add(it) }
                     rectOf(4, binding.topBar.topSearch, topStyle.pillRadius)?.let { rects.add(it) }
@@ -449,7 +465,6 @@ class MainActivity : SimpleMusicActivity() {
 
         if (glass.bottom) {
             val radius = (barStyle ?: BarStyle.from(this)).radius
-            rectOf(5, binding.bottomBars.barBack, radius)?.let { rects.add(it) }
             rectOf(6, binding.bottomBars.barMore, radius)?.let { rects.add(it) }
             rectOf(7, binding.bottomBars.navPill, radius)?.let { rects.add(it) }
             rectOf(8, binding.bottomBars.currentTrackBar.root, radius)?.let { rects.add(it) }
@@ -534,7 +549,7 @@ class MainActivity : SimpleMusicActivity() {
         binding.bottomBars.applyBarStyle(style, selectedNav)
         subPages.forEach { it.applyStyle(style) }
         if (glass.active && glass.bottom) {
-            listOf<View>(binding.bottomBars.barBack, binding.bottomBars.barMore, binding.bottomBars.navPill).forEach {
+            listOf<View>(binding.bottomBars.barMore, binding.bottomBars.navPill).forEach {
                 it.background = null
                 it.elevation = 0f
             }

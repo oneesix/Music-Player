@@ -84,7 +84,6 @@ class SubPageBars(
     private var lastBarsHeight = -1
 
     fun setup() {
-        bars.barBack.setOnClickListener { onBack() }
         bars.barMore.setOnClickListener { onMore(it) }
         bars.navHome.setOnClickListener { activity.openMainNav(NAV_HOME) }
         bars.navLibrary.setOnClickListener { activity.openMainNav(NAV_LIBRARY) }
