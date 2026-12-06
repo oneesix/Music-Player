@@ -1,0 +1,23 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/playback/AutomixCrossfader.kt b/app/src/main/kotlin/org/fossify/musicplayer/playback/AutomixCrossfader.kt
+index 07c8e64..fbeb2a0 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/playback/AutomixCrossfader.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/playback/AutomixCrossfader.kt
+@@ -295,7 +295,9 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         into.volume = 0f
+         into.setPlaybackSpeed(speedT)
+         into.repeatMode = out.repeatMode
+-        val startPosition = if (beat) max(enterMs - (preroll * speedT).toLong(), 0L) else enterMs
++        // A new deck takes about 0.6 s to get going (its position barely moves at first), so it is
++        // started that much ahead and the beat lock has far less to catch up.
++        val startPosition = if (beat) max(enterMs - ((preroll - START_LEAD_MS) * speedT).toLong(), 0L) else enterMs
+         into.setMediaItems(out.currentMediaItems, out.nextMediaItemIndex, startPosition)
+         into.shuffleModeEnabled = out.shuffleModeEnabled
+         if (out.shuffleModeEnabled) {
+@@ -610,6 +612,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         const val PREROLL_MS = 5000L
+         const val MIN_PREROLL_MS = 1800L
+         const val LOCK_TOLERANCE_MS = 25.0
++        const val START_LEAD_MS = 600L
+         const val LOCK_TICKS = 5
+         const val LOCK_GRACE_MS = 2500.0
+         const val LOCK_GAIN = 0.9
