@@ -102,7 +102,7 @@ sealed class ArtistItem {
         val subtitle: String,
         val bigPlaceholder: Boolean,
         val payload: Any,
-        val loadArt: (Context, (Any?) -> Unit) -> Unit,
+        val loadArt: ((Context, (Any?) -> Unit) -> Unit)? = null,
     ) : ArtistItem()
 
     /** Key used for the selection. Headings can not be selected. */
@@ -423,24 +423,32 @@ private fun EntityRow(
     val primary = Color(ui.primaryColor)
     val query = ui.query
     val title = remember(item.title, query, ui.primaryColor) { highlightText(item.title, query, primary) }
+    val loadArt = item.loadArt
+    val hasCover = loadArt != null
 
     RowFrame(ui, index, selected, onClick, onLongClick) {
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(margin)
+                .padding(
+                    start = margin,
+                    top = if (hasCover) margin else activityMargin,
+                    end = if (hasCover) margin else activityMargin,
+                    bottom = if (hasCover) margin else activityMargin
+                ),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            ArtistCover(item.key, imageSize, ui, item.bigPlaceholder, item.loadArt)
+            if (loadArt != null) {
+                ArtistCover(item.key, imageSize, ui, item.bigPlaceholder, loadArt)
+            }
             Column(
-                Modifier
-                    .weight(1f)
-                    .height(imageSize)
-                    .padding(start = activityMargin),
+                (if (hasCover) Modifier.weight(1f).height(imageSize) else Modifier.weight(1f))
+                    .padding(start = if (hasCover) activityMargin else margin),
                 verticalArrangement = Arrangement.Center
             ) {
                 BasicText(
                     text = title,
-                    maxLines = 3,
+                    maxLines = if (hasCover) 3 else 2,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(fontFamily = appFont, color = Color(ui.textColor), fontSize = titleSize)
                 )
