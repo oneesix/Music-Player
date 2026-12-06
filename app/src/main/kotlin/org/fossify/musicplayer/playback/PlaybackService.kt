@@ -27,6 +27,7 @@ class PlaybackService : MediaLibraryService(), MediaSessionService.Listener {
     internal lateinit var playerListener: Player.Listener
     internal lateinit var mediaSession: MediaLibrarySession
     internal lateinit var mediaItemProvider: MediaItemProvider
+    internal lateinit var crossfader: AutomixCrossfader
 
     internal var currentRoot = ""
 
@@ -66,6 +67,7 @@ class PlaybackService : MediaLibraryService(), MediaSessionService.Listener {
     }
 
     private fun releaseMediaSession() {
+        crossfader.release()
         mediaSession.release()
         withPlayer {
             removeListener(playerListener)

@@ -42,6 +42,21 @@ object SimpleEqualizer {
         }
     }
 
+    /** A second equalizer on [sessionId] with the same band levels, or null when that is not possible. */
+    fun mirrorTo(sessionId: Int): Equalizer? {
+        if (!::instance.isInitialized) return null
+        return try {
+            Equalizer(0, sessionId).also { copy ->
+                copy.enabled = true
+                for (band in 0 until instance.numberOfBands) {
+                    copy.setBandLevel(band.toShort(), instance.getBandLevel(band.toShort()))
+                }
+            }
+        } catch (ignored: Exception) {
+            null
+        }
+    }
+
     fun release() {
         if (::instance.isInitialized) {
             instance.release()

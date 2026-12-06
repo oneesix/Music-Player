@@ -46,6 +46,10 @@ object AutomixPlanner {
     private const val TAIL_SECONDS = 4.0
     private const val MAX_FAILURE_NOTES = 4
 
+    /** A plain equal-power crossfade at the end of [outgoing]: no beat matching, no tempo change. */
+    fun plainCrossfade(outgoing: AutomixAnalysis, incoming: AutomixAnalysis): Plan =
+        crossfade(outgoing, incoming, mutableListOf("plain crossfade, no beat matching"))
+
     fun plan(outgoing: AutomixAnalysis, incoming: AutomixAnalysis): Plan {
         val notes = mutableListOf<String>()
         val outTrust = GridTrust.check(outgoing)

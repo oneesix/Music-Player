@@ -18,6 +18,7 @@ import org.fossify.musicplayer.extensions.currentMediaItems
 import org.fossify.musicplayer.extensions.setRepeatMode
 import org.fossify.musicplayer.helpers.EXTRA_OPEN_PLAYER
 import org.fossify.musicplayer.helpers.SEEK_INTERVAL_MS
+import org.fossify.musicplayer.playback.AutomixCrossfader
 import org.fossify.musicplayer.playback.PlaybackService
 import org.fossify.musicplayer.playback.PlaybackService.Companion.updatePlaybackInfo
 import org.fossify.musicplayer.playback.SimpleEqualizer
@@ -33,6 +34,7 @@ internal fun PlaybackService.initializeSessionAndPlayer(
 ) {
     player = initializePlayer(handleAudioFocus, handleAudioBecomingNoisy)
     playerListener = getPlayerListener()
+    crossfader = AutomixCrossfader(this, player)
     mediaSession =
         MediaLibraryService.MediaLibrarySession.Builder(this, player, getMediaSessionCallback())
             .setSessionActivity(getSessionActivityIntent())
