@@ -1,0 +1,507 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixLive.kt b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixLive.kt
+index ab12bca..41ab364 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixLive.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixLive.kt
+@@ -13,4 +13,9 @@ object AutomixLive {
+     @Volatile var finished = 0
+     @Volatile var cancelled = 0
+     @Volatile var lastCancel = ""
++
++    @Volatile var beatMatched = false
++    @Volatile var ramping = false
++    @Volatile var rampAt = 0L
++    @Volatile var phaseErrorMs = 0.0
+ }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixPlanner.kt b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixPlanner.kt
+index 5d8685f..7e41b25 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixPlanner.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixPlanner.kt
+@@ -39,8 +39,8 @@ object AutomixPlanner {
+ 
+     private const val CROSSFADE_SECONDS = 6.0
+     private const val BEATS_PER_BAR = 4
+-    private const val MAX_SPEED_CHANGE_LONG = 0.08
+-    private const val MAX_SPEED_CHANGE_SHORT = 0.12
++    private const val MAX_SPEED_CHANGE_LONG = 0.06
++    private const val MAX_SPEED_CHANGE_SHORT = 0.08
+     private const val CANDIDATES = 3
+     private const val LEAD_SECONDS = 4.0
+     private const val TAIL_SECONDS = 4.0
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/dialogs/AutomixCrossfadeTestDialog.kt b/app/src/main/kotlin/org/fossify/musicplayer/dialogs/AutomixCrossfadeTestDialog.kt
+index 5f782d6..2ecbecb 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/dialogs/AutomixCrossfadeTestDialog.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/dialogs/AutomixCrossfadeTestDialog.kt
+@@ -195,10 +195,15 @@ class AutomixCrossfadeTestDialog(
+                 activity.runOnUiThread { problem("Song 1 is too long (only its first part is analysed). Pick a shorter song 1.") }
+                 return@Thread
+             }
+-            val plan = AutomixPlanner.plainCrossfade(out, analyses[1])
++            val plan = AutomixPlanner.plan(out, analyses[1])
+             val durationMs = (out.durationSeconds * 1000).toLong()
+             val overlapMs = (plan.overlapSeconds * 1000).toLong()
+-            leaveMs = min((plan.outgoingStartSeconds * 1000).toLong(), durationMs - overlapMs - 200L)
++            AnalysisLog.note("Crossfade test: ${plan.describe()}")
++            leaveMs = if (plan.tier == AutomixPlanner.Tier.BEAT_MATCHED) {
++                (plan.outgoingStartSeconds * 1000).toLong()
++            } else {
++                min((plan.outgoingStartSeconds * 1000).toLong(), durationMs - overlapMs - 200L)
++            }
+             seekMs = max(leaveMs - SEEK_LEAD_MS, 0L)
+             AnalysisLog.note("Crossfade test: leave at $leaveMs ms, seeking to $seekMs ms")
+             activity.runOnUiThread { if (!stopped) connect() }
+@@ -268,7 +273,7 @@ class AutomixCrossfadeTestDialog(
+                     Step("Playing song 1 from the start", "Listen: just the song playing normally.", timeoutMs = 20_000, enter = { playFrom(items, 0) }, done = { it >= 4000 && c.isPlaying }),
+                     Step("Jumping near the end of song 1", jump, enter = { c.seekTo(seekMs) }, done = { it >= 1500 }),
+                     Step("Song 1 is near its end", wait, countdown = true, timeoutMs = SEEK_LEAD_MS + 15_000, enter = { snapshot() }, done = { AutomixLive.started > startedBefore }),
+-                    Step("TRANSITION NOW", "Song 1 should fade out while song 2 fades in. No dropout, no double beat.", mix = true, timeoutMs = 20_000, done = { AutomixLive.finished > finishedBefore || AutomixLive.cancelled > cancelledBefore }),
++                    Step("TRANSITION NOW", "Song 1 should fade out while song 2 fades in. No dropout, no double beat.", mix = true, timeoutMs = 40_000, done = { AutomixLive.finished > finishedBefore || AutomixLive.cancelled > cancelledBefore }),
+                     Step("Song 2 playing alone", "Transition is over. Song 2 should be at full volume.", done = { it >= 3000 }),
+                 ),
+             ) {
+@@ -283,14 +288,14 @@ class AutomixCrossfadeTestDialog(
+                 listOf(
+                     Step(back, "The test is repositioning.", timeoutMs = 20_000, enter = { playFrom(items, seekMs) }, done = { it >= 3000 && c.isPlaying }),
+                     Step("Waiting for the transition", wait, countdown = true, timeoutMs = SEEK_LEAD_MS + 15_000, enter = { snapshot() }, done = { AutomixLive.started > startedBefore }),
+-                    Step("TRANSITION NOW", "The transition is running.", mix = true, done = { it >= 2000 }),
++                    Step("TRANSITION NOW", "The transition is running.", mix = true, timeoutMs = 40_000, done = { AutomixLive.ramping && SystemClock.uptimeMillis() - AutomixLive.rampAt >= 2000 }),
+                     Step("PAUSED by the test", "Everything should be silent. Both songs paused.", enter = { c.pause() }, done = {
+                         if (it >= 3000) {
+                             pausedOk = !c.isPlaying
+                             true
+                         } else false
+                     }),
+-                    Step("RESUMED by the test", "The transition should continue where it stopped.", mix = true, timeoutMs = 20_000, enter = { c.play() }, done = { AutomixLive.finished > finishedBefore || AutomixLive.cancelled > cancelledBefore }),
++                    Step("RESUMED by the test", "The transition should continue where it stopped.", mix = true, timeoutMs = 40_000, enter = { c.play() }, done = { AutomixLive.finished > finishedBefore || AutomixLive.cancelled > cancelledBefore }),
+                     Step("Song 2 playing alone", "Song 2 at full volume.", done = { it >= 2000 }),
+                 ),
+             ) {
+@@ -305,7 +310,7 @@ class AutomixCrossfadeTestDialog(
+                 listOf(
+                     Step(back, "The test is repositioning.", timeoutMs = 20_000, enter = { playFrom(items3, seekMs) }, done = { it >= 3000 && c.isPlaying }),
+                     Step("Waiting for the transition", wait, countdown = true, timeoutMs = SEEK_LEAD_MS + 15_000, enter = { snapshot() }, done = { AutomixLive.started > startedBefore }),
+-                    Step("TRANSITION NOW", "The transition is running.", mix = true, done = { it >= 2000 }),
++                    Step("TRANSITION NOW", "The transition is running.", mix = true, timeoutMs = 40_000, done = { AutomixLive.ramping && SystemClock.uptimeMillis() - AutomixLive.rampAt >= 2000 }),
+                     Step("Test pressed Next", "The fading song should stop at once. The next song in the queue plays at full volume.", enter = { c.seekToNextMediaItem() }, done = {
+                         if (it >= 3000) {
+                             playingAfterSkip = c.isPlaying
+@@ -373,7 +378,8 @@ class AutomixCrossfadeTestDialog(
+         bar1.progress = (level1 * 100).toInt()
+         bar2.progress = (level2 * 100).toInt()
+         val duration = c.duration
+-        position.text = "Now at ${clock(c.currentPosition)}" + if (duration > 0) " of ${clock(duration)}" else ""
++        position.text = "Now at ${clock(c.currentPosition)}" + (if (duration > 0) " of ${clock(duration)}" else "") +
++            (if (fading && AutomixLive.beatMatched) "  ·  beats off by ${AutomixLive.phaseErrorMs.toInt()} ms" else "")
+         countdown.text = if (step.countdown && onFirst) "${max(0L, (leaveMs - c.currentPosition) / 1000)} s" else ""
+ 
+         if (step.done(elapsed)) {
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/playback/AutomixCrossfader.kt b/app/src/main/kotlin/org/fossify/musicplayer/playback/AutomixCrossfader.kt
+index 205e5c9..a2e40d7 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/playback/AutomixCrossfader.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/playback/AutomixCrossfader.kt
+@@ -42,6 +42,11 @@ import kotlin.math.sin
+  * 3. About halfway the roles swap: the media session, the listener, audio focus and the equalizer
+  *    move to the new deck. The old deck keeps fading out, then is released.
+  *
++ * When the planner found a beat-matched handover, the standby deck starts silently a few seconds
++ * early at the incoming song's tempo (its playback speed set to match), is nudged until its beats
++ * land on the old song's beats, and only then is the fade begun. After the blend the incoming song's
++ * speed eases back to normal.
++ *
+  * Anything unexpected (a seek, a skip, a stop, a missing analysis, a deck that will not start)
+  * ends the blend and leaves normal gapless playback in charge. All of it runs on the main thread.
+  * Design after BitChord's CrossfadeController and StableSessionPlayer (Apache-2.0).
+@@ -82,10 +87,28 @@ class AutomixCrossfader(private val service: PlaybackService) {
+     private var enterMs = 0L
+     private var armedAt = 0L
+     private var baseSpeed = 1f
++    private var beat = false
++    private var speedT = 1f
++    private var startOutMs = 0L
++    private var prerollMs = 0L
++    private var lockedTicks = 0
++    private var lastTrimAt = 0L
++    private val outClock = DeckClock()
++    private val inClock = DeckClock()
++
++    private var easeDeck: SimpleMusicPlayer? = null
++    private var easeId = ""
++    private var easeFrom = 1f
++    private var easeTo = 1f
++    private var easeStartAt = 0L
++    private val easeRunnable = object : Runnable {
++        override fun run() = easeStep()
++    }
+ 
+     private var fadeStartAt = 0L
+     private var lastTickAt = 0L
+     private var lastWatchAt = 0L
++    private var lastSyncLogAt = 0L
+     private var rampStarted = false
+     private var progressMs = 0.0
+     private var rampMs = 1.0
+@@ -112,6 +135,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
+     fun release() {
+         handler.removeCallbacks(tickRunnable)
+         tickScheduled = false
++        handler.removeCallbacks(easeRunnable)
+         listened.removeListener(listener)
+         if (state != State.IDLE) abort("service closing", block = false)
+     }
+@@ -168,11 +192,29 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         if (duration == C.TIME_UNSET || duration < MIN_TRACK_MS) return
+         val overlapMs = (found.overlapSeconds * 1000).toLong()
+         if (overlapMs < MIN_OVERLAP_MS) return
+-        val leave = min((found.outgoingStartSeconds * 1000).toLong(), duration - overlapMs - 200L)
++        val matched = found.tier == AutomixPlanner.Tier.BEAT_MATCHED
++        val speed = app.config.playbackSpeed
++        val leave = (found.outgoingStartSeconds * 1000).toLong().let {
++            // A beat-matched exit sits on a beat and must not move; a plain one may shift to fit.
++            if (matched) it else min(it, duration - overlapMs - 200L)
++        }
+         if (leave < MIN_LEAVE_MS) return
++        if (matched && leave + overlapMs > duration + 500L) return
++        val preroll = if (matched) {
++            min(PREROLL_MS, (found.incomingStartSeconds * 1000 / (found.incomingSpeed * speed)).toLong())
++        } else {
++            0L
++        }
++        if (matched && preroll < MIN_PREROLL_MS) {
++            blockedKey = pairKey
++            blockedBelowMs = leave - ARM_LEAD_MS - 1500L
++            AnalysisLog.note("Blend skipped: the new song's entry point is too early to line the beats up")
++            return
++        }
++        val startOut = leave - (preroll * speed).toLong()
+         val position = player.currentPosition
+-        if (position < leave - ARM_LEAD_MS || position > leave + 1000L) return
+-        arm(player, current, next, pairKey, found, leave)
++        if (position < startOut - ARM_LEAD_MS || position > startOut + 1000L) return
++        arm(player, current, next, pairKey, found, leave, preroll, startOut)
+     }
+ 
+     /** The plan for this pair if it is known; otherwise starts loading it and returns null. */
+@@ -197,7 +239,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
+                     outgoingAnalysis == null || incomingAnalysis == null -> null
+                     // A track analysed only in part has no usable end.
+                     outgoingAnalysis.analysedSeconds + 1.0 < outgoingAnalysis.durationSeconds -> null
+-                    else -> AutomixPlanner.plainCrossfade(outgoingAnalysis, incomingAnalysis)
++                    else -> AutomixPlanner.plan(outgoingAnalysis, incomingAnalysis)
+                 }
+             }.getOrNull()
+             handler.post {
+@@ -212,7 +254,16 @@ class AutomixCrossfader(private val service: PlaybackService) {
+     // ---- The standby deck gets ready ----
+ 
+     @Suppress("DEPRECATION")
+-    private fun arm(out: SimpleMusicPlayer, current: MediaItem, next: MediaItem, pairKey: String, found: AutomixPlanner.Plan, leave: Long) {
++    private fun arm(
++        out: SimpleMusicPlayer,
++        current: MediaItem,
++        next: MediaItem,
++        pairKey: String,
++        found: AutomixPlanner.Plan,
++        leave: Long,
++        preroll: Long,
++        startOut: Long,
++    ) {
+         val into = runCatching { service.createStandbyPlayer() }.getOrNull()
+         if (into == null) {
+             blockedKey = pairKey
+@@ -225,7 +276,12 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         plan = found
+         leaveMs = leave
+         enterMs = max((found.incomingStartSeconds * 1000).toLong(), 0L)
+-        baseSpeed = out.playbackParameters.speed
++        baseSpeed = app.config.playbackSpeed
++        beat = found.tier == AutomixPlanner.Tier.BEAT_MATCHED
++        speedT = if (beat) (found.incomingSpeed * baseSpeed).toFloat() else baseSpeed
++        prerollMs = preroll
++        startOutMs = startOut
++        lockedTicks = 0
+         armedAt = SystemClock.uptimeMillis()
+         standbyFailed = false
+         swapped = false
+@@ -237,9 +293,10 @@ class AutomixCrossfader(private val service: PlaybackService) {
+             }
+         })
+         into.volume = 0f
+-        into.setPlaybackSpeed(baseSpeed)
++        into.setPlaybackSpeed(speedT)
+         into.repeatMode = out.repeatMode
+-        into.setMediaItems(out.currentMediaItems, out.nextMediaItemIndex, enterMs)
++        val startPosition = if (beat) max(enterMs - (preroll * speedT).toLong(), 0L) else enterMs
++        into.setMediaItems(out.currentMediaItems, out.nextMediaItemIndex, startPosition)
+         into.shuffleModeEnabled = out.shuffleModeEnabled
+         if (out.shuffleModeEnabled) {
+             into.setShuffleIndices(out.shuffledMediaItemsIndices.toIntArray())
+@@ -249,7 +306,12 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         standbyEqualizer = SimpleEqualizer.mirrorTo(into.audioSessionId)
+         state = State.ARMED
+         AutomixLive.phase = "armed"
+-        AnalysisLog.note("Blend armed: ${current.mediaId} -> ${next.mediaId}, leave at $leaveMs ms, enter at $enterMs ms")
++        AutomixLive.beatMatched = beat
++        AutomixLive.ramping = false
++        AnalysisLog.note(
++            "Blend armed (${if (beat) "beat-matched, new song at %.3fx".format(speedT / baseSpeed) else "plain"}): " +
++                "${current.mediaId} -> ${next.mediaId}, start at $startOutMs ms, leave at $leaveMs ms, enter at $enterMs ms"
++        )
+     }
+ 
+     private fun armed() {
+@@ -260,15 +322,15 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         if (!out.isPlaying) return
+ 
+         val position = out.currentPosition
+-        if (position < leaveMs - ARM_LEAD_MS - 1500L) return abort("seeked back", block = false)
+-        if (position > leaveMs + 2500L) return abort("missed the leave point", block = true)
++        if (position < startOutMs - ARM_LEAD_MS - 1500L) return abort("seeked back", block = false)
++        if (position > startOutMs + 2500L) return abort("missed the start point", block = true)
+         if (into.playbackState != Player.STATE_READY) {
+             if (SystemClock.uptimeMillis() - armedAt > READY_TIMEOUT_MS) {
+                 abort("the second deck was not ready in time", block = true)
+             }
+             return
+         }
+-        if (position >= leaveMs) startFade(into)
++        if (position >= startOutMs) startFade(into)
+     }
+ 
+     // ---- The blend ----
+@@ -281,11 +343,14 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         lastTickAt = fadeStartAt
+         rampStarted = false
+         progressMs = 0.0
++        lockedTicks = 0
++        outClock.reset()
++        inClock.reset()
+         AutomixLive.phase = "fading"
+         AutomixLive.outgoing = 1f
+         AutomixLive.incoming = 0f
+         AutomixLive.started++
+-        AnalysisLog.note("Blend started: second deck starts the new song at $enterMs ms, old song at ${active.currentPosition} ms")
++        AnalysisLog.note("Blend started: second deck starts silently, old song at ${active.currentPosition} ms")
+     }
+ 
+     private fun fading() {
+@@ -303,27 +368,38 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         if (!master.playWhenReady) return
+ 
+         if (!rampStarted) {
+-            if (into.playbackState == Player.STATE_READY && into.isPlaying) {
+-                rampStarted = true
+-                outPos0 = out.currentPosition
+-                inPos0 = into.currentPosition
+-                val speed = max(baseSpeed, 0.1f)
+-                val overlapWall = (plan?.overlapSeconds ?: 0.0) * 1000 / speed
+-                var ramp = max(overlapWall - (now - fadeStartAt), MIN_RAMP_MS)
+-                val outDuration = out.duration
+-                if (outDuration != C.TIME_UNSET) {
+-                    val left = (outDuration - out.currentPosition) / speed
+-                    ramp = min(ramp, max(left - 150.0, 500.0))
+-                }
+-                rampMs = ramp
+-            } else {
++            if (into.playbackState != Player.STATE_READY || !into.isPlaying) {
+                 if (now - fadeStartAt > INCOMING_START_TIMEOUT_MS) abort("the new song did not start", block = true)
+                 return
+             }
++            if (!beat) {
++                beginRamp(out, into, now)
++            } else {
++                val outEst = outClock.read(out)
++                val error = phaseErrorMs(out, into)
++                AutomixLive.phaseErrorMs = error
++                trim(into, error, PRE_TRIM, now, silent = true)
++                lockedTicks = if (abs(error) <= LOCK_TOLERANCE_MS) lockedTicks + 1 else 0
++                logLock(error, into, now)
++                if (outEst < leaveMs - (prerollMs * baseSpeed) - 1500.0) return abort("seeked back", block = false)
++                if (outEst >= leaveMs) {
++                    if (lockedTicks >= LOCK_TICKS) {
++                        beginRamp(out, into, now)
++                    } else if (outEst > leaveMs + LOCK_GRACE_MS) {
++                        return abort("could not line the beats up (off by ${error.toInt()} ms)", block = true)
++                    }
++                }
++                if (!rampStarted) return
++            }
++        } else if (beat) {
++            val error = phaseErrorMs(out, into)
++            AutomixLive.phaseErrorMs = error
++            trim(into, error, BLEND_TRIM, now, silent = false)
++            logLock(error, into, now)
+         }
+ 
+         if (master.isPlaying) progressMs += dt
+-        val expected = (if (swapped) inPos0 else outPos0) + progressMs * baseSpeed
++        val expected = if (swapped) inPos0 + progressMs * speedT else outPos0 + progressMs * baseSpeed
+         if (abs(master.currentPosition - expected) > POSITION_TOLERANCE_MS) {
+             return abort("seek during the blend", block = false)
+         }
+@@ -337,6 +413,49 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         if (p >= 1.0 || out.playbackState == Player.STATE_ENDED) finish()
+     }
+ 
++    private fun beginRamp(out: SimpleMusicPlayer, into: SimpleMusicPlayer, now: Long) {
++        rampStarted = true
++        progressMs = 0.0
++        outPos0 = out.currentPosition
++        inPos0 = into.currentPosition
++        val speed = max(baseSpeed, 0.1f)
++        val overlapWall = (plan?.overlapSeconds ?: 0.0) * 1000 / speed
++        var ramp = if (beat) overlapWall else max(overlapWall - (now - fadeStartAt), MIN_RAMP_MS)
++        val outDuration = out.duration
++        if (outDuration != C.TIME_UNSET) {
++            val left = (outDuration - out.currentPosition) / speed
++            ramp = min(ramp, max(left - 150.0, 500.0))
++        }
++        rampMs = max(ramp, MIN_RAMP_MS)
++        AutomixLive.ramping = true
++        AutomixLive.rampAt = now
++        AnalysisLog.note("Blend: fade begins, %.1f s long".format(rampMs / 1000))
++    }
++
++    /** How far the new song's beats are ahead of the old song's (in ms); positive means ahead. */
++    private fun phaseErrorMs(out: SimpleMusicPlayer, into: SimpleMusicPlayer): Double {
++        val outEst = outClock.read(out)
++        val inEst = inClock.read(into)
++        return (inEst - enterMs) / speedT - (outEst - leaveMs) / baseSpeed
++    }
++
++    /** Nudges the new deck's speed so its beats drift toward the old song's. */
++    private fun trim(into: SimpleMusicPlayer, error: Double, limit: Double, now: Long, silent: Boolean) {
++        if (!silent && now - lastTrimAt < BLEND_TRIM_EVERY_MS) return
++        val change = if (abs(error) <= 6.0) 0.0 else (-error / 1000.0 * LOCK_GAIN).coerceIn(-limit, limit)
++        val speed = (speedT * (1 + change)).toFloat()
++        if (abs(speed - into.playbackParameters.speed) > 0.004f) {
++            into.setPlaybackSpeed(speed)
++            lastTrimAt = now
++        }
++    }
++
++    private fun logLock(error: Double, into: SimpleMusicPlayer, now: Long) {
++        if (now - lastSyncLogAt < SYNC_LOG_MS) return
++        lastSyncLogAt = now
++        AnalysisLog.note("Blend lock: beats ${error.toInt()} ms off, new song at %.3fx".format(into.playbackParameters.speed))
++    }
++
+     /** The new deck becomes the one the session, the listener, audio focus and the equalizer use. */
+     private fun swapRoles() {
+         val old = outgoing ?: return
+@@ -362,11 +481,13 @@ class AutomixCrossfader(private val service: PlaybackService) {
+     private fun finish() {
+         if (!swapped) swapRoles()
+         incoming?.volume = 1f
++        incoming?.let { startEase(it, incomingId) }
+         runCatching { outgoing?.release() }
+         clearBlend()
+         blockedKey = null
+         AutomixLive.finished++
+         AutomixLive.phase = "idle"
++        AutomixLive.ramping = false
+         AnalysisLog.note("Blend finished")
+     }
+ 
+@@ -375,10 +496,12 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         if (state == State.FADING) AutomixLive.cancelled++
+         AutomixLive.lastCancel = reason
+         AutomixLive.phase = "idle"
++        AutomixLive.ramping = false
+         if (swapped) {
+             // The new deck is the session's player now; the old one is only fading out.
+             runCatching { outgoing?.release() }
+             incoming?.volume = 1f
++            incoming?.let { startEase(it, incomingId) }
+         } else {
+             runCatching { incoming?.release() }
+             runCatching { standbyEqualizer?.release() }
+@@ -387,7 +510,67 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         clearBlend()
+         if (block) {
+             blockedKey = key
+-            blockedBelowMs = leaveMs - ARM_LEAD_MS - 1500L
++            blockedBelowMs = startOutMs - ARM_LEAD_MS - 1500L
++        }
++    }
++
++    // ---- Tempo easing after a beat-matched blend ----
++
++    /** Brings [deck]'s speed back to the user's normal speed gradually. */
++    private fun startEase(deck: SimpleMusicPlayer, id: String) {
++        val target = app.config.playbackSpeed
++        val from = deck.playbackParameters.speed
++        handler.removeCallbacks(easeRunnable)
++        if (abs(from - target) < 0.002f) {
++            deck.setPlaybackSpeed(target)
++            easeDeck = null
++            return
++        }
++        easeDeck = deck
++        easeId = id
++        easeFrom = from
++        easeTo = target
++        easeStartAt = SystemClock.uptimeMillis()
++        handler.post(easeRunnable)
++    }
++
++    private fun easeStep() {
++        val deck = easeDeck ?: return
++        // Only a deck still on the same song keeps easing; anything else goes straight to normal.
++        if (deck !== service.player || deck.currentMediaItem?.mediaId != easeId) {
++            runCatching { deck.setPlaybackSpeed(easeTo) }
++            easeDeck = null
++            return
++        }
++        val t = ((SystemClock.uptimeMillis() - easeStartAt).toDouble() / EASE_MS).coerceIn(0.0, 1.0)
++        deck.setPlaybackSpeed(easeFrom + (easeTo - easeFrom) * t.toFloat())
++        if (t >= 1.0) easeDeck = null else handler.postDelayed(easeRunnable, EASE_STEP_MS)
++    }
++
++    /**
++     * A position clock that moves smoothly between the player's coarse position updates, so two
++     * decks' beat positions can be compared to a few tens of milliseconds.
++     */
++    private class DeckClock {
++        private var deck: Player? = null
++        private var reported = 0L
++        private var seenAt = 0L
++
++        fun reset() {
++            deck = null
++        }
++
++        fun read(player: Player): Double {
++            val now = System.nanoTime()
++            val position = player.currentPosition
++            if (player !== deck || position != reported) {
++                seenAt = if (player === deck) now - HALF_TICK_NANOS else now
++                deck = player
++                reported = position
++            }
++            if (!player.isPlaying) return position.toDouble()
++            val since = (now - seenAt).coerceIn(0L, MAX_EXTRAPOLATION_NANOS)
++            return position + since / 1e6 * player.playbackParameters.speed
+         }
+     }
+ 
+@@ -423,7 +606,21 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         const val MIN_LEAVE_MS = 2000L
+         const val MIN_RAMP_MS = 1000.0
+         const val SWAP_AT = 0.5
++        const val PREROLL_MS = 3500L
++        const val MIN_PREROLL_MS = 1800L
++        const val LOCK_TOLERANCE_MS = 25.0
++        const val LOCK_TICKS = 5
++        const val LOCK_GRACE_MS = 1500.0
++        const val LOCK_GAIN = 1.2
++        const val PRE_TRIM = 0.25
++        const val BLEND_TRIM = 0.03
++        const val BLEND_TRIM_EVERY_MS = 400L
++        const val EASE_MS = 8000L
++        const val EASE_STEP_MS = 250L
++        const val HALF_TICK_NANOS = 25_000_000L
++        const val MAX_EXTRAPOLATION_NANOS = 400_000_000L
+         const val WATCH_MS = 1500L
++        const val SYNC_LOG_MS = 1000L
+         const val WATCH_EVERY_MS = 150L
+     }
+ }
