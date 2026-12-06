@@ -1,0 +1,405 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixAnalysis.kt b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixAnalysis.kt
+new file mode 100644
+index 0000000..62b6d5b
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixAnalysis.kt
+@@ -0,0 +1,12 @@
++package org.fossify.musicplayer.automix
++
++/** Everything one analysis of a track produces. What the transition planner reads. */
++class AutomixAnalysis(
++    val durationSeconds: Double,
++    val analysedSeconds: Double,
++    val features: TrackFeatures.Features?,
++    /** The native analyzer's own JSON, kept so it can be cached exactly as produced. */
++    val featuresJson: String?,
++    val grid: BeatTracker.Grid?,
++    val tookMs: Long,
++)
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixAnalysisStore.kt b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixAnalysisStore.kt
+new file mode 100644
+index 0000000..e6bda4d
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixAnalysisStore.kt
+@@ -0,0 +1,99 @@
++package org.fossify.musicplayer.automix
++
++import android.content.Context
++import android.net.Uri
++import org.json.JSONArray
++import org.json.JSONObject
++import java.io.File
++import java.security.MessageDigest
++
++/**
++ * Keeps each track's analysis on disk so a track is only ever analysed once.
++ *
++ * A file is named after the track's URI and its size in bytes, so an edited or replaced file (which
++ * changes size) is simply not found and gets analysed again.
++ */
++object AutomixAnalysisStore {
++
++    private const val VERSION = 1
++
++    private fun dir(context: Context) = File(context.filesDir, "automix/analysis").apply { mkdirs() }
++
++    private fun prefix(uri: Uri): String =
++        MessageDigest.getInstance("SHA-1").digest(uri.toString().toByteArray())
++            .joinToString("") { "%02x".format(it) }
++
++    private fun file(context: Context, uri: Uri, size: Long) = File(dir(context), "${prefix(uri)}_$size.json")
++
++    /** The file's size in bytes, or -1 when it cannot be opened. */
++    fun fileSize(context: Context, uri: Uri): Long =
++        runCatching { context.contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } }
++            .getOrNull() ?: -1L
++
++    fun exists(context: Context, uri: Uri, size: Long): Boolean = file(context, uri, size).isFile
++
++    fun save(context: Context, uri: Uri, size: Long, analysis: AutomixAnalysis) {
++        runCatching {
++            val root = JSONObject()
++                .put("v", VERSION)
++                .put("duration", analysis.durationSeconds)
++                .put("analysed", analysis.analysedSeconds)
++            analysis.featuresJson?.let { root.put("features", JSONObject(it)) }
++            analysis.grid?.let { grid ->
++                root.put(
++                    "grid",
++                    JSONObject()
++                        .put("bpm", grid.bpm)
++                        .put("beatInterval", grid.beatInterval)
++                        .put("firstBeat", grid.firstBeat)
++                        .put("confidence", grid.beatConfidence)
++                        .put("beats", JSONArray(grid.beats))
++                        .put("downbeats", JSONArray(grid.downbeats))
++                )
++            }
++            // Older copies of the same track (different size) are no longer wanted.
++            dir(context).listFiles { f -> f.name.startsWith(prefix(uri) + "_") }?.forEach { it.delete() }
++            val target = file(context, uri, size)
++            val part = File(target.path + ".part")
++            part.writeText(root.toString())
++            if (!part.renameTo(target)) part.delete()
++        }.onFailure { AnalysisLog.warn("Could not save the analysis", it) }
++    }
++
++    fun load(context: Context, uri: Uri, size: Long): AutomixAnalysis? {
++        val file = file(context, uri, size)
++        if (!file.isFile) return null
++        return runCatching {
++            val root = JSONObject(file.readText())
++            if (root.optInt("v") != VERSION) return null
++            val features = root.optJSONObject("features")
++            val grid = root.optJSONObject("grid")?.let { g ->
++                BeatTracker.Grid(
++                    beats = g.doubles("beats"),
++                    downbeats = g.doubles("downbeats"),
++                    bpm = g.getDouble("bpm"),
++                    beatInterval = g.getDouble("beatInterval"),
++                    firstBeat = g.getDouble("firstBeat"),
++                    beatConfidence = g.getDouble("confidence"),
++                )
++            }
++            AutomixAnalysis(
++                durationSeconds = root.getDouble("duration"),
++                analysedSeconds = root.getDouble("analysed"),
++                features = features?.let { TrackFeatures.parse(it) },
++                featuresJson = features?.toString(),
++                grid = grid,
++                tookMs = 0,
++            )
++        }.onFailure { AnalysisLog.warn("Could not read a saved analysis", it) }.getOrNull()
++    }
++
++    fun clear(context: Context) {
++        dir(context).listFiles()?.forEach { it.delete() }
++    }
++
++    private fun JSONObject.doubles(name: String): List<Double> {
++        val array = optJSONArray(name) ?: return emptyList()
++        return (0 until array.length()).map { array.getDouble(it) }
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixAnalyzer.kt b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixAnalyzer.kt
+index 01ce0a8..743c4f0 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixAnalyzer.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixAnalyzer.kt
+@@ -6,14 +6,16 @@ import android.os.SystemClock
+ import org.fossify.musicplayer.helpers.AUTOMIX_EFFICIENT
+ import org.fossify.musicplayer.helpers.AUTOMIX_PERFORMANCE_MODE
+ import org.fossify.musicplayer.helpers.AutomixModels
++import org.json.JSONObject
++import java.util.concurrent.CancellationException
+ import kotlin.math.min
+ 
+ /**
+  * Whole-track analysis of a local file: tempo, key and structure from the native analyzer, plus a
+  * beat and downbeat grid from the Beat This! model.
+  *
+- * Blocking and heavy, so call it from a background thread. Nothing here is saved yet; it is the
+- * foundation the transition planner will read.
++ * Blocking and heavy, so call it from a background thread. [AutomixPreparer] runs it ahead of time
++ * and [AutomixAnalysisStore] keeps the result for the transition planner.
+  */
+ object AutomixAnalyzer {
+ 
+@@ -39,15 +41,41 @@ object AutomixAnalyzer {
+         else -> 2
+     }
+ 
+-    /** Throws [IllegalStateException] with a readable reason when the track cannot be analysed. */
++    /** The test row's view of an analysis. Throws [IllegalStateException] with a readable reason. */
+     fun analyze(
+         context: Context,
+         uri: Uri,
+         threads: Int,
+         abort: () -> Boolean = { false },
+     ): Report {
++        val analysis = compute(context, uri, threads, MAX_SECONDS, resetLog = true, abort = abort)
++        return Report(
++            durationSeconds = analysis.durationSeconds,
++            analysedSeconds = analysis.analysedSeconds,
++            bpm = analysis.features?.bpm?.takeIf { it > 0 },
++            gridBpm = analysis.grid?.bpm,
++            beats = analysis.grid?.beats?.size ?: 0,
++            downbeats = analysis.grid?.downbeats?.size ?: 0,
++            key = analysis.features?.key.orEmpty(),
++            vocalProbability = analysis.features?.vocalProbability,
++            tookMs = analysis.tookMs,
++        )
++    }
++
++    /**
++     * Decodes and analyses up to [maxSeconds] of [uri]. Throws [IllegalStateException] with a readable
++     * reason, or [CancellationException] when [abort] stopped it.
++     */
++    fun compute(
++        context: Context,
++        uri: Uri,
++        threads: Int,
++        maxSeconds: Double,
++        resetLog: Boolean,
++        abort: () -> Boolean = { false },
++    ): AutomixAnalysis {
+         val started = SystemClock.elapsedRealtime()
+-        AnalysisLog.clear()
++        if (resetLog) AnalysisLog.clear()
+         AnalysisLog.note("Analysing $uri with $threads thread(s)")
+         check(NativeAnalysisLibrary.available) { "The analysis library did not load" }
+         check(AutomixModels.isReady(context)) { "The Automix model is not downloaded" }
+@@ -57,25 +85,31 @@ object AutomixAnalyzer {
+         try {
+             val duration = source?.let { AudioDecoder.containerDurationSeconds(it) }
+             AnalysisLog.note("Container duration: $duration s")
+-            val end = min(duration ?: MAX_SECONDS, MAX_SECONDS)
++            val end = min(duration ?: maxSeconds, maxSeconds)
+             var decoded = source?.let { AudioDecoder.decodeRegion(it, 0.0, end, abort) }
+-            if (decoded == null) {
++            if (decoded == null && !abort()) {
+                 AnalysisLog.note("Decoding through the data source failed; trying the URI directly")
+                 decoded = AudioDecoder.decodeRegion(context, uri, 0.0, end, abort)
+             }
+             if (decoded == null) {
++                if (abort()) throw CancellationException("Analysis cancelled")
+                 AutomixDebug.describe(context, uri)
+                 error("Could not decode the audio")
+             }
+             val (pcm, offset) = decoded
+-            val total = duration ?: (pcm.samples.size / pcm.sampleRate)
+-            AnalysisLog.note("Decoded ${pcm.samples.size} samples at ${pcm.sampleRate} Hz")
++            val decodedSeconds = pcm.samples.size / pcm.sampleRate
++            val total = duration ?: decodedSeconds
++            AnalysisLog.note("Decoded ${pcm.samples.size} samples at ${pcm.sampleRate} Hz = $decodedSeconds s")
+ 
+             val featureRate = TrackFeatures.sampleRate
+             val low = TrackFeatures.resample(pcm.samples, pcm.sampleRate, featureRate)
+                 ?: error("Could not resample the audio")
+-            val features = TrackFeatures.analyze(low, low.size / featureRate)
++            val featuresJson = TrackFeatures.analyzeJson(low, low.size / featureRate)
++            val features = featuresJson?.let { json ->
++                runCatching { TrackFeatures.parse(JSONObject(json)) }.getOrNull()
++            }
+             AnalysisLog.note("Features: ${features?.let { "bpm ${it.bpm}, key ${it.key}" } ?: "none"}")
++            if (abort()) throw CancellationException("Analysis cancelled")
+ 
+             val melAudio = MelSpectrogram.resample(pcm.samples, pcm.sampleRate)
+                 ?: error("Could not resample the audio")
+@@ -88,18 +122,20 @@ object AutomixAnalyzer {
+             } finally {
+                 tracker.release()
+             }
+-            AnalysisLog.note("Beat grid: ${grid?.let { "${it.beats.size} beats, bpm ${it.bpm}" } ?: "none"}")
++            AnalysisLog.note(
++                "Beat grid: " + (grid?.let {
++                    "${it.beats.size} beats, bpm ${it.bpm}, first ${it.beats.first()} s, last ${it.beats.last()} s " +
++                        "(audio is $decodedSeconds s)"
++                } ?: "none")
++            )
+             if (features == null && grid == null) error("The analyzer returned no result")
+ 
+-            return Report(
++            return AutomixAnalysis(
+                 durationSeconds = total,
+                 analysedSeconds = min(total, end),
+-                bpm = features?.bpm?.takeIf { it > 0 },
+-                gridBpm = grid?.bpm,
+-                beats = grid?.beats?.size ?: 0,
+-                downbeats = grid?.downbeats?.size ?: 0,
+-                key = features?.key.orEmpty(),
+-                vocalProbability = features?.vocalProbability,
++                features = features,
++                featuresJson = featuresJson,
++                grid = grid,
+                 tookMs = SystemClock.elapsedRealtime() - started,
+             )
+         } finally {
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixPreparer.kt b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixPreparer.kt
+new file mode 100644
+index 0000000..b42385a
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixPreparer.kt
+@@ -0,0 +1,94 @@
++package org.fossify.musicplayer.automix
++
++import android.content.Context
++import android.net.Uri
++import android.os.PowerManager
++import android.os.Process
++import androidx.media3.common.MediaItem
++import org.fossify.musicplayer.extensions.config
++import org.fossify.musicplayer.helpers.AutomixModels
++import java.util.concurrent.CancellationException
++import java.util.concurrent.ConcurrentHashMap
++import java.util.concurrent.Executors
++
++/**
++ * Analyses the playing track and the one after it in the background, so a transition has what it
++ * needs before it is due. Each track is analysed once and kept (see [AutomixAnalysisStore]).
++ *
++ * Polite by design: one track at a time, background thread priority, nothing while Battery Saver is
++ * on, and anything that is no longer current or next is dropped.
++ */
++object AutomixPreparer {
++
++    /** Memory guard: a longer track is analysed over its first part only, for now. */
++    private const val MAX_SECONDS = 420.0
++
++    private val executor = Executors.newSingleThreadExecutor { task ->
++        Thread {
++            Process.setThreadPriority(Process.THREAD_PRIORITY_BACKGROUND)
++            task.run()
++        }.apply {
++            name = "automix-prepare"
++            isDaemon = true
++        }
++    }
++
++    private val wanted: MutableSet<String> = ConcurrentHashMap.newKeySet<String>()
++    private val queued: MutableSet<String> = ConcurrentHashMap.newKeySet<String>()
++    private val failed: MutableSet<String> = ConcurrentHashMap.newKeySet<String>()
++
++    /** Called whenever the queue position changes; cheap when there is nothing new to do. */
++    fun update(context: Context, current: MediaItem?, next: MediaItem?) {
++        val app = context.applicationContext
++        if (!app.config.automixEnabled || !AutomixModels.isReady(app)) {
++            wanted.clear()
++            return
++        }
++        val uris = listOfNotNull(current, next)
++            .mapNotNull { it.localConfiguration?.uri }
++            .filter { it.scheme == "content" || it.scheme == "file" }
++        wanted.clear()
++        wanted.addAll(uris.map { it.toString() })
++        for (uri in uris) {
++            val key = uri.toString()
++            if (key in failed || !queued.add(key)) continue
++            executor.execute {
++                try {
++                    prepare(app, uri)
++                } finally {
++                    queued.remove(key)
++                }
++            }
++        }
++    }
++
++    private fun prepare(context: Context, uri: Uri) {
++        val key = uri.toString()
++        if (key !in wanted) return
++        val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
++        if (power.isPowerSaveMode) return
++        val size = AutomixAnalysisStore.fileSize(context, uri)
++        if (size <= 0) {
++            failed.add(key)
++            return
++        }
++        if (AutomixAnalysisStore.exists(context, uri, size)) return
++        try {
++            val analysis = AutomixAnalyzer.compute(
++                context = context,
++                uri = uri,
++                threads = AutomixAnalyzer.threadsFor(context.config.automixPerformance),
++                maxSeconds = MAX_SECONDS,
++                resetLog = false,
++                abort = { key !in wanted || !context.config.automixEnabled },
++            )
++            AutomixAnalysisStore.save(context, uri, size, analysis)
++            AnalysisLog.note("Prepared $uri in ${analysis.tookMs} ms")
++        } catch (e: CancellationException) {
++            AnalysisLog.note("Dropped $uri: no longer needed")
++        } catch (e: Throwable) {
++            AnalysisLog.warn("Could not prepare $uri", e)
++            failed.add(key)
++        }
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/automix/TrackFeatures.kt b/app/src/main/kotlin/org/fossify/musicplayer/automix/TrackFeatures.kt
+index 2155e1f..7d78049 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/automix/TrackFeatures.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/automix/TrackFeatures.kt
+@@ -56,15 +56,20 @@ object TrackFeatures {
+      * policy already degrades on.
+      */
+     fun analyze(samples: FloatArray, durationSeconds: Double): Features? {
+-        if (!available || samples.isEmpty()) return null
+-        val json = runCatching { nativeAnalyze(samples, sampleRate, durationSeconds) }
+-            .onFailure { AnalysisLog.warn("Native analysis failed", it) }
+-            .getOrNull() ?: return null
++        val json = analyzeJson(samples, durationSeconds) ?: return null
+         return runCatching { parse(JSONObject(json)) }
+             .onFailure { AnalysisLog.warn("Could not parse analysis output", it) }
+             .getOrNull()
+     }
+ 
++    /** The analyzer's raw JSON, which is what gets cached; [parse] turns it back into [Features]. */
++    fun analyzeJson(samples: FloatArray, durationSeconds: Double): String? {
++        if (!available || samples.isEmpty()) return null
++        return runCatching { nativeAnalyze(samples, sampleRate, durationSeconds) }
++            .onFailure { AnalysisLog.warn("Native analysis failed", it) }
++            .getOrNull()
++    }
++
+     /**
+      * Converts mono float PCM from [inputRate] to [sampleRate] (or any other
+      * target), with an anti-aliasing windowed-sinc filter — see
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/playback/player/Player.kt b/app/src/main/kotlin/org/fossify/musicplayer/playback/player/Player.kt
+index 14adaf7..1cf255a 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/playback/player/Player.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/playback/player/Player.kt
+@@ -11,6 +11,7 @@ import androidx.media3.common.util.UnstableApi
+ import androidx.media3.exoplayer.ExoPlayer
+ import androidx.media3.session.MediaLibraryService
+ import org.fossify.musicplayer.activities.MainActivity
++import org.fossify.musicplayer.automix.AutomixPreparer
+ import org.fossify.musicplayer.extensions.broadcastUpdateWidgetState
+ import org.fossify.musicplayer.extensions.config
+ import org.fossify.musicplayer.extensions.currentMediaItems
+@@ -87,6 +88,7 @@ internal fun PlaybackService.updatePlaybackState() {
+     withPlayer {
+         updatePlaybackInfo(player)
+         broadcastUpdateWidgetState()
++        AutomixPreparer.update(applicationContext, player.currentMediaItem, player.nextMediaItem)
+         val currentMediaItem = currentMediaItem
+         if (currentMediaItem != null) {
+             mediaItemProvider.saveRecentItemsWithStartPosition(
