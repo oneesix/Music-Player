@@ -27,7 +27,8 @@ import android.media.MediaCodec
 import android.media.MediaDataSource
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.util.Log
+import android.content.Context
+import android.net.Uri
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.max
@@ -47,8 +48,25 @@ import kotlin.math.max
  */
 object AudioDecoder {
 
-    private const val TAG = "BitChordAudioDecoder"
     private const val TIMEOUT_US = 10_000L
+
+    /**
+     * As [decodeRegion], but opening [uri] directly instead of through a random-access data source.
+     * The fallback for files whose provider cannot be read that way.
+     */
+    fun decodeRegion(
+        context: Context,
+        uri: Uri,
+        startSeconds: Double,
+        endSeconds: Double,
+        abort: () -> Boolean = { false },
+    ): Pair<Pcm, Double>? {
+        val chunks = ArrayList<FloatArray>()
+        val decoded = decodeRaw({ it.setDataSource(context, uri, null) }, startSeconds, endSeconds, abort) { buffer, info, channels, _ ->
+            chunks += toMono(buffer, info, channels)
+        } ?: return null
+        return Pcm(flatten(chunks), decoded.first) to decoded.second
+    }
 
     /** Decoded mono PCM at the container's own sample rate; the caller resamples. */
     data class Pcm(val samples: FloatArray, val sampleRate: Double)
@@ -85,7 +103,7 @@ object AudioDecoder {
                 .maxOrNull()
                 ?.takeIf { it.isFinite() && it > 0 }
         } catch (error: Exception) {
-            Log.w(TAG, "Could not read duration from cached media", error)
+            AnalysisLog.warn("Could not read duration from cached media", error)
             null
         } finally {
             runCatching { extractor.release() }
@@ -114,7 +132,7 @@ object AudioDecoder {
         abort: () -> Boolean = { false },
     ): Pair<Pcm, Double>? {
         val chunks = ArrayList<FloatArray>()
-        val decoded = decodeRaw(source, startSeconds, endSeconds, abort) { buffer, info, channels, _ ->
+        val decoded = decodeRaw({ it.setDataSource(source) }, startSeconds, endSeconds, abort) { buffer, info, channels, _ ->
             chunks += toMono(buffer, info, channels)
         } ?: return null
         return Pcm(flatten(chunks), decoded.first) to decoded.second
@@ -136,7 +154,7 @@ object AudioDecoder {
     ): Pair<StereoPcm, Double>? {
         val left = ArrayList<FloatArray>()
         val right = ArrayList<FloatArray>()
-        val decoded = decodeRaw(source, startSeconds, endSeconds, abort) { buffer, info, channels, _ ->
+        val decoded = decodeRaw({ it.setDataSource(source) }, startSeconds, endSeconds, abort) { buffer, info, channels, _ ->
             toStereo(buffer, info, channels, left, right)
         } ?: return null
         return StereoPcm(flatten(left), flatten(right), decoded.first) to decoded.second
@@ -154,7 +172,7 @@ object AudioDecoder {
         abort: () -> Boolean = { false },
         onChunk: (samples: FloatArray, atSeconds: Double, sampleRate: Int) -> Unit,
     ): Pair<Double, Double>? =
-        decodeRaw(source, startSeconds, endSeconds, abort) { buffer, info, channels, rate ->
+        decodeRaw({ it.setDataSource(source) }, startSeconds, endSeconds, abort) { buffer, info, channels, rate ->
             onChunk(toMono(buffer, info, channels), info.presentationTimeUs / 1_000_000.0, rate)
         }
 
@@ -178,30 +196,37 @@ object AudioDecoder {
      * between them is how a buffer is reduced, which is what [onBuffer] owns.
      */
     private fun decodeRaw(
-        source: MediaDataSource,
+        attach: (MediaExtractor) -> Unit,
         startSeconds: Double,
         endSeconds: Double,
         abort: () -> Boolean,
         onBuffer: (ByteBuffer, MediaCodec.BufferInfo, Int, Int) -> Unit,
     ): Pair<Double, Double>? {
-        if (endSeconds <= startSeconds) return null
+        if (endSeconds <= startSeconds) {
+            AnalysisLog.note("Decode skipped: end $endSeconds is not after start $startSeconds")
+            return null
+        }
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
         try {
-            extractor.setDataSource(source)
+            attach(extractor)
             val trackIndex = (0 until extractor.trackCount).firstOrNull { index ->
                 extractor.getTrackFormat(index).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
-            } ?: return null
+            } ?: run {
+                AnalysisLog.note("Decode: no audio track among ${extractor.trackCount} track(s)")
+                return null
+            }
             extractor.selectTrack(trackIndex)
             val format = extractor.getTrackFormat(trackIndex)
             val mime = format.getString(MediaFormat.KEY_MIME) ?: return null
+            AnalysisLog.note("Decode: $format")
 
             val startUs = (startSeconds * 1_000_000).toLong()
             val endUs = (endSeconds * 1_000_000).toLong()
             extractor.seekTo(startUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
 
             codec = runCatching { MediaCodec.createDecoderByType(mime) }
-                .onFailure { Log.w(TAG, "No decoder for $mime", it) }
+                .onFailure { AnalysisLog.warn("No decoder for $mime", it) }
                 .getOrNull() ?: return null
             codec.configure(format, null, null, 0)
             codec.start()
@@ -276,10 +301,13 @@ object AudioDecoder {
                 }
             }
 
-            if (!sawFirstSample || outputRate <= 0) return null
+            if (!sawFirstSample || outputRate <= 0) {
+                AnalysisLog.note("Decode: no audio came out (sawFirstSample=$sawFirstSample, rate=$outputRate)")
+                return null
+            }
             return outputRate.toDouble() to actualStartSeconds
         } catch (error: Exception) {
-            Log.w(TAG, "Region decode failed", error)
+            AnalysisLog.warn("Region decode failed", error)
             return null
         } finally {
             runCatching { codec?.stop() }

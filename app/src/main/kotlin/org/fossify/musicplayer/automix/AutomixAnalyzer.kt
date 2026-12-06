@@ -47,21 +47,35 @@ object AutomixAnalyzer {
         abort: () -> Boolean = { false },
     ): Report {
         val started = SystemClock.elapsedRealtime()
+        AnalysisLog.clear()
+        AnalysisLog.note("Analysing $uri with $threads thread(s)")
         check(NativeAnalysisLibrary.available) { "The analysis library did not load" }
         check(AutomixModels.isReady(context)) { "The Automix model is not downloaded" }
 
         val source = LocalAudioSource.open(context.contentResolver, uri)
-            ?: error("Could not open the file")
-        source.use { data ->
-            val duration = AudioDecoder.containerDurationSeconds(data) ?: MAX_SECONDS
-            val end = min(duration, MAX_SECONDS)
-            val (pcm, offset) = AudioDecoder.decodeRegion(data, 0.0, end, abort)
-                ?: error("Could not decode the audio")
+        if (source == null) AnalysisLog.note("Random-access open failed; will use the URI directly")
+        try {
+            val duration = source?.let { AudioDecoder.containerDurationSeconds(it) }
+            AnalysisLog.note("Container duration: $duration s")
+            val end = min(duration ?: MAX_SECONDS, MAX_SECONDS)
+            var decoded = source?.let { AudioDecoder.decodeRegion(it, 0.0, end, abort) }
+            if (decoded == null) {
+                AnalysisLog.note("Decoding through the data source failed; trying the URI directly")
+                decoded = AudioDecoder.decodeRegion(context, uri, 0.0, end, abort)
+            }
+            if (decoded == null) {
+                AutomixDebug.describe(context, uri)
+                error("Could not decode the audio")
+            }
+            val (pcm, offset) = decoded
+            val total = duration ?: (pcm.samples.size / pcm.sampleRate)
+            AnalysisLog.note("Decoded ${pcm.samples.size} samples at ${pcm.sampleRate} Hz")
 
             val featureRate = TrackFeatures.sampleRate
             val low = TrackFeatures.resample(pcm.samples, pcm.sampleRate, featureRate)
                 ?: error("Could not resample the audio")
             val features = TrackFeatures.analyze(low, low.size / featureRate)
+            AnalysisLog.note("Features: ${features?.let { "bpm ${it.bpm}, key ${it.key}" } ?: "none"}")
 
             val melAudio = MelSpectrogram.resample(pcm.samples, pcm.sampleRate)
                 ?: error("Could not resample the audio")
@@ -74,10 +88,12 @@ object AutomixAnalyzer {
             } finally {
                 tracker.release()
             }
+            AnalysisLog.note("Beat grid: ${grid?.let { "${it.beats.size} beats, bpm ${it.bpm}" } ?: "none"}")
+            if (features == null && grid == null) error("The analyzer returned no result")
 
             return Report(
-                durationSeconds = duration,
-                analysedSeconds = end,
+                durationSeconds = total,
+                analysedSeconds = min(total, end),
                 bpm = features?.bpm?.takeIf { it > 0 },
                 gridBpm = grid?.bpm,
                 beats = grid?.beats?.size ?: 0,
@@ -86,6 +102,8 @@ object AutomixAnalyzer {
                 vocalProbability = features?.vocalProbability,
                 tookMs = SystemClock.elapsedRealtime() - started,
             )
+        } finally {
+            runCatching { source?.close() }
         }
     }
 }

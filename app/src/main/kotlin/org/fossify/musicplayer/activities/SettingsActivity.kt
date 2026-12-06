@@ -15,7 +15,9 @@ import org.fossify.musicplayer.dialogs.ManageVisibleTabsDialog
 import org.fossify.musicplayer.extensions.config
 import org.fossify.musicplayer.extensions.sendCommand
 import androidx.activity.result.contract.ActivityResultContracts
+import org.fossify.musicplayer.automix.AnalysisLog
 import org.fossify.musicplayer.automix.AutomixAnalyzer
+import org.fossify.musicplayer.automix.AutomixDebug
 import org.fossify.musicplayer.helpers.AUTOMIX_BALANCED
 import org.fossify.musicplayer.helpers.AUTOMIX_EFFICIENT
 import org.fossify.musicplayer.helpers.AUTOMIX_PERFORMANCE_MODE
@@ -99,17 +101,31 @@ class SettingsActivity : SimpleControllerActivity() {
         showAutomixTest(getString(R.string.automix_test_running))
         val threads = AutomixAnalyzer.threadsFor(config.automixPerformance)
         Thread {
+            var failed = false
             val text = try {
                 val report = AutomixAnalyzer.analyze(applicationContext, uri, threads)
                 formatAutomixReport(report)
             } catch (e: Throwable) {
+                failed = true
+                AnalysisLog.warn("Analysis failed", e)
                 getString(R.string.automix_test_failed, e.message ?: e.javaClass.simpleName)
             }
             runOnUiThread {
                 automixTestRunning = false
-                if (!isDestroyed) showAutomixTest(text)
+                if (!isDestroyed) {
+                    showAutomixTest(text)
+                    if (failed) copyAutomixDebug()
+                }
             }
         }.start()
+    }
+
+    private fun copyAutomixDebug() {
+        val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        clipboard.setPrimaryClip(
+            android.content.ClipData.newPlainText("Automix debug", AutomixDebug.report(applicationContext))
+        )
+        toast(R.string.automix_debug_copied)
     }
 
     private fun formatAutomixReport(report: AutomixAnalyzer.Report): String {
@@ -179,6 +195,10 @@ class SettingsActivity : SimpleControllerActivity() {
         settingsAutomixPerformanceHolder.setOnClickListener { pickAutomixPerformance() }
         settingsAutomixTestHolder.setOnClickListener {
             if (!automixTestRunning) pickAutomixTestTrack.launch(arrayOf("audio/*"))
+        }
+        settingsAutomixTestHolder.setOnLongClickListener {
+            copyAutomixDebug()
+            true
         }
         showAutomixTest(automixTestText)
         updateAutomixModelRow()

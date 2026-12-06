@@ -6,7 +6,6 @@ import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.system.ErrnoException
 import android.system.Os
-import android.util.Log
 import java.io.IOException
 import java.util.Locale
 
@@ -51,7 +50,6 @@ import java.util.Locale
  */
 internal object LocalAudioSource {
 
-    private const val TAG = "BitChordLocalAudio"
 
     /** Whether [uri] names a file on the device rather than something to fetch. */
     fun isLocal(uri: Uri): Boolean = when (uri.scheme?.lowercase(Locale.ROOT)) {
@@ -72,14 +70,14 @@ internal object LocalAudioSource {
      */
     fun open(resolver: ContentResolver, uri: Uri): MediaDataSource? {
         val descriptor = runCatching { resolver.openFileDescriptor(uri, "r") }
-            .onFailure { Log.w(TAG, "Cannot open $uri for analysis", it) }
+            .onFailure { AnalysisLog.warn("Cannot open $uri for analysis", it) }
             .getOrNull() ?: return null
         val size = descriptor.statSize
         if (size <= 0L) {
             // A pipe or a socket, which a provider is free to hand back and an
             // extractor cannot work with: parsing a container means seeking
             // around it, not reading it once forwards.
-            Log.w(TAG, "Skipping $uri for analysis: not a seekable file")
+            AnalysisLog.warn("Skipping $uri for analysis: not a seekable file")
             runCatching { descriptor.close() }
             return null
         }

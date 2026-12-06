@@ -469,10 +469,11 @@
     <string name="automix_model_ready">Downloaded, using %1$d MB on this device. Tap to delete.</string>
     <string name="automix_model_delete_warning">This frees %1$d MB and turns Automix off. Turning Automix on again downloads the model again.</string>
     <string name="automix_test">Test analysis</string>
-    <string name="automix_test_hint">Pick a song from your device to check the analyzer: tempo, beat grid, key and how long it took.</string>
+    <string name="automix_test_hint">Pick a song from your device to check the analyzer: tempo, beat grid, key and how long it took. Long-press to copy debug info.</string>
     <string name="automix_test_running">Analysing… this can take a little while.</string>
     <string name="automix_test_result">%1$s · tempo %2$s BPM · beat grid %3$s BPM\n%4$d beats · %5$d downbeats · key %6$s · took %7$.1f s</string>
     <string name="automix_test_truncated">Only the first %1$s was analysed.</string>
+    <string name="automix_debug_copied">Debug info copied to the clipboard</string>
     <string name="automix_test_failed">Analysis failed: %1$s</string>
     <string name="automix_performance">Automix performance</string>
     <string name="automix_performance_warning">Higher performance analyses tracks faster, but can use more battery and make the phone warmer.</string>
