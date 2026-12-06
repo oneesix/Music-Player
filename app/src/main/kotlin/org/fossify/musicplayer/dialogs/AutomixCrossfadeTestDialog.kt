@@ -195,10 +195,15 @@ class AutomixCrossfadeTestDialog(
                 activity.runOnUiThread { problem("Song 1 is too long (only its first part is analysed). Pick a shorter song 1.") }
                 return@Thread
             }
-            val plan = AutomixPlanner.plainCrossfade(out, analyses[1])
+            val plan = AutomixPlanner.plan(out, analyses[1])
             val durationMs = (out.durationSeconds * 1000).toLong()
             val overlapMs = (plan.overlapSeconds * 1000).toLong()
-            leaveMs = min((plan.outgoingStartSeconds * 1000).toLong(), durationMs - overlapMs - 200L)
+            AnalysisLog.note("Crossfade test: ${plan.describe()}")
+            leaveMs = if (plan.tier == AutomixPlanner.Tier.BEAT_MATCHED) {
+                (plan.outgoingStartSeconds * 1000).toLong()
+            } else {
+                min((plan.outgoingStartSeconds * 1000).toLong(), durationMs - overlapMs - 200L)
+            }
             seekMs = max(leaveMs - SEEK_LEAD_MS, 0L)
             AnalysisLog.note("Crossfade test: leave at $leaveMs ms, seeking to $seekMs ms")
             activity.runOnUiThread { if (!stopped) connect() }
@@ -268,7 +273,7 @@ class AutomixCrossfadeTestDialog(
                     Step("Playing song 1 from the start", "Listen: just the song playing normally.", timeoutMs = 20_000, enter = { playFrom(items, 0) }, done = { it >= 4000 && c.isPlaying }),
                     Step("Jumping near the end of song 1", jump, enter = { c.seekTo(seekMs) }, done = { it >= 1500 }),
                     Step("Song 1 is near its end", wait, countdown = true, timeoutMs = SEEK_LEAD_MS + 15_000, enter = { snapshot() }, done = { AutomixLive.started > startedBefore }),
-                    Step("TRANSITION NOW", "Song 1 should fade out while song 2 fades in. No dropout, no double beat.", mix = true, timeoutMs = 20_000, done = { AutomixLive.finished > finishedBefore || AutomixLive.cancelled > cancelledBefore }),
+                    Step("TRANSITION NOW", "Song 1 should fade out while song 2 fades in. No dropout, no double beat.", mix = true, timeoutMs = 40_000, done = { AutomixLive.finished > finishedBefore || AutomixLive.cancelled > cancelledBefore }),
                     Step("Song 2 playing alone", "Transition is over. Song 2 should be at full volume.", done = { it >= 3000 }),
                 ),
             ) {
@@ -283,14 +288,14 @@ class AutomixCrossfadeTestDialog(
                 listOf(
                     Step(back, "The test is repositioning.", timeoutMs = 20_000, enter = { playFrom(items, seekMs) }, done = { it >= 3000 && c.isPlaying }),
                     Step("Waiting for the transition", wait, countdown = true, timeoutMs = SEEK_LEAD_MS + 15_000, enter = { snapshot() }, done = { AutomixLive.started > startedBefore }),
-                    Step("TRANSITION NOW", "The transition is running.", mix = true, done = { it >= 2000 }),
+                    Step("TRANSITION NOW", "The transition is running.", mix = true, timeoutMs = 40_000, done = { AutomixLive.ramping && SystemClock.uptimeMillis() - AutomixLive.rampAt >= 2000 }),
                     Step("PAUSED by the test", "Everything should be silent. Both songs paused.", enter = { c.pause() }, done = {
                         if (it >= 3000) {
                             pausedOk = !c.isPlaying
                             true
                         } else false
                     }),
-                    Step("RESUMED by the test", "The transition should continue where it stopped.", mix = true, timeoutMs = 20_000, enter = { c.play() }, done = { AutomixLive.finished > finishedBefore || AutomixLive.cancelled > cancelledBefore }),
+                    Step("RESUMED by the test", "The transition should continue where it stopped.", mix = true, timeoutMs = 40_000, enter = { c.play() }, done = { AutomixLive.finished > finishedBefore || AutomixLive.cancelled > cancelledBefore }),
                     Step("Song 2 playing alone", "Song 2 at full volume.", done = { it >= 2000 }),
                 ),
             ) {
@@ -305,7 +310,7 @@ class AutomixCrossfadeTestDialog(
                 listOf(
                     Step(back, "The test is repositioning.", timeoutMs = 20_000, enter = { playFrom(items3, seekMs) }, done = { it >= 3000 && c.isPlaying }),
                     Step("Waiting for the transition", wait, countdown = true, timeoutMs = SEEK_LEAD_MS + 15_000, enter = { snapshot() }, done = { AutomixLive.started > startedBefore }),
-                    Step("TRANSITION NOW", "The transition is running.", mix = true, done = { it >= 2000 }),
+                    Step("TRANSITION NOW", "The transition is running.", mix = true, timeoutMs = 40_000, done = { AutomixLive.ramping && SystemClock.uptimeMillis() - AutomixLive.rampAt >= 2000 }),
                     Step("Test pressed Next", "The fading song should stop at once. The next song in the queue plays at full volume.", enter = { c.seekToNextMediaItem() }, done = {
                         if (it >= 3000) {
                             playingAfterSkip = c.isPlaying
@@ -373,7 +378,8 @@ class AutomixCrossfadeTestDialog(
         bar1.progress = (level1 * 100).toInt()
         bar2.progress = (level2 * 100).toInt()
         val duration = c.duration
-        position.text = "Now at ${clock(c.currentPosition)}" + if (duration > 0) " of ${clock(duration)}" else ""
+        position.text = "Now at ${clock(c.currentPosition)}" + (if (duration > 0) " of ${clock(duration)}" else "") +
+            (if (fading && AutomixLive.beatMatched) "  ·  beats off by ${AutomixLive.phaseErrorMs.toInt()} ms" else "")
         countdown.text = if (step.countdown && onFirst) "${max(0L, (leaveMs - c.currentPosition) / 1000)} s" else ""
 
         if (step.done(elapsed)) {

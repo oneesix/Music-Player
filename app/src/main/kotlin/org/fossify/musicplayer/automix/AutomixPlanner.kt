@@ -39,8 +39,8 @@ object AutomixPlanner {
 
     private const val CROSSFADE_SECONDS = 6.0
     private const val BEATS_PER_BAR = 4
-    private const val MAX_SPEED_CHANGE_LONG = 0.08
-    private const val MAX_SPEED_CHANGE_SHORT = 0.12
+    private const val MAX_SPEED_CHANGE_LONG = 0.06
+    private const val MAX_SPEED_CHANGE_SHORT = 0.08
     private const val CANDIDATES = 3
     private const val LEAD_SECONDS = 4.0
     private const val TAIL_SECONDS = 4.0

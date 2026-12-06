@@ -13,4 +13,9 @@ object AutomixLive {
     @Volatile var finished = 0
     @Volatile var cancelled = 0
     @Volatile var lastCancel = ""
+
+    @Volatile var beatMatched = false
+    @Volatile var ramping = false
+    @Volatile var rampAt = 0L
+    @Volatile var phaseErrorMs = 0.0
 }
