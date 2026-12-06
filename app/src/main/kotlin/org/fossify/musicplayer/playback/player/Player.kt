@@ -88,7 +88,11 @@ internal fun PlaybackService.updatePlaybackState() {
     withPlayer {
         updatePlaybackInfo(player)
         broadcastUpdateWidgetState()
-        AutomixPreparer.update(applicationContext, player.currentMediaItem, player.nextMediaItem)
+        AutomixPreparer.update(
+            applicationContext,
+            PlaybackService.currentMediaItem,
+            PlaybackService.nextMediaItem
+        )
         val currentMediaItem = currentMediaItem
         if (currentMediaItem != null) {
             mediaItemProvider.saveRecentItemsWithStartPosition(
