@@ -14,10 +14,8 @@ import org.fossify.musicplayer.databinding.ActivitySettingsBinding
 import org.fossify.musicplayer.dialogs.ManageVisibleTabsDialog
 import org.fossify.musicplayer.extensions.config
 import org.fossify.musicplayer.extensions.sendCommand
-import androidx.activity.result.contract.ActivityResultContracts
-import org.fossify.musicplayer.automix.AnalysisLog
-import org.fossify.musicplayer.automix.AutomixAnalyzer
 import org.fossify.musicplayer.automix.AutomixDebug
+import org.fossify.musicplayer.dialogs.AutomixTestDialog
 import org.fossify.musicplayer.helpers.AUTOMIX_BALANCED
 import org.fossify.musicplayer.helpers.AUTOMIX_EFFICIENT
 import org.fossify.musicplayer.helpers.AUTOMIX_PERFORMANCE_MODE
@@ -82,73 +80,12 @@ class SettingsActivity : SimpleControllerActivity() {
 
     private val automixListener: (AutomixModels.State) -> Unit = { updateAutomixModelRow() }
 
-    private var automixTestText: String? = null
-    private var automixTestRunning = false
-
-    private val pickAutomixTestTrack =
-        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) runAutomixTest(uri)
-        }
-
-    private fun showAutomixTest(text: String?) {
-        automixTestText = text
-        binding.settingsAutomixTest.text = text ?: getString(R.string.automix_test_hint)
-    }
-
-    private fun runAutomixTest(uri: android.net.Uri) {
-        if (automixTestRunning) return
-        automixTestRunning = true
-        showAutomixTest(getString(R.string.automix_test_running))
-        val threads = AutomixAnalyzer.threadsFor(config.automixPerformance)
-        Thread {
-            var failed = false
-            val text = try {
-                val report = AutomixAnalyzer.analyze(applicationContext, uri, threads)
-                formatAutomixReport(report)
-            } catch (e: Throwable) {
-                failed = true
-                AnalysisLog.warn("Analysis failed", e)
-                getString(R.string.automix_test_failed, e.message ?: e.javaClass.simpleName)
-            }
-            runOnUiThread {
-                automixTestRunning = false
-                if (!isDestroyed) {
-                    showAutomixTest(text)
-                    if (failed) copyAutomixDebug()
-                }
-            }
-        }.start()
-    }
-
     private fun copyAutomixDebug() {
         val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
         clipboard.setPrimaryClip(
             android.content.ClipData.newPlainText("Automix debug", AutomixDebug.report(applicationContext))
         )
         toast(R.string.automix_debug_copied)
-    }
-
-    private fun formatAutomixReport(report: AutomixAnalyzer.Report): String {
-        fun clock(seconds: Double): String {
-            val total = seconds.toInt()
-            return "%d:%02d".format(total / 60, total % 60)
-        }
-
-        fun bpm(value: Double?) = value?.let { "%.1f".format(it) } ?: "-"
-        var text = getString(
-            R.string.automix_test_result,
-            clock(report.durationSeconds),
-            bpm(report.bpm),
-            bpm(report.gridBpm),
-            report.beats,
-            report.downbeats,
-            report.key.ifEmpty { "-" },
-            report.tookMs / 1000.0
-        )
-        if (report.analysedSeconds + 1 < report.durationSeconds) {
-            text += "\n" + getString(R.string.automix_test_truncated, clock(report.analysedSeconds))
-        }
-        return text
     }
 
     private fun setupAutomix() = binding.apply {
@@ -194,13 +131,13 @@ class SettingsActivity : SimpleControllerActivity() {
         settingsAutomixModelHolder.setOnClickListener { onAutomixModelClick() }
         settingsAutomixPerformanceHolder.setOnClickListener { pickAutomixPerformance() }
         settingsAutomixTestHolder.setOnClickListener {
-            if (!automixTestRunning) pickAutomixTestTrack.launch(arrayOf("audio/*"))
+            AutomixTestDialog(this@SettingsActivity)
         }
         settingsAutomixTestHolder.setOnLongClickListener {
             copyAutomixDebug()
             true
         }
-        showAutomixTest(automixTestText)
+        settingsAutomixTest.setText(R.string.automix_test_hint)
         updateAutomixModelRow()
         updateAutomixPerformanceRow()
     }
