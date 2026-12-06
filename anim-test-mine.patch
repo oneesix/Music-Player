@@ -1,0 +1,452 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+index 9949ad4..78d112c 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+@@ -117,6 +117,10 @@ class MainActivity : SimpleMusicActivity() {
+ 
+     override fun onResume() {
+         super.onResume()
++        if (AnimTest.requested) {
++            AnimTest.start(this)
++        }
++
+         handleNotificationIntent(intent)
+         handleNavIntent(intent)
+         if (storedShowTabs != config.showTabs) {
+@@ -908,6 +912,14 @@ class MainActivity : SimpleMusicActivity() {
+         pushSubPage(AlbumsPageView(this, artist))
+     }
+ 
++    /** The slide value of the top page (0 to 1), for the automatic animation test. */
++    fun animTestPageProgress(): Float = pageStack.entries.lastOrNull()?.progress?.value ?: 0f
++
++    /** Does what the back button does, for the automatic animation test. */
++    fun animTestGoBack() {
++        onBackPressedCompat()
++    }
++
+     /** Called by a page when its state changes in a way the bars should show (for example search). */
+     fun onSubPageStateChanged() {
+         updateBarState()
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+index 74cb282..7c8a9be 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+@@ -27,6 +27,7 @@ import android.app.Activity
+ import androidx.lifecycle.Lifecycle
+ import org.fossify.musicplayer.helpers.WindowAnim
+ import org.fossify.musicplayer.helpers.PlayerSnapshot
++import org.fossify.musicplayer.helpers.AnimTest
+ import org.fossify.musicplayer.helpers.WindowAnimLog
+ import org.fossify.musicplayer.helpers.WindowAnimStyle
+ import org.fossify.musicplayer.helpers.WindowTransition
+@@ -256,6 +257,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
++        AnimTest.player = java.lang.ref.WeakReference(this)
+         setContentView(binding.root)
+         if (savedInstanceState == null) {
+             startOpenAnimation()
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/WindowAnimSettingsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/WindowAnimSettingsActivity.kt
+index 5864a5f..1732905 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/WindowAnimSettingsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/WindowAnimSettingsActivity.kt
+@@ -3,6 +3,7 @@ package org.fossify.musicplayer.activities
+ import android.content.ClipData
+ import android.content.ClipboardManager
+ import android.content.Context
++import android.content.Intent
+ import android.os.Bundle
+ import android.os.Handler
+ import android.os.Looper
+@@ -27,6 +28,7 @@ import org.fossify.musicplayer.databinding.ActivityWindowAnimSettingsBinding
+ import org.fossify.musicplayer.databinding.ItemBarSectionBinding
+ import org.fossify.musicplayer.databinding.ItemBarSettingBinding
+ import org.fossify.musicplayer.extensions.config
++import org.fossify.musicplayer.helpers.AnimTest
+ import org.fossify.musicplayer.helpers.GlassSetting
+ import org.fossify.musicplayer.helpers.WindowAnim
+ import org.fossify.musicplayer.helpers.WindowAnimLog
+@@ -154,6 +156,23 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
+         }
+         holder.addView(clearDebug)
+ 
++        val autoTest = Button(this).apply {
++            text = "Run auto test (page, pop-up, player)"
++            setOnClickListener {
++                AnimTest.requested = true
++                android.widget.Toast.makeText(
++                    this@WindowAnimSettingsActivity,
++                    "Going to the library. The test starts by itself and copies the result when it ends.",
++                    android.widget.Toast.LENGTH_LONG
++                ).show()
++                startActivity(
++                    Intent(this@WindowAnimSettingsActivity, MainActivity::class.java)
++                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
++                )
++            }
++        }
++        holder.addView(autoTest)
++
+         updateTextColors(holder)
+     }
+ 
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/AnimProbe.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AnimProbe.kt
+new file mode 100644
+index 0000000..9d76333
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AnimProbe.kt
+@@ -0,0 +1,139 @@
++package org.fossify.musicplayer.helpers
++
++import android.content.Context
++import android.os.Build
++import android.os.SystemClock
++import android.provider.Settings
++import java.util.Locale
++
++/**
++ * Records one animation value per frame for the automatic animation test.
++ * The same file (same output format) is used in my app and in SPICaMusic, so the two results can be compared.
++ */
++object AnimProbe {
++    private class Series(val name: String, val t0: Long) {
++        val ms = ArrayList<Int>()
++        val v = ArrayList<Float>()
++    }
++
++    private val finished = ArrayList<Series>()
++    private val notes = ArrayList<String>()
++    private var current: Series? = null
++
++    @Synchronized
++    fun clear() {
++        finished.clear()
++        notes.clear()
++        current = null
++    }
++
++    @Synchronized
++    fun note(text: String) {
++        notes.add(text)
++    }
++
++    /** Starts a new series. Time 0 is now, so call it right before the animation is triggered. */
++    @Synchronized
++    fun begin(name: String) {
++        end()
++        current = Series(name, SystemClock.uptimeMillis())
++    }
++
++    @Synchronized
++    fun end() {
++        current?.let { finished.add(it) }
++        current = null
++    }
++
++    /** Adds a value to the running series, but only if it has this [name]. */
++    @Synchronized
++    fun add(name: String, value: Float) {
++        val s = current ?: return
++        if (s.name != name) {
++            return
++        }
++
++        s.ms.add((SystemClock.uptimeMillis() - s.t0).toInt())
++        s.v.add(value)
++    }
++
++    private fun f3(x: Float) = String.format(Locale.US, "%.3f", x)
++
++    fun deviceInfo(context: Context): String {
++        val dm = context.resources.displayMetrics
++        @Suppress("DEPRECATION")
++        val refresh = (context.getSystemService(Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.refreshRate
++        val scale = try {
++            Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
++        } catch (e: Exception) {
++            -1f
++        }
++        return "Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n" +
++            "Screen: ${dm.widthPixels}x${dm.heightPixels}px, density ${f3(dm.density)}, ${f3(refresh)}Hz, system animator scale $scale\n"
++    }
++
++    @Synchronized
++    fun report(): String {
++        val out = StringBuilder()
++        notes.forEach { out.append("NOTE: ").append(it).append('\n') }
++        if (notes.isNotEmpty()) {
++            out.append('\n')
++        }
++
++        finished.forEach { s ->
++            if (s.v.isEmpty()) {
++                out.append("${s.name}: no frames recorded\n\n")
++                return@forEach
++            }
++
++            val from = s.v.first()
++            val to = s.v.last()
++            val span = to - from
++            fun reach(fraction: Float): String {
++                if (Math.abs(span) < 0.01f) {
++                    return "-"
++                }
++                for (i in s.v.indices) {
++                    if ((s.v[i] - from) / span >= fraction) {
++                        return "${s.ms[i]}ms"
++                    }
++                }
++                return "-"
++            }
++
++            var moves = "-"
++            for (i in s.v.indices) {
++                if (Math.abs(s.v[i] - from) > 0.002f) {
++                    moves = "${s.ms[i]}ms"
++                    break
++                }
++            }
++
++            var peak = 0f
++            if (Math.abs(span) >= 0.01f) {
++                s.v.forEach { peak = Math.max(peak, (it - from) / span) }
++            }
++
++            var worst = 0
++            var slow = 0
++            for (i in 1 until s.ms.size) {
++                val gap = s.ms[i] - s.ms[i - 1]
++                if (gap > worst) {
++                    worst = gap
++                }
++                if (gap > 24) {
++                    slow++
++                }
++            }
++
++            out.append("${s.name}: ${f3(from)} -> ${f3(to)} | moves at $moves | 50% ${reach(0.5f)} | 90% ${reach(0.9f)} | 99% ${reach(0.99f)}")
++            out.append(" | peak ${f3(peak)} | frames ${s.v.size} | worst gap ${worst}ms | slow frames $slow\n")
++            out.append("  ms:value  ")
++            for (i in s.v.indices) {
++                out.append(s.ms[i]).append(':').append(f3(s.v[i])).append(' ')
++            }
++            out.append("\n\n")
++        }
++        return out.toString()
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/AnimTest.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AnimTest.kt
+new file mode 100644
+index 0000000..828136b
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AnimTest.kt
+@@ -0,0 +1,166 @@
++package org.fossify.musicplayer.helpers
++
++import android.app.Activity
++import android.content.ClipData
++import android.content.ClipboardManager
++import android.content.Context
++import android.content.Intent
++import android.view.Choreographer
++import android.widget.Toast
++import androidx.appcompat.app.AlertDialog
++import kotlinx.coroutines.CoroutineScope
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.SupervisorJob
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.launch
++import kotlinx.coroutines.suspendCancellableCoroutine
++import kotlinx.coroutines.withContext
++import org.fossify.musicplayer.activities.MainActivity
++import org.fossify.musicplayer.activities.TrackActivity
++import org.fossify.musicplayer.extensions.audioHelper
++import java.lang.ref.WeakReference
++import kotlin.coroutines.resume
++
++/**
++ * The automatic animation test (Settings - Appearance - Window animation - Run auto test).
++ * It opens a page, goes back, shows a pop-up and opens the player by itself, records every frame
++ * and copies the result to the clipboard. The same test exists in SPICaMusic, with the same output.
++ */
++object AnimTest {
++    /** Set by the settings screen. MainActivity starts the test when it is in front again. */
++    @Volatile
++    var requested = false
++
++    /** The open player screen, so the test can close it. */
++    @Volatile
++    var player: WeakReference<Activity>? = null
++
++    private var running = false
++
++    fun start(activity: MainActivity) {
++        if (running) {
++            return
++        }
++
++        requested = false
++        running = true
++        CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {
++            try {
++                run(activity)
++            } catch (e: Exception) {
++                AnimProbe.end()
++                AnimProbe.note("TEST STOPPED: ${e.javaClass.simpleName} ${e.message}")
++                finish(activity)
++            } finally {
++                running = false
++            }
++        }
++    }
++
++    private suspend fun nextFrame() = suspendCancellableCoroutine<Unit> { cont ->
++        val callback = Choreographer.FrameCallback { cont.resume(Unit) }
++        Choreographer.getInstance().postFrameCallback(callback)
++        cont.invokeOnCancellation { Choreographer.getInstance().removeFrameCallback(callback) }
++    }
++
++    /** Reads [value] on every frame until it stays at [target] for 3 frames, or [maxMs] is over. Then the series ends. */
++    private suspend fun watch(name: String, target: Float, maxMs: Long, value: () -> Float) {
++        val startedAt = android.os.SystemClock.uptimeMillis()
++        var still = 0
++        while (android.os.SystemClock.uptimeMillis() - startedAt < maxMs) {
++            nextFrame()
++            val v = value()
++            AnimProbe.add(name, v)
++            still = if (Math.abs(v - target) < 0.002f) still + 1 else 0
++            if (still >= 3) {
++                break
++            }
++        }
++        AnimProbe.end()
++    }
++
++    private suspend fun run(a: MainActivity) {
++        AnimProbe.clear()
++        WindowAnimLog.clear()
++        Toast.makeText(a, "Animation test starts. Do not touch the screen.", Toast.LENGTH_LONG).show()
++        delay(900)
++
++        val style = WindowAnimStyle.from(a)
++        if (!style.enabled) {
++            AnimProbe.note("Window animation is switched OFF in settings, so most steps are not animated.")
++        }
++
++        // 1 and 2: a real page opens and goes back (the same path as the back button).
++        val album = withContext(Dispatchers.IO) { a.audioHelper.getAllAlbums().firstOrNull() }
++        if (album == null) {
++            AnimProbe.note("PAGE steps skipped: there are no albums in the library.")
++        } else {
++            AnimProbe.begin("PUSH page")
++            a.openTracksPage(album = album)
++            watch("PUSH page", 1f, 3000) { a.animTestPageProgress() }
++            delay(800)
++
++            AnimProbe.begin("POP page")
++            a.animTestGoBack()
++            watch("POP page", 0f, 3000) { a.animTestPageProgress() }
++            delay(800)
++        }
++
++        // 3: a pop-up opens and closes.
++        AnimProbe.begin("POPUP open")
++        val dialog = AlertDialog.Builder(a)
++            .setTitle("Animation test")
++            .setMessage("This pop-up closes by itself.")
++            .setPositiveButton(android.R.string.ok, null)
++            .create()
++        dialog.show()
++        dialog.applyPopupAnimation(a)
++        delay(style.popupMs + 600)
++        AnimProbe.end()
++
++        AnimProbe.begin("POPUP close")
++        dialog.dismiss()
++        delay(style.popupMs + 600)
++        AnimProbe.end()
++        delay(500)
++
++        // 4: the player opens and closes (needs a song in the queue).
++        var queued = 0
++        a.withPlayer { queued = if (currentMediaItem != null) 1 else 0 }
++        delay(600)
++        if (queued != 1) {
++            AnimProbe.note("PLAYER steps skipped: there is no song in the queue. Play a song, then run the test again.")
++        } else {
++            AnimProbe.begin("PLAYER open")
++            a.startPlayer(Intent(a, TrackActivity::class.java))
++            delay(style.openMs + 2000)
++            AnimProbe.end()
++
++            val opened = player?.get()
++            if (opened == null || opened.isFinishing) {
++                AnimProbe.note("PLAYER close skipped: the player screen was not found.")
++            } else {
++                AnimProbe.begin("PLAYER close")
++                opened.finish()
++                delay(style.closeMs + 1500)
++                AnimProbe.end()
++            }
++        }
++
++        finish(a)
++    }
++
++    private fun finish(a: Activity) {
++        val text = buildString {
++            append("ANIMATION TEST - my app (Fossify fork)\n")
++            append(AnimProbe.deviceInfo(a))
++            append("Times are in ms from the moment the step was triggered.\n\n")
++            append(AnimProbe.report())
++            append("---- window animation log ----\n")
++            append(WindowAnimLog.dump(a))
++        }
++        val clipboard = a.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
++        clipboard.setPrimaryClip(ClipData.newPlainText("animation test", text))
++        Toast.makeText(a, "Test finished. The result is copied. Paste it in the chat.", Toast.LENGTH_LONG).show()
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt
+index e94e07d..69f9ef2 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt
+@@ -315,7 +315,7 @@ object WindowAnimLog {
+         val s = WindowAnimStyle.from(context)
+         val out = StringBuilder()
+         out.append("Window animation debug\n")
+-        out.append("Code version: stage 3 (smooth pop-ups)\n")
++        out.append("Code version: stage 3 (smooth pop-ups) + auto test\n")
+         out.append("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
+         out.append("Settings: enabled=${s.enabled}, blur=${s.blurOn}, keepCorners=${s.keepCorners}, backdrop=${s.backdrop}\n")
+         out.append("Open ${s.openMs}ms ${s.openCurve.joinToString(",")} | Close ${s.closeMs}ms ${s.closeCurve.joinToString(",")} | Pop-up ${s.popupMs}ms\n")
+@@ -501,6 +501,7 @@ class WindowTransition(
+ 
+     /** p is 0 when the front window is away on the right and 1 when it is fully open. */
+     private fun update(p: Float) {
++        AnimProbe.add(if (opening) "PLAYER open" else "PLAYER close", p)
+         val q = p.coerceAtLeast(0f)
+         val full = p.coerceIn(0f, 1f)
+ 
+@@ -633,6 +634,7 @@ fun Dialog.applyPopupAnimation(activity: Activity) {
+     open.interpolator = LinearInterpolator()
+     open.addUpdateListener {
+         val p = interpolator.getInterpolation(it.animatedValue as Float)
++        AnimProbe.add("POPUP open", p)
+         val q = p.coerceIn(0f, 1f)
+         val scale = s.popupSize + (1f - s.popupSize) * p.coerceAtLeast(0f)
+         decor.scaleX = scale
+@@ -655,7 +657,10 @@ fun Dialog.applyPopupAnimation(activity: Activity) {
+             val close = ValueAnimator.ofFloat(shown, 0f)
+             close.duration = s.popupMs
+             close.interpolator = WindowAnim.interpolator(s.closeCurve)
+-            close.addUpdateListener { showBackground(it.animatedValue as Float) }
++            close.addUpdateListener {
++                AnimProbe.add("POPUP close", it.animatedValue as Float)
++                showBackground(it.animatedValue as Float)
++            }
+             close.addListener(object : AnimatorListenerAdapter() {
+                 override fun onAnimationEnd(animation: Animator) {
+                     content?.removeView(scrim)
