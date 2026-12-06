@@ -174,9 +174,9 @@ class AutomixTestDialog(private val activity: Activity) {
                 AnalysisLog.note("Using the saved analysis of ${track.title}")
                 Outcome(saved, null)
             } else {
-                val fresh = AutomixAnalyzer.compute(app, uri, threads, MAX_SECONDS, resetLog = false) { cancelled }
-                if (size > 0) AutomixAnalysisStore.save(app, uri, size, fresh)
-                Outcome(fresh, null)
+                val result = AutomixAnalyzer.computeAndStore(app, uri, size, threads, MAX_SECONDS) { cancelled }
+                if (!result.fresh) AnalysisLog.note("Another analysis just finished ${track.title}; using it")
+                Outcome(result.analysis, null)
             }
         } catch (e: Throwable) {
             AnalysisLog.warn("Analysis failed for ${track.title}", e)

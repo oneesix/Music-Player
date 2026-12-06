@@ -8,6 +8,8 @@ import org.fossify.musicplayer.helpers.AUTOMIX_PERFORMANCE_MODE
 import org.fossify.musicplayer.helpers.AutomixModels
 import org.json.JSONObject
 import java.util.concurrent.CancellationException
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 import kotlin.math.min
 
 /**
@@ -33,6 +35,43 @@ object AutomixAnalyzer {
         val vocalProbability: Double?,
         val tookMs: Long,
     )
+
+    /** Only one analysis runs at a time, whoever asks: two at once just slow each other down. */
+    private val gate = ReentrantLock()
+
+    class Stored(val analysis: AutomixAnalysis, val fresh: Boolean)
+
+    /**
+     * The saved analysis of [uri] if there is one, otherwise a new one that is saved. Waits its turn
+     * behind any analysis already running, then checks the store again, so a track that another caller
+     * just finished is not analysed a second time. [size] is the file size; 0 or less skips the store.
+     * Throws [CancellationException] when [abort] stops the wait or the analysis.
+     */
+    fun computeAndStore(
+        context: Context,
+        uri: Uri,
+        size: Long,
+        threads: Int,
+        maxSeconds: Double,
+        abort: () -> Boolean = { false },
+    ): Stored {
+        if (!gate.tryLock()) {
+            AnalysisLog.note("Waiting for another analysis to finish before $uri")
+            while (!gate.tryLock(250, TimeUnit.MILLISECONDS)) {
+                if (abort()) throw CancellationException("Analysis cancelled")
+            }
+        }
+        try {
+            if (size > 0) {
+                AutomixAnalysisStore.load(context, uri, size)?.let { return Stored(it, false) }
+            }
+            val analysis = compute(context, uri, threads, maxSeconds, resetLog = false, abort = abort)
+            if (size > 0) AutomixAnalysisStore.save(context, uri, size, analysis)
+            return Stored(analysis, true)
+        } finally {
+            gate.unlock()
+        }
+    }
 
     /** How many inference threads a performance setting allows. */
     fun threadsFor(performance: Int): Int = when (performance) {

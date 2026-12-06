@@ -95,16 +95,15 @@ object AutomixPreparer {
         }
         if (AutomixAnalysisStore.exists(context, uri, size)) return
         try {
-            val analysis = AutomixAnalyzer.compute(
+            val result = AutomixAnalyzer.computeAndStore(
                 context = context,
                 uri = uri,
+                size = size,
                 threads = AutomixAnalyzer.threadsFor(context.config.automixPerformance),
                 maxSeconds = MAX_SECONDS,
-                resetLog = false,
                 abort = { key !in wanted || !context.config.automixEnabled },
             )
-            AutomixAnalysisStore.save(context, uri, size, analysis)
-            AnalysisLog.note("Prepared $uri in ${analysis.tookMs} ms")
+            if (result.fresh) AnalysisLog.note("Prepared $uri in ${result.analysis.tookMs} ms")
         } catch (e: CancellationException) {
             AnalysisLog.note("Dropped $uri: no longer needed")
         } catch (e: Throwable) {

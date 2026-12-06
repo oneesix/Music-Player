@@ -67,6 +67,6 @@ object GridTrust {
         if (steady < WINDOW_MIN_STEADY_SHARE) {
             return Verdict(false, "%.0f-%.0f s has uneven beats (%.0f%% regular)".format(from, to, steady * 100))
         }
-        return Verdict(true, "%.0f-%.0f s steady".format(from, to))
+        return Verdict(true, "%.0f-%.0f s steady (%.1f BPM, %.0f%% regular)".format(from, to, local, steady * 100))
     }
 }

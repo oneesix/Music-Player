@@ -93,13 +93,14 @@ object AutomixPlanner {
                     failures += "outgoing: ${outLocal.reason}"
                     continue
                 }
+                var inOk: GridTrust.Verdict? = null
                 val enter = entryPoints(inn).firstOrNull { entry ->
                     val inLocal = GridTrust.checkWindow(inn, entry, entry + overlap + TAIL_SECONDS)
-                    if (!inLocal.trusted) failures += "incoming: ${inLocal.reason}"
+                    if (inLocal.trusted) inOk = inLocal else failures += "incoming: ${inLocal.reason}"
                     inLocal.trusted
                 }
                 if (enter != null) {
-                    notes += "beats steady where the blend sits on both songs"
+                    notes += "blend windows: outgoing ${outLocal.reason}; incoming ${inOk?.reason}"
                     return Plan(Tier.BEAT_MATCHED, exit, enter, overlap, bars, speed, notes)
                 }
             }
