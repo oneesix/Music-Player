@@ -564,4 +564,15 @@
     <string name="ai_player_title">Aiku - Player</string>
     <string name="ai_player_no_glass">Liquid glass is not supported in the player yet.</string>
     <string name="ai_tap_hint">Tap Aiku to hear it talk. It follows your finger.</string>
+    <string name="ap_title">Artist page</string>
+    <string name="ap_note">How the artist page shows its albums and tracks. Open an artist to see your changes.</string>
+    <string name="ap_group_anim">Animation</string>
+    <string name="ap_group_look">Look</string>
+    <string name="ap_anim">Entrance animation</string>
+    <string name="ap_press">Press effect</string>
+    <string name="ap_delay">Start delay</string>
+    <string name="ap_enter">Entrance time</string>
+    <string name="ap_stagger">Delay between items</string>
+    <string name="ap_rise">Rise distance</string>
+    <string name="ap_corners">Cover corners</string>
 </resources>

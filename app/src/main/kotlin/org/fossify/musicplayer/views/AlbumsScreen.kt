@@ -145,7 +145,9 @@ fun AlbumsScreen(
             )
         }
 
-        AlbumsFastScroller(listState, ui, topPadding, bottomPadding)
+        AlbumsFastScroller(listState, ui.albums.size, ui.primaryColor, topPadding, bottomPadding) { index ->
+            ui.albums.getOrNull(index)?.getBubbleText(ui.sorting).orEmpty()
+        }
     }
 }
 
@@ -302,13 +304,14 @@ private suspend fun loadAlbumCover(context: Context, album: Album, sizePx: Int, 
 
 /** The handle on the right edge. It shows while scrolling and can be dragged, with a bubble of the current letter. */
 @Composable
-private fun AlbumsFastScroller(
+internal fun AlbumsFastScroller(
     listState: LazyListState,
-    ui: AlbumsUiState,
+    count: Int,
+    primaryColor: Int,
     topPadding: androidx.compose.ui.unit.Dp,
     bottomPadding: androidx.compose.ui.unit.Dp,
+    bubbleText: (Int) -> String,
 ) {
-    val count = ui.albums.size
     if (count < 2) {
         return
     }
@@ -341,7 +344,7 @@ private fun AlbumsFastScroller(
     val currentTravel by rememberUpdatedState(travel)
     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(200), label = "fast_scroller_alpha")
     val handleY = (fraction * travel).roundToInt()
-    val primary = Color(ui.primaryColor)
+    val primary = Color(primaryColor)
 
     Box(
         Modifier
@@ -386,7 +389,7 @@ private fun AlbumsFastScroller(
 
         if (dragging) {
             val index = (dragFraction * (count - 1)).roundToInt().coerceIn(0, count - 1)
-            val text = ui.albums.getOrNull(index)?.getBubbleText(ui.sorting).orEmpty()
+            val text = bubbleText(index)
             val bubbleOffset = with(density) { 44.dp.roundToPx() }
             if (text.isNotEmpty()) {
                 BasicText(

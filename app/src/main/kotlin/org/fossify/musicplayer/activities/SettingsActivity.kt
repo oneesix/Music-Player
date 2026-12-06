@@ -49,6 +49,7 @@ class SettingsActivity : SimpleControllerActivity() {
         setupLiquidGlass()
         setupHazeBlur()
         setupWindowAnimation()
+        setupArtistPage()
         setupAiku()
         setupAikuSpace()
         setupAutomix()
@@ -222,6 +223,12 @@ class SettingsActivity : SimpleControllerActivity() {
     private fun setupWindowAnimation() {
         binding.settingsWindowAnimationHolder.setOnClickListener {
             startActivity(Intent(this, WindowAnimSettingsActivity::class.java))
+        }
+    }
+
+    private fun setupArtistPage() {
+        binding.settingsArtistPageHolder.setOnClickListener {
+            startActivity(Intent(this, ArtistPageSettingsActivity::class.java))
         }
     }
 

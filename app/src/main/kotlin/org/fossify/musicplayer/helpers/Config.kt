@@ -257,6 +257,18 @@ class Config(context: Context) : BaseConfig(context) {
         editor.apply()
     }
 
+    fun getArtistPageValue(key: String, default: Int) = prefs.getInt("artistpage_$key", default)
+
+    fun setArtistPageValue(key: String, value: Int) {
+        prefs.edit().putInt("artistpage_$key", value).apply()
+    }
+
+    fun resetArtistPageValues() {
+        val editor = prefs.edit()
+        prefs.all.keys.filter { it.startsWith("artistpage_") }.forEach { editor.remove(it) }
+        editor.apply()
+    }
+
     fun resetHazeValues() {
         val editor = prefs.edit()
         HazeBlur.settings.forEach { editor.remove("haze_bottom_${it.key}") }
