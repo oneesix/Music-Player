@@ -408,6 +408,29 @@
 
             </RelativeLayout>
 
+            <RelativeLayout
+                android:id="@+id/settings_automix_test_holder"
+                style="@style/SettingsHolderTextViewStyle"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:visibility="gone">
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/settings_automix_test_label"
+                    style="@style/SettingsTextLabelStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/automix_test" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/settings_automix_test"
+                    style="@style/SettingsTextValueStyle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_below="@+id/settings_automix_test_label" />
+
+            </RelativeLayout>
+
             <include
                 android:id="@+id/settings_feature_divider"
                 layout="@layout/divider" />
