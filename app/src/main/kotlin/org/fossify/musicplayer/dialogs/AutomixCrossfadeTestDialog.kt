@@ -82,6 +82,9 @@ class AutomixCrossfadeTestDialog(
     private var finishedBefore = 0
     private var cancelledBefore = 0
     private var pausedOk = false
+    private var baseStarted = 0
+    private var baseFinished = 0
+    private var baseCancelled = 0
     private var playingAfterSkip = false
 
     private val firstId = first.mediaStoreId.toString()
@@ -230,6 +233,9 @@ class AutomixCrossfadeTestDialog(
 
     private fun begin() {
         val c = controller ?: return
+        baseStarted = AutomixLive.started
+        baseFinished = AutomixLive.finished
+        baseCancelled = AutomixLive.cancelled
         val items = listOf(first, second).toMediaItemsFast()
         val items3 = listOf(first, second, first).toMediaItemsFast()
 
@@ -415,7 +421,7 @@ class AutomixCrossfadeTestDialog(
             appendLine()
             results.forEach { appendLine(it) }
             appendLine()
-            append("Blends started ${AutomixLive.started}, finished ${AutomixLive.finished}, cancelled ${AutomixLive.cancelled}")
+            append("Blends started ${AutomixLive.started - baseStarted}, finished ${AutomixLive.finished - baseFinished}, cancelled ${AutomixLive.cancelled - baseCancelled}")
         }
         AnalysisLog.note(summary)
         val allPassed = results.all { it.endsWith("Pass") }

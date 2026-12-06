@@ -74,6 +74,9 @@ class AutomixCrossfader(context: Context, private val player: Player) {
     private var armedAt = 0L
     private var baseSpeed = 1f
     private var lastSyncLogAt = 0L
+    private var lastWatchAt = 0L
+    private var handingOff = false
+    private var handoffStartAt = 0L
     private var blockedBelowMs = 0L
 
     private var triggerAt = 0L
@@ -221,6 +224,7 @@ class AutomixCrossfader(context: Context, private val player: Player) {
         extra.playWhenReady = true
         extra.prepare()
         state = State.ARMED
+        handingOff = false
         AutomixLive.phase = "armed"
         AnalysisLog.note("Blend armed: ${current.mediaId} -> ${next.mediaId}, leave at ${leaveMs} ms, enter at ${enterMs} ms")
     }
@@ -290,28 +294,66 @@ class AutomixCrossfader(context: Context, private val player: Player) {
         if (nextIndex == C.INDEX_UNSET || player.getMediaItemAt(nextIndex).mediaId != incomingId) {
             return abort("the next song changed", block = false)
         }
-        extra.setPlaybackSpeed(baseSpeed)
-        extra.volume = 1f
-        player.volume = 0f
-        player.seekTo(nextIndex, enterMs)
+        // First a short hand-off: both players play the same song in step while the ghost fades in and
+        // the real player fades out, so there is never a moment with nothing playing. The speed the
+        // ghost was nudged to is left alone, because changing it while audible can glitch.
         state = State.FADING
+        handingOff = true
+        handoffStartAt = SystemClock.uptimeMillis()
+        lastTickAt = handoffStartAt
         AutomixLive.phase = "fading"
         AutomixLive.outgoing = 1f
         AutomixLive.incoming = 0f
         AutomixLive.started++
+        AnalysisLog.note("Blend started: hand-off to the second player (ghost ${delta} ms off, speed %.3f)".format(extra.playbackParameters.speed))
+        watch(extra, "hand-off")
+    }
+
+    private fun handOff(extra: ExoPlayer) {
+        if (player.currentMediaItem?.mediaId != outgoingId) return abort("the song changed", block = false)
+        extra.playWhenReady = player.playWhenReady
+        if (!player.playWhenReady) {
+            handoffStartAt += FADE_TICK_MS
+            return
+        }
+        val g = ((SystemClock.uptimeMillis() - handoffStartAt).toFloat() / HANDOFF_MS).coerceIn(0f, 1f)
+        extra.volume = g
+        player.volume = 1f - g
+        watch(extra, "hand-off")
+        if (g < 1f) return
+        val nextIndex = player.nextMediaItemIndex
+        if (nextIndex == C.INDEX_UNSET || player.getMediaItemAt(nextIndex).mediaId != incomingId) {
+            return abort("the next song changed", block = false)
+        }
+        player.volume = 0f
+        player.seekTo(nextIndex, enterMs)
+        handingOff = false
         triggerAt = SystemClock.uptimeMillis()
         lastTickAt = triggerAt
         rampStarted = false
         progressMs = 0.0
-        AnalysisLog.note("Blend started at ${player.currentPosition} ms of the new song (ghost was ${delta} ms off)")
+        AnalysisLog.note("Blend: new song started at ${player.currentPosition} ms")
+    }
+
+    /** Writes what both players are doing to the log, a few times a second, around the switch. */
+    private fun watch(extra: ExoPlayer, label: String) {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastWatchAt < WATCH_EVERY_MS) return
+        lastWatchAt = now
+        AnalysisLog.note(
+            "Blend watch ($label): ghost state ${extra.playbackState} playing ${extra.isPlaying} pos ${extra.currentPosition} vol %.2f".format(extra.volume) +
+                " | main state ${player.playbackState} playing ${player.isPlaying} pos ${player.currentPosition} vol %.2f".format(player.volume)
+        )
     }
 
     private fun fading() {
         val extra = ghost ?: return abort("no second player", block = false)
+        if (handingOff) return handOff(extra)
         if (player.currentMediaItem?.mediaId != incomingId) return abort("the song changed during the blend", block = false)
         val now = SystemClock.uptimeMillis()
         val dt = now - lastTickAt
         lastTickAt = now
+        if (now - triggerAt < WATCH_MS) watch(extra, "+${now - triggerAt} ms")
         extra.playWhenReady = player.playWhenReady
         if (!player.playWhenReady) return
 
@@ -390,6 +432,9 @@ class AutomixCrossfader(context: Context, private val player: Player) {
         const val SYNC_TOLERANCE_MS = 50L
         const val SYNC_GRACE_MS = 2000L
         const val SYNC_LOG_MS = 1000L
+        const val HANDOFF_MS = 250L
+        const val WATCH_MS = 1500L
+        const val WATCH_EVERY_MS = 150L
         const val INCOMING_START_TIMEOUT_MS = 2500L
         const val POSITION_TOLERANCE_MS = 1200.0
         const val PLAN_RETRY_MS = 4000L
