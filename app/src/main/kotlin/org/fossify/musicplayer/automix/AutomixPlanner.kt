@@ -41,13 +41,17 @@ object AutomixPlanner {
     private const val BEATS_PER_BAR = 4
     private const val MAX_SPEED_CHANGE_LONG = 0.08
     private const val MAX_SPEED_CHANGE_SHORT = 0.12
+    private const val CANDIDATES = 3
+    private const val LEAD_SECONDS = 4.0
+    private const val TAIL_SECONDS = 4.0
+    private const val MAX_FAILURE_NOTES = 4
 
     fun plan(outgoing: AutomixAnalysis, incoming: AutomixAnalysis): Plan {
         val notes = mutableListOf<String>()
         val outTrust = GridTrust.check(outgoing)
         val inTrust = GridTrust.check(incoming)
-        notes += "outgoing grid " + (if (outTrust.trusted) "trusted" else "not trusted") + " (${outTrust.reason})"
-        notes += "incoming grid " + (if (inTrust.trusted) "trusted" else "not trusted") + " (${inTrust.reason})"
+        notes += "outgoing grid " + (if (outTrust.trusted) "ok" else "unusable") + " (${outTrust.reason})"
+        notes += "incoming grid " + (if (inTrust.trusted) "ok" else "unusable") + " (${inTrust.reason})"
 
         if (outTrust.trusted && inTrust.trusted) {
             beatMatched(outgoing, incoming, notes)?.let { return it }
@@ -74,25 +78,42 @@ object AutomixPlanner {
         }
 
         val contentEnd = out.features?.contentEndTime?.takeIf { it > 0 } ?: out.durationSeconds
+        val failures = LinkedHashSet<String>()
         for (bars in barOptions) {
             val overlap = bars * BEATS_PER_BAR * 60.0 / outBpm
             val hint = out.features?.mixOutTime?.takeIf { it > 0 } ?: (contentEnd - overlap)
-            val exit = outGrid.downbeats
+            val exits = outGrid.downbeats
                 .filter { it >= out.durationSeconds * 0.4 && it + overlap <= contentEnd + 0.5 }
-                .minByOrNull { abs(it - hint) }
-            if (exit != null) {
-                return Plan(Tier.BEAT_MATCHED, exit, entryPoint(inn), overlap, bars, speed, notes)
+                .sortedBy { abs(it - hint) }
+                .take(CANDIDATES)
+            for (exit in exits) {
+                // The beats must be steady from just before the blend begins to where it ends.
+                val outLocal = GridTrust.checkWindow(out, exit - LEAD_SECONDS, exit + overlap)
+                if (!outLocal.trusted) {
+                    failures += "outgoing: ${outLocal.reason}"
+                    continue
+                }
+                val enter = entryPoints(inn).firstOrNull { entry ->
+                    val inLocal = GridTrust.checkWindow(inn, entry, entry + overlap + TAIL_SECONDS)
+                    if (!inLocal.trusted) failures += "incoming: ${inLocal.reason}"
+                    inLocal.trusted
+                }
+                if (enter != null) {
+                    notes += "beats steady where the blend sits on both songs"
+                    return Plan(Tier.BEAT_MATCHED, exit, enter, overlap, bars, speed, notes)
+                }
             }
         }
-        notes += "no downbeat leaves room for the overlap"
+        notes += "no steady stretch found for a beat-matched blend"
+        notes += failures.take(MAX_FAILURE_NOTES)
         return null
     }
 
-    private fun entryPoint(inn: AutomixAnalysis): Double {
+    private fun entryPoints(inn: AutomixAnalysis): List<Double> {
         val features = inn.features
         val hint = max(features?.mixInTime ?: 0.0, features?.audibleStartTime ?: 0.0)
         val downbeats = inn.grid?.downbeats.orEmpty()
-        return downbeats.firstOrNull { it >= hint - 0.05 } ?: downbeats.firstOrNull() ?: hint
+        return downbeats.filter { it >= hint - 0.05 }.take(CANDIDATES)
     }
 
     private fun crossfade(out: AutomixAnalysis, inn: AutomixAnalysis, notes: MutableList<String>): Plan {

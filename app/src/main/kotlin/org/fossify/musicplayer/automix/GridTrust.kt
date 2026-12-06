@@ -5,29 +5,30 @@ import kotlin.math.abs
 /**
  * Decides whether a track's beat grid can be relied on to line two songs up.
  *
- * A grid that is wrong is worse than none: the planner would beat-match on it and the mix would
- * drift. So a grid has to agree with itself (its beats really are spaced at its stated tempo), agree
- * with the independent tempo analyzer, and be steady. Anything else is marked untrusted and the
- * planner falls back to a plain crossfade.
+ * A wrong grid is worse than none: the planner would beat-match on it and the mix would drift. But a
+ * grid can be wrong in one section and fine in another (a breakdown, a double-time passage), and a
+ * handover only touches a few bars. So there are two questions:
+ *
+ * - [check]: is the grid sound overall? It must exist and agree with the independent tempo analyzer.
+ * - [checkWindow]: are the beats steady, and at the grid's tempo, in the stretch a handover will use?
+ *
+ * Only the second decides whether to beat-match.
  */
 object GridTrust {
 
     class Verdict(val trusted: Boolean, val reason: String)
 
     private const val TEMPO_TOLERANCE = 0.03
-    private const val STEADY_BEAT_TOLERANCE = 0.15
-    private const val MIN_STEADY_SHARE = 0.85
+    private const val WINDOW_TEMPO_TOLERANCE = 0.04
+    private const val WINDOW_STEADY_TOLERANCE = 0.12
+    private const val WINDOW_MIN_STEADY_SHARE = 0.9
+    private const val WINDOW_MIN_BEATS = 8
     private const val MIN_BEATS = 16
 
     fun check(analysis: AutomixAnalysis): Verdict {
         val grid = analysis.grid ?: return Verdict(false, "no beat grid")
         val beats = grid.beats
         if (beats.size < MIN_BEATS) return Verdict(false, "only ${beats.size} beats")
-
-        val implied = 60.0 * (beats.size - 1) / (beats.last() - beats.first())
-        if (abs(implied / grid.bpm - 1) > TEMPO_TOLERANCE) {
-            return Verdict(false, "beats average %.1f BPM but the grid says %.1f".format(implied, grid.bpm))
-        }
 
         val tempo = analysis.features?.bpm?.takeIf { it > 0 }
         if (tempo != null) {
@@ -38,12 +39,34 @@ object GridTrust {
             }
         }
 
+        // Informational: how the grid behaves over the whole track.
+        val implied = 60.0 * (beats.size - 1) / (beats.last() - beats.first())
         val intervals = beats.zipWithNext { a, b -> b - a }
         val median = intervals.sorted()[intervals.size / 2]
-        val steady = intervals.count { abs(it / median - 1) <= STEADY_BEAT_TOLERANCE }.toDouble() / intervals.size
-        if (steady < MIN_STEADY_SHARE) {
-            return Verdict(false, "uneven beats (only %.0f%% regular)".format(steady * 100))
+        val steady = intervals.count { abs(it / median - 1) <= WINDOW_STEADY_TOLERANCE }.toDouble() / intervals.size
+        return Verdict(
+            true,
+            "%.1f BPM, beats average %.1f, %.0f%% regular overall".format(grid.bpm, implied, steady * 100)
+        )
+    }
+
+    /** Judges the beats between [from] and [to] seconds, which is where a handover will actually sit. */
+    fun checkWindow(analysis: AutomixAnalysis, from: Double, to: Double): Verdict {
+        val grid = analysis.grid ?: return Verdict(false, "no beat grid")
+        val inside = grid.beats.filter { it in from..to }
+        if (inside.size < WINDOW_MIN_BEATS) {
+            return Verdict(false, "only %d beats between %.0f s and %.0f s".format(inside.size, from, to))
         }
-        return Verdict(true, "%.1f BPM, %.0f%% regular".format(grid.bpm, steady * 100))
+        val intervals = inside.zipWithNext { a, b -> b - a }
+        val median = intervals.sorted()[intervals.size / 2]
+        val local = 60.0 / median
+        if (abs(local / grid.bpm - 1) > WINDOW_TEMPO_TOLERANCE) {
+            return Verdict(false, "%.0f-%.0f s runs at %.1f BPM, grid says %.1f".format(from, to, local, grid.bpm))
+        }
+        val steady = intervals.count { abs(it / median - 1) <= WINDOW_STEADY_TOLERANCE }.toDouble() / intervals.size
+        if (steady < WINDOW_MIN_STEADY_SHARE) {
+            return Verdict(false, "%.0f-%.0f s has uneven beats (%.0f%% regular)".format(from, to, steady * 100))
+        }
+        return Verdict(true, "%.0f-%.0f s steady".format(from, to))
     }
 }
