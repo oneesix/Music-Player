@@ -11,6 +11,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaLibraryService
 import org.fossify.musicplayer.activities.MainActivity
+import org.fossify.musicplayer.automix.AutomixPreparer
 import org.fossify.musicplayer.extensions.broadcastUpdateWidgetState
 import org.fossify.musicplayer.extensions.config
 import org.fossify.musicplayer.extensions.currentMediaItems
@@ -87,6 +88,7 @@ internal fun PlaybackService.updatePlaybackState() {
     withPlayer {
         updatePlaybackInfo(player)
         broadcastUpdateWidgetState()
+        AutomixPreparer.update(applicationContext, player.currentMediaItem, player.nextMediaItem)
         val currentMediaItem = currentMediaItem
         if (currentMediaItem != null) {
             mediaItemProvider.saveRecentItemsWithStartPosition(

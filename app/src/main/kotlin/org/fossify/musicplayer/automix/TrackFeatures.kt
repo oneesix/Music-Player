@@ -56,12 +56,17 @@ object TrackFeatures {
      * policy already degrades on.
      */
     fun analyze(samples: FloatArray, durationSeconds: Double): Features? {
-        if (!available || samples.isEmpty()) return null
-        val json = runCatching { nativeAnalyze(samples, sampleRate, durationSeconds) }
-            .onFailure { AnalysisLog.warn("Native analysis failed", it) }
-            .getOrNull() ?: return null
+        val json = analyzeJson(samples, durationSeconds) ?: return null
         return runCatching { parse(JSONObject(json)) }
             .onFailure { AnalysisLog.warn("Could not parse analysis output", it) }
+            .getOrNull()
+    }
+
+    /** The analyzer's raw JSON, which is what gets cached; [parse] turns it back into [Features]. */
+    fun analyzeJson(samples: FloatArray, durationSeconds: Double): String? {
+        if (!available || samples.isEmpty()) return null
+        return runCatching { nativeAnalyze(samples, sampleRate, durationSeconds) }
+            .onFailure { AnalysisLog.warn("Native analysis failed", it) }
             .getOrNull()
     }
 
