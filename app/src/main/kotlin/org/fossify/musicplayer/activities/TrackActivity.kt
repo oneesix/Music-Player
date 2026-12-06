@@ -339,6 +339,8 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         windowTransition = WindowTransition(this, binding.root, back, false, style, WindowAnim.viewBackdrop(content), label) {
             windowTransition = null
             closeAnimationDone = true
+            // The slide put the player back at full size. Keep it hidden until its window is removed, so it can not flash once.
+            binding.root.visibility = View.INVISIBLE
             finish()
             overridePendingTransition(0, 0)
         }
