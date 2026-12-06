@@ -15,6 +15,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.musicplayer.automix.AnalysisLog
+import org.fossify.musicplayer.automix.AutomixLive
 import org.fossify.musicplayer.automix.AutomixAnalysisStore
 import org.fossify.musicplayer.automix.AutomixPlanner
 import org.fossify.musicplayer.extensions.config
@@ -216,6 +217,7 @@ class AutomixCrossfader(context: Context, private val player: Player) {
         extra.playWhenReady = true
         extra.prepare()
         state = State.ARMED
+        AutomixLive.phase = "armed"
         AnalysisLog.note("Blend armed: ${current.mediaId} -> ${next.mediaId}, leave at ${leaveMs} ms, enter at ${enterMs} ms")
     }
 
@@ -284,6 +286,10 @@ class AutomixCrossfader(context: Context, private val player: Player) {
         player.volume = 0f
         player.seekTo(nextIndex, enterMs)
         state = State.FADING
+        AutomixLive.phase = "fading"
+        AutomixLive.outgoing = 1f
+        AutomixLive.incoming = 0f
+        AutomixLive.started++
         triggerAt = SystemClock.uptimeMillis()
         lastTickAt = triggerAt
         rampStarted = false
@@ -328,6 +334,8 @@ class AutomixCrossfader(context: Context, private val player: Player) {
         val p = (progressMs / rampMs).coerceIn(0.0, 1.0)
         extra.volume = cos(p * PI / 2).toFloat()
         player.volume = sin(p * PI / 2).toFloat()
+        AutomixLive.outgoing = extra.volume
+        AutomixLive.incoming = player.volume
         val ghostDone = extra.playbackState == Player.STATE_ENDED || ghostFailed
         if (p >= 1.0 || ghostDone) finish()
     }
@@ -336,12 +344,17 @@ class AutomixCrossfader(context: Context, private val player: Player) {
         player.volume = 1f
         releaseGhost()
         state = State.IDLE
+        AutomixLive.finished++
+        AutomixLive.phase = "idle"
         blockedKey = null
         AnalysisLog.note("Blend finished")
     }
 
     private fun abort(reason: String, block: Boolean) {
         AnalysisLog.note("Blend cancelled: $reason")
+        if (state == State.FADING) AutomixLive.cancelled++
+        AutomixLive.lastCancel = reason
+        AutomixLive.phase = "idle"
         player.volume = 1f
         releaseGhost()
         state = State.IDLE

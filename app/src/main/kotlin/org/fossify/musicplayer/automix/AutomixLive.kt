@@ -1,0 +1,16 @@
+package org.fossify.musicplayer.automix
+
+/**
+ * What the crossfade is doing right now, for the crossfade test screen to show and check.
+ * Written by the playback service, read from the UI; plain fields are enough for that.
+ */
+object AutomixLive {
+    @Volatile var phase = "idle"
+    @Volatile var outgoing = 1f
+    @Volatile var incoming = 0f
+
+    @Volatile var started = 0
+    @Volatile var finished = 0
+    @Volatile var cancelled = 0
+    @Volatile var lastCancel = ""
+}

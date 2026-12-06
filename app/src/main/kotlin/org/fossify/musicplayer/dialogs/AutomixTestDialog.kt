@@ -55,6 +55,12 @@ class AutomixTestDialog(private val activity: Activity) {
         setText(R.string.automix_test_run)
         setOnClickListener { run() }
     }
+    private val crossfadeButton = Button(activity).apply {
+        setText(R.string.automix_crossfade_test)
+        setOnClickListener {
+            if (!running && songs.size == 2) AutomixCrossfadeTestDialog(activity, songs[0], songs[1])
+        }
+    }
     private val progress = label()
     private val result = label().apply { setTextIsSelectable(true) }
 
@@ -67,6 +73,8 @@ class AutomixTestDialog(private val activity: Activity) {
             addView(listBox)
             addView(addButton)
             addView(runButton)
+            addView(crossfadeButton)
+            addView(label(12f).apply { setText(R.string.automix_crossfade_hint) })
             addView(progress)
             addView(result)
         }
@@ -116,6 +124,7 @@ class AutomixTestDialog(private val activity: Activity) {
         }
         addButton.isEnabled = !running && songs.size < MAX_SONGS
         runButton.isEnabled = !running && songs.size >= 2
+        crossfadeButton.isEnabled = !running && songs.size == 2
     }
 
     private fun addSong() {
