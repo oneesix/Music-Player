@@ -80,66 +80,63 @@ object AutomixAnalyzer {
         check(NativeAnalysisLibrary.available) { "The analysis library did not load" }
         check(AutomixModels.isReady(context)) { "The Automix model is not downloaded" }
 
-        val source = LocalAudioSource.open(context.contentResolver, uri)
-        if (source == null) AnalysisLog.note("Random-access open failed; will use the URI directly")
-        try {
-            val duration = source?.let { AudioDecoder.containerDurationSeconds(it) }
-            AnalysisLog.note("Container duration: $duration s")
-            val end = min(duration ?: maxSeconds, maxSeconds)
-            var decoded = source?.let { AudioDecoder.decodeRegion(it, 0.0, end, abort) }
-            if (decoded == null && !abort()) {
-                AnalysisLog.note("Decoding through the data source failed; trying the URI directly")
-                decoded = AudioDecoder.decodeRegion(context, uri, 0.0, end, abort)
-            }
-            if (decoded == null) {
-                if (abort()) throw CancellationException("Analysis cancelled")
-                AutomixDebug.describe(context, uri)
-                error("Could not decode the audio")
-            }
-            val (pcm, offset) = decoded
-            val decodedSeconds = pcm.samples.size / pcm.sampleRate
-            val total = duration ?: decodedSeconds
-            AnalysisLog.note("Decoded ${pcm.samples.size} samples at ${pcm.sampleRate} Hz = $decodedSeconds s")
-
-            val featureRate = TrackFeatures.sampleRate
-            val low = TrackFeatures.resample(pcm.samples, pcm.sampleRate, featureRate)
-                ?: error("Could not resample the audio")
-            val featuresJson = TrackFeatures.analyzeJson(low, low.size / featureRate)
-            val features = featuresJson?.let { json ->
-                runCatching { TrackFeatures.parse(JSONObject(json)) }.getOrNull()
-            }
-            AnalysisLog.note("Features: ${features?.let { "bpm ${it.bpm}, key ${it.key}" } ?: "none"}")
-            if (abort()) throw CancellationException("Analysis cancelled")
-
-            val melAudio = MelSpectrogram.resample(pcm.samples, pcm.sampleRate)
-                ?: error("Could not resample the audio")
-            val tracker = BeatTracker(
-                modelPath = { AutomixModels.modelFile(context, AutomixModels.BEAT).absolutePath },
-                inferenceThreads = { threads },
-            )
-            val grid = try {
-                tracker.track(melAudio, offset)
-            } finally {
-                tracker.release()
-            }
-            AnalysisLog.note(
-                "Beat grid: " + (grid?.let {
-                    "${it.beats.size} beats, bpm ${it.bpm}, first ${it.beats.first()} s, last ${it.beats.last()} s " +
-                        "(audio is $decodedSeconds s)"
-                } ?: "none")
-            )
-            if (features == null && grid == null) error("The analyzer returned no result")
-
-            return AutomixAnalysis(
-                durationSeconds = total,
-                analysedSeconds = min(total, end),
-                features = features,
-                featuresJson = featuresJson,
-                grid = grid,
-                tookMs = SystemClock.elapsedRealtime() - started,
-            )
-        } finally {
-            runCatching { source?.close() }
+        // Each use gets its own data source: an extractor that releases one closes it for the next.
+        val duration = LocalAudioSource.open(context.contentResolver, uri)
+            ?.use { AudioDecoder.containerDurationSeconds(it) }
+        AnalysisLog.note("Container duration: $duration s")
+        val end = min(duration ?: maxSeconds, maxSeconds)
+        var decoded = AudioDecoder.decodeRegion(context, uri, 0.0, end, abort)
+        if (decoded == null && !abort()) {
+            AnalysisLog.note("Decoding from the URI failed; trying a random-access data source")
+            decoded = LocalAudioSource.open(context.contentResolver, uri)
+                ?.use { AudioDecoder.decodeRegion(it, 0.0, end, abort) }
         }
+        if (decoded == null) {
+            if (abort()) throw CancellationException("Analysis cancelled")
+            AutomixDebug.describe(context, uri)
+            error("Could not decode the audio")
+        }
+        val (pcm, offset) = decoded
+        val decodedSeconds = pcm.samples.size / pcm.sampleRate
+        val total = duration ?: decodedSeconds
+        AnalysisLog.note("Decoded ${pcm.samples.size} samples at ${pcm.sampleRate} Hz = $decodedSeconds s")
+
+        val featureRate = TrackFeatures.sampleRate
+        val low = TrackFeatures.resample(pcm.samples, pcm.sampleRate, featureRate)
+            ?: error("Could not resample the audio")
+        val featuresJson = TrackFeatures.analyzeJson(low, low.size / featureRate)
+        val features = featuresJson?.let { json ->
+            runCatching { TrackFeatures.parse(JSONObject(json)) }.getOrNull()
+        }
+        AnalysisLog.note("Features: ${features?.let { "bpm ${it.bpm}, key ${it.key}" } ?: "none"}")
+        if (abort()) throw CancellationException("Analysis cancelled")
+
+        val melAudio = MelSpectrogram.resample(pcm.samples, pcm.sampleRate)
+            ?: error("Could not resample the audio")
+        val tracker = BeatTracker(
+            modelPath = { AutomixModels.modelFile(context, AutomixModels.BEAT).absolutePath },
+            inferenceThreads = { threads },
+        )
+        val grid = try {
+            tracker.track(melAudio, offset)
+        } finally {
+            tracker.release()
+        }
+        AnalysisLog.note(
+            "Beat grid: " + (grid?.let {
+                "${it.beats.size} beats, bpm ${it.bpm}, first ${it.beats.first()} s, last ${it.beats.last()} s " +
+                    "(audio is $decodedSeconds s)"
+            } ?: "none")
+        )
+        if (features == null && grid == null) error("The analyzer returned no result")
+
+        return AutomixAnalysis(
+            durationSeconds = total,
+            analysedSeconds = min(total, end),
+            features = features,
+            featuresJson = featuresJson,
+            grid = grid,
+            tookMs = SystemClock.elapsedRealtime() - started,
+        )
     }
 }

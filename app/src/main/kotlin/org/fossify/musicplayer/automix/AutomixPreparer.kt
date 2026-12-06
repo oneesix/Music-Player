@@ -37,6 +37,9 @@ object AutomixPreparer {
     private val queued: MutableSet<String> = ConcurrentHashMap.newKeySet<String>()
     private val failed: MutableSet<String> = ConcurrentHashMap.newKeySet<String>()
 
+    @Volatile
+    private var lastPlanned = ""
+
     /** Called whenever the queue position changes; cheap when there is nothing new to do. */
     fun update(context: Context, current: MediaItem?, next: MediaItem?) {
         val app = context.applicationContext
@@ -60,6 +63,24 @@ object AutomixPreparer {
                 }
             }
         }
+        if (uris.size == 2) {
+            val from = uris[0]
+            val to = uris[1]
+            executor.execute { logPlan(app, from, to) }
+        }
+    }
+
+    /** Writes the transition the planner would choose to the debug log, once both tracks are saved. */
+    private fun logPlan(context: Context, from: Uri, to: Uri) {
+        val pair = "$from -> $to"
+        if (pair == lastPlanned) return
+        val fromSize = AutomixAnalysisStore.fileSize(context, from)
+        val toSize = AutomixAnalysisStore.fileSize(context, to)
+        if (!AutomixAnalysisStore.exists(context, from, fromSize) || !AutomixAnalysisStore.exists(context, to, toSize)) return
+        val outgoing = AutomixAnalysisStore.load(context, from, fromSize) ?: return
+        val incoming = AutomixAnalysisStore.load(context, to, toSize) ?: return
+        lastPlanned = pair
+        AnalysisLog.note("$pair\n  " + AutomixPlanner.plan(outgoing, incoming).describe())
     }
 
     private fun prepare(context: Context, uri: Uri) {
