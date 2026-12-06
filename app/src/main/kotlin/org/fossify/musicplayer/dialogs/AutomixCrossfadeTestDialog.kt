@@ -240,6 +240,7 @@ class AutomixCrossfadeTestDialog(
         }
 
         fun snapshot() {
+            AutomixLive.lastCancel = ""
             startedBefore = AutomixLive.started
             finishedBefore = AutomixLive.finished
             cancelledBefore = AutomixLive.cancelled
