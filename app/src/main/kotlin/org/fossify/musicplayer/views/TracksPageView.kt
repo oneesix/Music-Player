@@ -3,11 +3,17 @@ package org.fossify.musicplayer.views
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
-import android.view.LayoutInflater
+import android.graphics.Color
+import android.view.ActionMode
+import android.view.Menu
+import android.view.MenuItem
 import android.view.View
-import android.view.inputmethod.InputMethodManager
+import android.view.ViewGroup
+import android.widget.PopupMenu
+import android.widget.RelativeLayout
 import android.widget.Toast
-import androidx.core.widget.doAfterTextChanged
+import androidx.compose.ui.platform.ComposeView
+import org.fossify.commons.dialogs.ConfirmationDialog
 import org.fossify.commons.dialogs.FilePickerDialog
 import org.fossify.commons.dialogs.PermissionRequiredDialog
 import org.fossify.commons.extensions.*
@@ -15,26 +21,31 @@ import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.commons.helpers.isQPlus
 import org.fossify.musicplayer.R
 import org.fossify.musicplayer.activities.MainActivity
-import org.fossify.musicplayer.adapters.TracksAdapter
 import org.fossify.musicplayer.adapters.TracksAdapter.Companion.TYPE_ALBUM
 import org.fossify.musicplayer.adapters.TracksAdapter.Companion.TYPE_FOLDER
 import org.fossify.musicplayer.adapters.TracksAdapter.Companion.TYPE_PLAYLIST
 import org.fossify.musicplayer.adapters.TracksAdapter.Companion.TYPE_TRACKS
-import org.fossify.musicplayer.adapters.TracksHeaderAdapter
-import org.fossify.musicplayer.databinding.ViewTracksPageBinding
 import org.fossify.musicplayer.dialogs.ChangeSortingDialog
+import org.fossify.musicplayer.dialogs.EditDialog
 import org.fossify.musicplayer.dialogs.ExportPlaylistDialog
+import org.fossify.musicplayer.extensions.addTracksToPlaylist
 import org.fossify.musicplayer.extensions.audioHelper
 import org.fossify.musicplayer.extensions.config
 import org.fossify.musicplayer.extensions.getFolderTracks
 import org.fossify.musicplayer.extensions.getMediaStoreIdFromPath
+import org.fossify.musicplayer.extensions.isSameMedia
+import org.fossify.musicplayer.extensions.shareFiles
+import org.fossify.musicplayer.extensions.showTrackProperties
 import org.fossify.musicplayer.helpers.*
 import org.fossify.musicplayer.helpers.M3uExporter.ExportResult
 import org.fossify.musicplayer.models.*
+import org.fossify.musicplayer.playback.PlaybackService
 import org.greenrobot.eventbus.EventBus
 import java.io.OutputStream
+import java.util.Collections
 
 // Shows Playlist, Folder, Genre tracks, also Album tracks with an album header at the top.
+// The list is drawn with Compose (see ArtistScreen). This class keeps the data, the search and the selection.
 class TracksPageView(
     private val host: MainActivity,
     private val playlist: Playlist?,
@@ -47,7 +58,7 @@ class TracksPageView(
         const val PICK_EXPORT_FILE_INTENT = 2
     }
 
-    private val binding = ViewTracksPageBinding.inflate(LayoutInflater.from(host), this)
+    private val ui = ArtistUiState()
     private val sourceType = when {
         playlist != null -> TYPE_PLAYLIST
         album != null -> TYPE_ALBUM
@@ -55,11 +66,21 @@ class TracksPageView(
         else -> TYPE_FOLDER
     }
 
+    // Only used as the source of the 3 dots menu items.
+    private val moreMenu: Menu = PopupMenu(host, View(host)).let { popup ->
+        popup.menuInflater.inflate(R.menu.menu_playlist, popup.menu)
+        popup.menu
+    }
+
     private var searchOpen = false
-    private var tracksIgnoringSearch = ArrayList<Track>()
+    private var loaded = false
+    private var allTracks = ArrayList<Track>()
+    private var albumHeader: AlbumHeader? = null
+    private var selectionMode: ActionMode? = null
     private var lastFilePickerPath = ""
-    private var topInset = 0
-    private var bottomInset = 0
+    private var contentReady = false
+    private var readyCallback: (() -> Unit)? = null
+    private val tagHelper by lazy { TagHelper(host) }
 
     override val handlesSearch: Boolean
         get() = sourceType != TYPE_ALBUM
@@ -74,11 +95,7 @@ class TracksPageView(
             ?: folder.orEmpty().trimEnd('/').substringAfterLast('/').ifEmpty { folder.orEmpty() }
 
     override val itemCount: Int?
-        get() = if (sourceType == TYPE_ALBUM) {
-            (binding.tracksList.adapter as? TracksHeaderAdapter)?.items?.filterIsInstance<Track>()?.size
-        } else {
-            getTracksAdapter()?.items?.size
-        }
+        get() = if (loaded) ui.items.count { it is ArtistItem.TrackEntry } else null
 
     override val hasSort: Boolean
         get() = sourceType != TYPE_ALBUM
@@ -88,16 +105,47 @@ class TracksPageView(
     init {
         setBackgroundColor(host.getProperBackgroundColor())
         refreshMenuItems()
+        updateStyle()
 
-        binding.tracksFastscroller.updateColors(host.getProperPrimaryColor())
-        binding.tracksPlaceholder.setTextColor(host.getProperTextColor())
-        binding.tracksPlaceholder2.setTextColor(host.getProperPrimaryColor())
-        binding.tracksPlaceholder2.underlineText()
-        binding.tracksPlaceholder2.setOnClickListener {
-            addFolderToPlaylist()
+        ui.trackNumbers = sourceType == TYPE_ALBUM
+        ui.fullTrackInfo = true
+        ui.keyed = sourceType == TYPE_PLAYLIST
+        ui.onAction = { addFolderToPlaylist() }
+        ui.onMove = { from, to -> moveTrack(from, to) }
+        ui.onMoveEnd = { saveOrder() }
+        ui.bubble = { item ->
+            when (item) {
+                is ArtistItem.TrackEntry -> item.track.getBubbleText(bubbleSorting())
+                is ArtistItem.Header -> item.header.title
+                else -> ""
+            }
         }
 
+        val compose = ComposeView(host)
+        compose.setContent {
+            ArtistScreen(ui, ::onItemClick, ::onItemLongClick)
+        }
+        addView(compose, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
         refreshTracks()
+    }
+
+    private fun updateStyle() {
+        ui.textColor = host.getProperTextColor()
+        ui.primaryColor = host.getProperPrimaryColor()
+        ui.useSecondTextColor = host.config.useSecondTextColor
+        ui.secondTextColor = host.config.secondTextColor
+        ui.style = ArtistPageStyle.from(host)
+    }
+
+    private fun bubbleSorting(): Int {
+        return if (sourceType == TYPE_PLAYLIST && playlist != null) {
+            host.config.getProperPlaylistSorting(playlist.id)
+        } else if (sourceType == TYPE_FOLDER && folder != null) {
+            host.config.getProperFolderSorting(folder)
+        } else {
+            host.config.trackSorting
+        }
     }
 
     override fun refresh() = refreshTracks()
@@ -124,7 +172,6 @@ class TracksPageView(
             return
         }
 
-        onSearchOpened()
         searchOpen = true
         host.showTopSearch(true)
         host.onSubPageStateChanged()
@@ -132,41 +179,34 @@ class TracksPageView(
 
     private fun closeSearchField() {
         searchOpen = false
-        onSearchClosed()
+        ui.query = ""
+        rebuildItems()
         host.showTopSearch(false)
         host.onSubPageStateChanged()
     }
 
     override fun onSearchQuery(text: String) {
         if (searchOpen) {
-            onSearchQueryChanged(text)
+            ui.query = text
+            rebuildItems()
         }
     }
 
-    private fun applyListPadding() {
-        binding.tracksList.clipToPadding = false
-        binding.tracksList.setPadding(binding.tracksList.paddingLeft, topInset, binding.tracksList.paddingRight, bottomInset)
-    }
-
     override fun setTopInset(px: Int) {
-        topInset = px
-        applyListPadding()
+        ui.topInset = px
     }
 
     override fun setBottomInset(px: Int) {
-        bottomInset = px
-        applyListPadding()
+        ui.bottomInset = px
     }
 
     override fun applyStyle(style: BarStyle) {
         setBackgroundColor(host.getProperBackgroundColor())
-        val textColor = host.getProperTextColor()
-        binding.tracksPlaceholder.setTextColor(textColor)
-        binding.tracksFastscroller.updateColors(host.getProperPrimaryColor())
+        updateStyle()
     }
 
     override fun showMore(anchor: View) {
-        val menu = binding.tracksToolbar.menu
+        val menu = moreMenu
         val items = (0 until menu.size())
             .map { menu.getItem(it) }
             .filter { it.isVisible && it.itemId != R.id.search && it.itemId != R.id.sort }
@@ -196,7 +236,7 @@ class TracksPageView(
     }
 
     private fun refreshMenuItems() {
-        binding.tracksToolbar.menu.apply {
+        moreMenu.apply {
             findItem(R.id.search)?.isVisible = sourceType != TYPE_ALBUM
             findItem(R.id.sort)?.isVisible = sourceType != TYPE_ALBUM
             findItem(R.id.add_file_to_playlist)?.isVisible = sourceType == TYPE_PLAYLIST
@@ -204,9 +244,6 @@ class TracksPageView(
             findItem(R.id.export_playlist)?.isVisible = sourceType == TYPE_PLAYLIST
         }
     }
-
-    private var contentReady = false
-    private var readyCallback: (() -> Unit)? = null
 
     override fun whenContentReady(onReady: () -> Unit) {
         if (contentReady) {
@@ -223,103 +260,130 @@ class TracksPageView(
     }
 
     private fun refreshTracks() {
-        if (folder != null) {
-            binding.tracksPlaceholder2.beGone()
-        }
-
         ensureBackgroundThread {
             val tracks = ArrayList<Track>()
-            val listItems = ArrayList<ListItem>()
+            var header: AlbumHeader? = null
             when (sourceType) {
                 TYPE_PLAYLIST -> {
-                    val playlistTracks = host.audioHelper.getPlaylistTracks(playlist!!.id)
-                    host.runOnUiThread {
-                        binding.tracksPlaceholder.beVisibleIf(playlistTracks.isEmpty())
-                        binding.tracksPlaceholder2.beVisibleIf(playlistTracks.isEmpty())
-                    }
-
-                    tracks.addAll(playlistTracks)
-                    listItems.addAll(tracks)
+                    tracks.addAll(host.audioHelper.getPlaylistTracks(playlist!!.id))
                 }
 
                 TYPE_ALBUM -> {
-                    val albumTracks = host.audioHelper.getAlbumTracks(album!!.id)
-                    tracks.addAll(albumTracks)
-
-                    val header = AlbumHeader(album.id, album.title, album.coverArt, album.year, tracks.size, tracks.sumOf { it.duration }, album.artist)
-                    listItems.add(header)
-                    listItems.addAll(tracks)
+                    tracks.addAll(host.audioHelper.getAlbumTracks(album!!.id))
+                    header = AlbumHeader(album.id, album.title, album.coverArt, album.year, tracks.size, tracks.sumOf { it.duration }, album.artist)
                 }
 
                 TYPE_TRACKS -> {
-                    val genreTracks = host.audioHelper.getGenreTracks(genre!!.id)
-                    tracks.addAll(genreTracks)
+                    tracks.addAll(host.audioHelper.getGenreTracks(genre!!.id))
                 }
 
                 else -> {
-                    val folderTracks = host.audioHelper.getFolderTracks(folder.orEmpty())
-                    host.runOnUiThread {
-                        binding.tracksPlaceholder.beVisibleIf(folderTracks.isEmpty())
-                    }
-
-                    tracks.addAll(folderTracks)
-                    listItems.addAll(tracks)
+                    tracks.addAll(host.audioHelper.getFolderTracks(folder.orEmpty()))
                 }
             }
 
             host.runOnUiThread {
-                if (sourceType == TYPE_ALBUM) {
-                    val currAdapter = binding.tracksList.adapter
-                    if (currAdapter == null) {
-                        TracksHeaderAdapter(host, listItems, binding.tracksList) {
-                            itemClicked(it as Track)
-                        }.apply {
-                            binding.tracksList.adapter = this
-                        }
-                    } else {
-                        (currAdapter as TracksHeaderAdapter).updateItems(listItems)
-                    }
-                } else {
-                    val currAdapter = binding.tracksList.adapter
-                    if (currAdapter == null) {
-                        TracksAdapter(
-                            activity = host,
-                            recyclerView = binding.tracksList,
-                            sourceType = sourceType,
-                            folder = folder,
-                            playlist = playlist,
-                            items = tracks
-                        ) {
-                            itemClicked(it as Track)
-                        }.apply {
-                            binding.tracksList.adapter = this
-                        }
-                    } else {
-                        (currAdapter as TracksAdapter).updateItems(tracks)
-                    }
-                }
-                markContentReady()
+                gotTracks(tracks, header)
             }
         }
     }
 
-    private fun getTracksAdapter() = binding.tracksList.adapter as? TracksAdapter
+    private fun gotTracks(tracks: ArrayList<Track>, header: AlbumHeader?) {
+        val firstLoad = !loaded
+        val changed = firstLoad || allTracks != tracks || albumHeader != header
+        loaded = true
+        allTracks = tracks
+        albumHeader = header
+
+        if (firstLoad) {
+            val style = ui.style
+            if (style.animate && tracks.isNotEmpty() && host.areSystemAnimationsEnabled) {
+                ui.animateEntrance = true
+                postDelayed({ ui.animateEntrance = false }, style.totalMs)
+            }
+        }
+
+        if (changed) {
+            rebuildItems()
+        }
+
+        markContentReady()
+    }
+
+    /** The tracks that match the search. Without a search it is all of them. */
+    private fun displayedTracks(): List<Track> {
+        val query = ui.query
+        if (query.isEmpty()) {
+            return allTracks
+        }
+
+        val normalizedText = query.normalizeString()
+        return allTracks.filter {
+            it.title.normalizeString().contains(normalizedText, true)
+                || ("${it.artist} - ${it.album}").normalizeString().contains(query, true)
+        }
+    }
+
+    private fun rebuildItems(keepSelection: Boolean = false) {
+        val tracks = displayedTracks()
+        val items = ArrayList<ArtistItem>()
+        albumHeader?.let { items.add(ArtistItem.Header(it)) }
+        tracks.forEach { items.add(ArtistItem.TrackEntry(it)) }
+
+        if (!keepSelection) {
+            finishSelection()
+        }
+
+        ui.items = items
+        ui.reorderable = sourceType == TYPE_PLAYLIST && ui.query.isEmpty()
+        ui.emptyMessage = if (loaded && sourceType != TYPE_ALBUM && tracks.isEmpty()) {
+            host.getString(org.fossify.commons.R.string.no_items_found)
+        } else {
+            null
+        }
+        ui.actionText = if (loaded && sourceType == TYPE_PLAYLIST && allTracks.isEmpty()) {
+            host.getString(R.string.add_folder_to_playlist)
+        } else {
+            null
+        }
+    }
 
     private fun showSortingDialog() {
         ChangeSortingDialog(host, ACTIVITY_PLAYLIST_FOLDER, playlist, folder) {
-            val adapter = getTracksAdapter() ?: return@ChangeSortingDialog
-            val tracks = adapter.items
             val sorting = when (sourceType) {
                 TYPE_PLAYLIST -> host.config.getProperPlaylistSorting(playlist?.id ?: -1)
                 TYPE_TRACKS -> host.config.trackSorting
                 else -> host.config.getProperFolderSorting(folder ?: "")
             }
 
-            tracks.sortSafely(sorting)
-            adapter.updateItems(tracks, forceUpdate = true)
+            allTracks.sortSafely(sorting)
+            rebuildItems()
 
             if (sourceType == TYPE_TRACKS) {
                 EventBus.getDefault().post(Events.RefreshTracks())
+            }
+        }
+    }
+
+    private fun moveTrack(from: Int, to: Int) {
+        val items = ui.items.toMutableList()
+        if (from !in items.indices || to !in items.indices || allTracks.size != items.size) {
+            return
+        }
+
+        host.config.saveCustomPlaylistSorting(playlist!!.id, PLAYER_SORT_BY_CUSTOM)
+        Collections.swap(items, from, to)
+        Collections.swap(allTracks, from, to)
+        ui.items = items
+    }
+
+    private fun saveOrder() {
+        val tracks = ArrayList(allTracks)
+        ensureBackgroundThread {
+            var index = 0
+            tracks.forEach {
+                it.orderInPlaylist = index++
+                host.audioHelper.updateOrderInPlaylist(index, it.id)
             }
         }
     }
@@ -377,48 +441,227 @@ class TracksPageView(
         }
     }
 
-    private fun onSearchOpened() {
-        tracksIgnoringSearch = getTracksAdapter()?.items ?: return
-    }
-
-    private fun onSearchClosed() {
-        getTracksAdapter()?.updateItems(tracksIgnoringSearch)
-        binding.tracksPlaceholder.beGoneIf(tracksIgnoringSearch.isNotEmpty())
-    }
-
-    private fun onSearchQueryChanged(text: String) {
-        val normalizedText = text.normalizeString()
-        val filtered = tracksIgnoringSearch.filter {
-            it.title.normalizeString().contains(normalizedText, true)
-                || ("${it.artist} - ${it.album}").normalizeString().contains(text, true)
-        }.toMutableList() as ArrayList<Track>
-        getTracksAdapter()?.updateItems(filtered, text)
-        binding.tracksPlaceholder.beGoneIf(filtered.isNotEmpty())
-    }
-
     private fun refreshPlaylist() {
         EventBus.getDefault().post(Events.PlaylistsUpdated())
 
         val newTracks = host.audioHelper.getPlaylistTracks(playlist!!.id)
         host.runOnUiThread {
-            getTracksAdapter()?.updateItems(newTracks)
-            binding.tracksPlaceholder.beVisibleIf(newTracks.isEmpty())
-            binding.tracksPlaceholder2.beVisibleIf(newTracks.isEmpty())
+            allTracks = newTracks
+            rebuildItems()
         }
     }
 
-    private fun itemClicked(track: Track) {
-        val tracks = when (sourceType) {
-            TYPE_ALBUM -> (binding.tracksList.adapter as? TracksHeaderAdapter)?.items?.filterIsInstance<Track>()
-            else -> getTracksAdapter()?.items
-        } ?: ArrayList()
+    private fun onItemClick(item: ArtistItem) {
+        if (selectionMode != null) {
+            toggleSelection(item)
+            return
+        }
 
+        if (item is ArtistItem.TrackEntry) {
+            playTrack(item.track)
+        }
+    }
+
+    private fun playTrack(track: Track) {
+        val tracks = displayedTracks()
         host.handleNotificationPermission { granted ->
             if (granted) {
                 val startIndex = tracks.indexOf(track)
-                host.prepareAndPlay(tracks, startIndex)
+                host.prepareAndPlay(tracks, startIndex.coerceAtLeast(0))
             } else {
                 PermissionRequiredDialog(host, org.fossify.commons.R.string.allow_notifications_music_player, { host.openNotificationSettings() })
+            }
+        }
+    }
+
+    private fun onItemLongClick(item: ArtistItem) {
+        if (item.selectionKey() == null) {
+            return
+        }
+
+        if (selectionMode == null) {
+            startSelection()
+        }
+        toggleSelection(item)
+    }
+
+    private fun toggleSelection(item: ArtistItem) {
+        val key = item.selectionKey() ?: return
+        val updated = ui.selected.toMutableSet()
+        if (!updated.add(key)) {
+            updated.remove(key)
+        }
+        ui.selected = updated
+
+        if (updated.isEmpty()) {
+            finishSelection()
+        } else {
+            val selectable = ui.items.count { it.selectionKey() != null }
+            selectionMode?.title = "${updated.size} / $selectable"
+            selectionMode?.invalidate()
+        }
+    }
+
+    private fun finishSelection() {
+        ui.selected = emptySet()
+        selectionMode?.finish()
+        selectionMode = null
+    }
+
+    private fun startSelection() {
+        selectionMode = host.startActionMode(object : ActionMode.Callback {
+            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
+                val menuId = if (sourceType == TYPE_ALBUM) R.menu.cab_tracks_header else R.menu.cab_tracks
+                host.menuInflater.inflate(menuId, menu)
+                for (i in 0 until menu.size()) {
+                    menu.getItem(i).icon?.mutate()?.setTint(Color.WHITE)
+                }
+                return true
+            }
+
+            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
+                menu.findItem(R.id.cab_remove_from_playlist)?.isVisible = sourceType == TYPE_PLAYLIST
+                menu.findItem(R.id.cab_play_next)?.isVisible = shouldShowPlayNext()
+                menu.findItem(R.id.cab_rename)?.isVisible = shouldShowRename()
+                return true
+            }
+
+            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
+                if (ui.selected.isEmpty()) {
+                    return true
+                }
+
+                when (item.itemId) {
+                    R.id.cab_add_to_playlist -> addToPlaylist()
+                    R.id.cab_add_to_queue -> addToQueue()
+                    R.id.cab_properties -> showProperties()
+                    R.id.cab_rename -> rename()
+                    R.id.cab_remove_from_playlist -> removeFromPlaylist()
+                    R.id.cab_delete -> askDelete()
+                    R.id.cab_share -> share()
+                    R.id.cab_select_all -> selectAll()
+                    R.id.cab_play_next -> playNext()
+                }
+                return true
+            }
+
+            override fun onDestroyActionMode(mode: ActionMode) {
+                ui.selected = emptySet()
+                selectionMode = null
+            }
+        })
+    }
+
+    private fun selectedTracks(): List<Track> {
+        return ui.items
+            .filterIsInstance<ArtistItem.TrackEntry>()
+            .filter { entry -> entry.selectionKey()?.let { key -> ui.selected.contains(key) } == true }
+            .map { it.track }
+    }
+
+    private fun shouldShowPlayNext(): Boolean {
+        val tracks = selectedTracks()
+        if (tracks.size != 1) {
+            return false
+        }
+
+        val currentMedia = PlaybackService.currentMediaItem ?: return false
+        return !currentMedia.isSameMedia(tracks.first())
+    }
+
+    private fun shouldShowRename(): Boolean {
+        val tracks = selectedTracks()
+        if (tracks.size != 1) {
+            return false
+        }
+
+        val track = tracks.first()
+        return !track.path.startsWith("content://") && tagHelper.isEditTagSupported(track)
+    }
+
+    private fun selectAll() {
+        ui.selected = ui.items.mapNotNull { it.selectionKey() }.toSet()
+        val selectable = ui.selected.size
+        selectionMode?.title = "$selectable / $selectable"
+        selectionMode?.invalidate()
+    }
+
+    private fun addToQueue() {
+        host.addTracksToQueue(selectedTracks()) { finishSelection() }
+    }
+
+    private fun addToPlaylist() {
+        host.addTracksToPlaylist(selectedTracks()) { finishSelection() }
+    }
+
+    private fun playNext() {
+        selectedTracks().firstOrNull()?.let { track ->
+            host.playNextInQueue(track) { finishSelection() }
+        }
+    }
+
+    private fun share() {
+        val tracks = selectedTracks()
+        ensureBackgroundThread {
+            host.shareFiles(tracks)
+        }
+    }
+
+    private fun showProperties() {
+        val tracks = selectedTracks()
+        if (tracks.isNotEmpty()) {
+            host.showTrackProperties(tracks)
+        }
+    }
+
+    private fun rename() {
+        val track = selectedTracks().firstOrNull() ?: return
+        EditDialog(host, track) { updated ->
+            val index = allTracks.indexOfFirst { it.mediaStoreId == updated.mediaStoreId }
+            if (index != -1) {
+                allTracks[index] = updated
+                rebuildItems()
+            }
+
+            host.refreshQueueAndTracks(updated)
+        }
+    }
+
+    private fun removeFromPlaylist() {
+        val playlist = playlist ?: return
+        val selected = selectedTracks()
+        ensureBackgroundThread {
+            val mediaIds = selected.map { it.mediaStoreId }
+            host.audioHelper.removeTracksFromPlaylist(playlist.id, mediaIds)
+            // this is to make sure these tracks aren't automatically re-added to the 'All tracks' playlist on rescan
+            val removedTrackIds = selected.filter { it.playListId == ALL_TRACKS_PLAYLIST_ID }.map { it.mediaStoreId.toString() }
+            if (removedTrackIds.isNotEmpty()) {
+                val config = host.config
+                config.tracksRemovedFromAllTracksPlaylist = config.tracksRemovedFromAllTracksPlaylist.apply {
+                    addAll(removedTrackIds)
+                }
+            }
+
+            EventBus.getDefault().post(Events.PlaylistsUpdated())
+            host.runOnUiThread {
+                val ids = mediaIds.toSet()
+                allTracks.removeAll { ids.contains(it.mediaStoreId) }
+                rebuildItems()
+            }
+        }
+    }
+
+    private fun askDelete() {
+        ConfirmationDialog(host) {
+            val selected = selectedTracks()
+            ensureBackgroundThread {
+                host.deleteTracks(selected) {
+                    host.runOnUiThread {
+                        val ids = selected.map { it.mediaStoreId }.toSet()
+                        allTracks.removeAll { ids.contains(it.mediaStoreId) }
+                        rebuildItems()
+                    }
+                }
             }
         }
     }
@@ -454,13 +697,13 @@ class TracksPageView(
     }
 
     private fun exportPlaylistTo(outputStream: OutputStream?) {
-        val tracks = getTracksAdapter()?.items
-        if (tracks.isNullOrEmpty()) {
+        val tracks = displayedTracks()
+        if (tracks.isEmpty()) {
             host.toast(org.fossify.commons.R.string.no_entries_for_exporting)
             return
         }
 
-        M3uExporter(host).exportPlaylist(outputStream, tracks) { result ->
+        M3uExporter(host).exportPlaylist(outputStream, ArrayList(tracks)) { result ->
             host.toast(
                 when (result) {
                     ExportResult.EXPORT_OK -> org.fossify.commons.R.string.exporting_successful

@@ -121,7 +121,7 @@ class AlbumsPageView(
         }
 
         when (item) {
-            is ArtistItem.Section -> Unit
+            is ArtistItem.Header, is ArtistItem.Section -> Unit
             is ArtistItem.AlbumEntry -> {
                 host.hideKeyboard()
                 host.openTracksPage(album = item.album)
@@ -329,7 +329,7 @@ class AlbumsPageView(
                             when (item) {
                                 is ArtistItem.TrackEntry -> !trackIds.contains(item.track.mediaStoreId)
                                 is ArtistItem.AlbumEntry -> !albumIds.contains(item.album.id)
-                                is ArtistItem.Section -> true
+                                is ArtistItem.Header, is ArtistItem.Section -> true
                             }
                         }
                         finishSelection()

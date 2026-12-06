@@ -571,8 +571,8 @@
     <string name="ai_player_title">Aiku - Player</string>
     <string name="ai_player_no_glass">Liquid glass is not supported in the player yet.</string>
     <string name="ai_tap_hint">Tap Aiku to hear it talk. It follows your finger.</string>
-    <string name="ap_title">Artist page</string>
-    <string name="ap_note">How the artist page shows its albums and tracks. Open an artist to see your changes.</string>
+    <string name="ap_title">Pages</string>
+    <string name="ap_note">How the artist, album, playlist, folder and genre pages show their lists. Open a page to see your changes.</string>
     <string name="ap_group_anim">Animation</string>
     <string name="ap_group_look">Look</string>
     <string name="ap_anim">Entrance animation</string>
