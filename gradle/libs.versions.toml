@@ -21,6 +21,7 @@ androidx-lifecycleprocess = "2.10.0"
 eventbus = "3.3.1"
 #Room
 lottie = "6.7.1"
+onnxruntime = "1.22.0"
 m3uParser = "1.4.0"
 media = "1.8.0"
 media3 = "1.11.1"
@@ -61,6 +62,7 @@ eventbus = { module = "org.greenrobot:eventbus", version.ref = "eventbus" }
 desugar_jdk_libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugar_jdk_libs" }
 jaudiotagger = { module = "net.jthink:jaudiotagger", version.ref = "jaudiotagger" }
 lottie = { module = "com.airbnb.android:lottie", version.ref = "lottie" }
+onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
 autofittextview = { module = "me.grantland:autofittextview", version.ref = "autofittextview" }
 m3u-parser = { module = "com.github.bjoernpetersen:m3u-parser", version.ref = "m3uParser" }
 [bundles]

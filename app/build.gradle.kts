@@ -38,6 +38,10 @@ android {
         versionName = project.property("VERSION_NAME").toString()
         versionCode = project.property("VERSION_CODE").toString().toInt()
         vectorDrawables.useSupportLibrary = true
+        ndk {
+            // Automix's native analyzer and ONNX Runtime ship for these two phone ABIs only.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
         ksp {
             arg("room.schemaLocation", "$projectDir/schemas")
         }
@@ -109,6 +113,13 @@ android {
         isCoreLibraryDesugaringEnabled = true
     }
 
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     dependenciesInfo {
         includeInApk = false
     }
@@ -165,6 +176,7 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.kyant.backdrop)
     implementation(libs.haze)
+    implementation(libs.onnxruntime.android)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
     implementation(libs.bundles.room)

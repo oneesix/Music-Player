@@ -27,3 +27,9 @@
 -keep public class org.jaudiotagger.** { public protected *; }
 -keepnames class org.jaudiotagger.**
 -dontwarn org.jaudiotagger.**
+
+# Automix: ONNX Runtime calls back into its Java classes from native code, and the analyzer's
+# JNI symbols are tied to these class names.
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**
+-keepclasseswithmembernames class org.fossify.musicplayer.automix.** { native <methods>; }
