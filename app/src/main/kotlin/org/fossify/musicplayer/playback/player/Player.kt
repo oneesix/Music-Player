@@ -34,7 +34,7 @@ internal fun PlaybackService.initializeSessionAndPlayer(
 ) {
     player = initializePlayer(handleAudioFocus, handleAudioBecomingNoisy)
     playerListener = getPlayerListener()
-    crossfader = AutomixCrossfader(this, player)
+    crossfader = AutomixCrossfader(this)
     mediaSession =
         MediaLibraryService.MediaLibrarySession.Builder(this, player, getMediaSessionCallback())
             .setSessionActivity(getSessionActivityIntent())
@@ -48,6 +48,13 @@ internal fun PlaybackService.initializeSessionAndPlayer(
         mediaSession.setCustomLayout(getCustomLayout())
         SimpleEqualizer.setupEqualizer(this@initializeSessionAndPlayer, player)
     }
+}
+
+/** A second deck for the crossfade: it is silent about audio focus until it becomes the active one. */
+internal fun PlaybackService.createStandbyPlayer(): SimpleMusicPlayer {
+    val standby = initializePlayer(handleAudioFocus = false, handleAudioBecomingNoisy = false)
+    standby.setPlaybackSpeed(config.playbackSpeed)
+    return standby
 }
 
 private fun PlaybackService.initializePlayer(

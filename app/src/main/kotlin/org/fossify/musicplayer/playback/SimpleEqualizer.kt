@@ -57,6 +57,14 @@ object SimpleEqualizer {
         }
     }
 
+    /** Makes [copy], an equalizer already on the new deck, the one the settings screen changes. */
+    fun adopt(copy: Equalizer) {
+        if (::instance.isInitialized) {
+            runCatching { instance.release() }
+        }
+        instance = copy
+    }
+
     fun release() {
         if (::instance.isInitialized) {
             instance.release()

@@ -1,5 +1,7 @@
 package org.fossify.musicplayer.playback.player
 
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
@@ -15,6 +17,11 @@ import org.fossify.musicplayer.extensions.shuffledMediaItemsIndices
 import org.fossify.musicplayer.inlines.indexOfFirstOrNull
 
 private const val DEFAULT_SHUFFLE_ORDER_SEED = 42L
+
+private val MUSIC_ATTRIBUTES = AudioAttributes.Builder()
+    .setUsage(C.USAGE_MEDIA)
+    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+    .build()
 
 @UnstableApi
 class SimpleMusicPlayer(private val exoPlayer: ExoPlayer) : ForwardingPlayer(exoPlayer) {
@@ -54,6 +61,20 @@ class SimpleMusicPlayer(private val exoPlayer: ExoPlayer) : ForwardingPlayer(exo
     override fun seekToPreviousMediaItem() = seekToPrevious()
 
     override fun getAudioSessionId() = exoPlayer.audioSessionId
+
+    /**
+     * Only the deck the session uses handles audio focus and "becoming noisy"; the other one stays
+     * quiet about both until the crossfade swaps them.
+     */
+    fun setSessionRole(isActive: Boolean) {
+        exoPlayer.setAudioAttributes(MUSIC_ATTRIBUTES, isActive)
+        exoPlayer.setHandleAudioBecomingNoisy(isActive)
+    }
+
+    /** Stops at the end of the current item instead of moving on, for a deck that is fading out. */
+    fun holdAtEnd() {
+        exoPlayer.pauseAtEndOfMediaItems = true
+    }
 
     fun setSkipSilence(skipSilence: Boolean) {
         exoPlayer.skipSilenceEnabled = skipSilence

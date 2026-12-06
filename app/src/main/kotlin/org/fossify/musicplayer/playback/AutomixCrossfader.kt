@@ -2,24 +2,26 @@
 
 package org.fossify.musicplayer.playback
 
-import android.content.Context
 import android.media.audiofx.Equalizer
 import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
-import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.exoplayer.ExoPlayer
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.musicplayer.automix.AnalysisLog
-import org.fossify.musicplayer.automix.AutomixLive
 import org.fossify.musicplayer.automix.AutomixAnalysisStore
+import org.fossify.musicplayer.automix.AutomixLive
 import org.fossify.musicplayer.automix.AutomixPlanner
 import org.fossify.musicplayer.extensions.config
-import org.fossify.musicplayer.playback.player.AudioOnlyRenderersFactory
+import org.fossify.musicplayer.extensions.currentMediaItems
+import org.fossify.musicplayer.extensions.shuffledMediaItemsIndices
+import org.fossify.musicplayer.playback.player.SimpleMusicPlayer
+import org.fossify.musicplayer.playback.player.createStandbyPlayer
+import org.fossify.musicplayer.playback.player.updatePlaybackState
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -30,41 +32,48 @@ import kotlin.math.sin
 /**
  * Plays an equal-power crossfade between two queue items when Automix is on.
  *
- * The app's own player stays the only player the queue, notification, widgets and sleep timer know.
- * A second, hidden player ("ghost") only ever plays the song that is ending:
+ * Two decks (ExoPlayers) take turns being the session's player, the way BitChord's crossfade
+ * controller works:
  *
- * 1. A few seconds before the leave point, the ghost starts the same song, muted, and is nudged
- *    into step with the real player.
- * 2. At the leave point the ghost becomes audible and the real player jumps to the next song's
- *    entry point (muted). The listener hears one unbroken song, now coming from the ghost.
- * 3. The two are faded against each other, then the ghost is dropped.
+ * 1. Shortly before the leave point the standby deck gets the same queue, positioned on the next
+ *    song's entry point, and buffers silently.
+ * 2. At the leave point the standby starts at volume 0 and the two are faded against each other.
+ *    The ending song never leaves its own deck, so nothing about it is interrupted.
+ * 3. About halfway the roles swap: the media session, the listener, audio focus and the equalizer
+ *    move to the new deck. The old deck keeps fading out, then is released.
  *
- * Anything unexpected (a seek, skip, pause-and-stop, a missing analysis, a ghost that will not sync)
- * ends the blend and leaves the normal gapless playback in charge. All of it runs on the player's
- * own thread.
+ * Anything unexpected (a seek, a skip, a stop, a missing analysis, a deck that will not start)
+ * ends the blend and leaves normal gapless playback in charge. All of it runs on the main thread.
+ * Design after BitChord's CrossfadeController and StableSessionPlayer (Apache-2.0).
  */
-class AutomixCrossfader(context: Context, private val player: Player) {
+class AutomixCrossfader(private val service: PlaybackService) {
 
     private enum class State { IDLE, ARMED, FADING }
 
     private class Entry(val key: String, val plan: AutomixPlanner.Plan?)
 
-    private val app = context.applicationContext
-    private val handler = Handler(player.applicationLooper)
+    private val app = service.applicationContext
+    private val handler = Handler(Looper.getMainLooper())
+
+    /** The deck the session (and so the listener) currently uses. */
+    private val active: SimpleMusicPlayer get() = service.player
 
     private var state = State.IDLE
     private var tickScheduled = false
 
-    // The plan for the current -> next pair, loaded off the player thread.
+    // The plan for the current -> next pair, loaded off the main thread.
     private var entry: Entry? = null
     private var planning = false
     private var lastPlanTry = 0L
     private var blockedKey: String? = null
+    private var blockedBelowMs = 0L
 
-    // What the running blend is working with.
-    private var ghost: ExoPlayer? = null
-    private var ghostEqualizer: Equalizer? = null
-    private var ghostFailed = false
+    // What the running blend works with.
+    private var outgoing: SimpleMusicPlayer? = null
+    private var incoming: SimpleMusicPlayer? = null
+    private var standbyEqualizer: Equalizer? = null
+    private var standbyFailed = false
+    private var swapped = false
     private var key = ""
     private var outgoingId = ""
     private var incomingId = ""
@@ -73,18 +82,17 @@ class AutomixCrossfader(context: Context, private val player: Player) {
     private var enterMs = 0L
     private var armedAt = 0L
     private var baseSpeed = 1f
-    private var lastSyncLogAt = 0L
-    private var lastWatchAt = 0L
-    private var handingOff = false
-    private var handoffStartAt = 0L
-    private var blockedBelowMs = 0L
 
-    private var triggerAt = 0L
+    private var fadeStartAt = 0L
     private var lastTickAt = 0L
+    private var lastWatchAt = 0L
     private var rampStarted = false
     private var progressMs = 0.0
     private var rampMs = 1.0
-    private var incomingStartPosition = 0L
+    private var outPos0 = 0L
+    private var inPos0 = 0L
+
+    private var listened: Player = service.player
 
     private val tickRunnable = Runnable {
         tickScheduled = false
@@ -97,15 +105,15 @@ class AutomixCrossfader(context: Context, private val player: Player) {
     }
 
     init {
-        player.addListener(listener)
+        listened.addListener(listener)
         kick()
     }
 
     fun release() {
         handler.removeCallbacks(tickRunnable)
         tickScheduled = false
-        player.removeListener(listener)
-        if (state != State.IDLE) abort("service closing", block = false) else releaseGhost()
+        listened.removeListener(listener)
+        if (state != State.IDLE) abort("service closing", block = false)
     }
 
     private fun kick() {
@@ -120,7 +128,7 @@ class AutomixCrossfader(context: Context, private val player: Player) {
             if (state != State.IDLE) abort("Automix was turned off", block = false)
             return
         }
-        if (state != State.IDLE && player.playbackState == Player.STATE_IDLE) {
+        if (state != State.IDLE && active.playbackState == Player.STATE_IDLE) {
             abort("playback stopped", block = false)
             return
         }
@@ -129,7 +137,7 @@ class AutomixCrossfader(context: Context, private val player: Player) {
             State.ARMED -> armed()
             State.FADING -> fading()
         }
-        if (state != State.IDLE || player.isPlaying) {
+        if (state != State.IDLE || active.isPlaying) {
             val delay = when (state) {
                 State.FADING -> FADE_TICK_MS
                 State.ARMED -> ARMED_TICK_MS
@@ -143,6 +151,7 @@ class AutomixCrossfader(context: Context, private val player: Player) {
     // ---- Waiting for the leave point ----
 
     private fun idle() {
+        val player = active
         if (!player.isPlaying || player.repeatMode == Player.REPEAT_MODE_ONE) return
         val current = player.currentMediaItem ?: return
         val nextIndex = player.nextMediaItemIndex
@@ -163,7 +172,7 @@ class AutomixCrossfader(context: Context, private val player: Player) {
         if (leave < MIN_LEAVE_MS) return
         val position = player.currentPosition
         if (position < leave - ARM_LEAD_MS || position > leave + 1000L) return
-        arm(current, next, pairKey, found, leave)
+        arm(player, current, next, pairKey, found, leave)
     }
 
     /** The plan for this pair if it is known; otherwise starts loading it and returns null. */
@@ -182,13 +191,13 @@ class AutomixCrossfader(context: Context, private val player: Player) {
             val result = runCatching {
                 val fromSize = AutomixAnalysisStore.fileSize(app, from)
                 val toSize = AutomixAnalysisStore.fileSize(app, to)
-                val outgoing = AutomixAnalysisStore.load(app, from, fromSize)
-                val incoming = AutomixAnalysisStore.load(app, to, toSize)
+                val outgoingAnalysis = AutomixAnalysisStore.load(app, from, fromSize)
+                val incomingAnalysis = AutomixAnalysisStore.load(app, to, toSize)
                 when {
-                    outgoing == null || incoming == null -> null
+                    outgoingAnalysis == null || incomingAnalysis == null -> null
                     // A track analysed only in part has no usable end.
-                    outgoing.analysedSeconds + 1.0 < outgoing.durationSeconds -> null
-                    else -> AutomixPlanner.plainCrossfade(outgoing, incoming)
+                    outgoingAnalysis.analysedSeconds + 1.0 < outgoingAnalysis.durationSeconds -> null
+                    else -> AutomixPlanner.plainCrossfade(outgoingAnalysis, incomingAnalysis)
                 }
             }.getOrNull()
             handler.post {
@@ -200,12 +209,14 @@ class AutomixCrossfader(context: Context, private val player: Player) {
         return null
     }
 
-    // ---- The muted ghost catches up ----
+    // ---- The standby deck gets ready ----
 
-    private fun arm(current: MediaItem, next: MediaItem, pairKey: String, found: AutomixPlanner.Plan, leave: Long) {
-        val extra = runCatching { buildGhost() }.getOrNull()
-        if (extra == null) {
+    @Suppress("DEPRECATION")
+    private fun arm(out: SimpleMusicPlayer, current: MediaItem, next: MediaItem, pairKey: String, found: AutomixPlanner.Plan, leave: Long) {
+        val into = runCatching { service.createStandbyPlayer() }.getOrNull()
+        if (into == null) {
             blockedKey = pairKey
+            blockedBelowMs = leave - ARM_LEAD_MS - 1500L
             return
         }
         key = pairKey
@@ -214,190 +225,148 @@ class AutomixCrossfader(context: Context, private val player: Player) {
         plan = found
         leaveMs = leave
         enterMs = max((found.incomingStartSeconds * 1000).toLong(), 0L)
-        baseSpeed = player.playbackParameters.speed
+        baseSpeed = out.playbackParameters.speed
         armedAt = SystemClock.uptimeMillis()
-        ghostFailed = false
-        ghost = extra
-        extra.volume = 0f
-        extra.setPlaybackSpeed(baseSpeed)
-        extra.setMediaItem(current, player.currentPosition + GHOST_HEAD_START_MS)
-        extra.playWhenReady = true
-        extra.prepare()
-        state = State.ARMED
-        handingOff = false
-        AutomixLive.phase = "armed"
-        AnalysisLog.note("Blend armed: ${current.mediaId} -> ${next.mediaId}, leave at ${leaveMs} ms, enter at ${enterMs} ms")
-    }
-
-    private fun buildGhost(): ExoPlayer {
-        val extra = ExoPlayer.Builder(app, AudioOnlyRenderersFactory(app))
-            .setHandleAudioBecomingNoisy(false)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                false // audio focus belongs to the real player
-            )
-            .build()
-        extra.addListener(object : Player.Listener {
+        standbyFailed = false
+        swapped = false
+        outgoing = out
+        incoming = into
+        into.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                ghostFailed = true
+                standbyFailed = true
             }
         })
-        ghostEqualizer = SimpleEqualizer.mirrorTo(extra.audioSessionId)
-        return extra
+        into.volume = 0f
+        into.setPlaybackSpeed(baseSpeed)
+        into.repeatMode = out.repeatMode
+        into.setMediaItems(out.currentMediaItems, out.nextMediaItemIndex, enterMs)
+        into.shuffleModeEnabled = out.shuffleModeEnabled
+        if (out.shuffleModeEnabled) {
+            into.setShuffleIndices(out.shuffledMediaItemsIndices.toIntArray())
+        }
+        into.playWhenReady = false
+        into.prepare()
+        standbyEqualizer = SimpleEqualizer.mirrorTo(into.audioSessionId)
+        state = State.ARMED
+        AutomixLive.phase = "armed"
+        AnalysisLog.note("Blend armed: ${current.mediaId} -> ${next.mediaId}, leave at $leaveMs ms, enter at $enterMs ms")
     }
 
     private fun armed() {
-        val extra = ghost ?: return abort("no second player", block = true)
-        if (player.currentMediaItem?.mediaId != outgoingId) return abort("the song changed", block = false)
-        if (ghostFailed) return abort("the second player failed", block = true)
-        // Keep the ghost's play state in step with the real player (pause, buffering, focus loss).
-        extra.playWhenReady = player.playWhenReady
-        if (!player.isPlaying) return
+        val into = incoming ?: return abort("no second deck", block = true)
+        val out = active
+        if (out.currentMediaItem?.mediaId != outgoingId) return abort("the song changed", block = false)
+        if (standbyFailed) return abort("the second deck failed", block = true)
+        if (!out.isPlaying) return
 
-        val position = player.currentPosition
+        val position = out.currentPosition
         if (position < leaveMs - ARM_LEAD_MS - 1500L) return abort("seeked back", block = false)
-        if (position > leaveMs + SYNC_GRACE_MS + 500L) return abort("missed the leave point", block = true)
-        if (extra.playbackState != Player.STATE_READY || !extra.isPlaying) {
-            if (SystemClock.uptimeMillis() - armedAt > GHOST_READY_TIMEOUT_MS) {
-                abort("the second player was not ready in time", block = true)
+        if (position > leaveMs + 2500L) return abort("missed the leave point", block = true)
+        if (into.playbackState != Player.STATE_READY) {
+            if (SystemClock.uptimeMillis() - armedAt > READY_TIMEOUT_MS) {
+                abort("the second deck was not ready in time", block = true)
             }
             return
         }
-
-        // The ghost is muted, so it can be sped up or slowed down a little to creep into step.
-        val delta = extra.currentPosition - position
-        val trim = if (abs(delta) <= 6) 0.0 else (-delta / 1000.0 * 1.6).coerceIn(-0.25, 0.25)
-        val speed = (baseSpeed * (1 + trim)).toFloat()
-        if (abs(speed - extra.playbackParameters.speed) > 0.01f) extra.setPlaybackSpeed(speed)
-        val now = SystemClock.uptimeMillis()
-        if (now - lastSyncLogAt >= SYNC_LOG_MS) {
-            lastSyncLogAt = now
-            AnalysisLog.note("Blend sync: second player ${delta} ms off, speed %.3f, %d ms to the leave point".format(speed, leaveMs - position))
-        }
-
-        if (position >= leaveMs) {
-            if (abs(delta) <= SYNC_TOLERANCE_MS) {
-                trigger(extra, delta)
-            } else if (position > leaveMs + SYNC_GRACE_MS) {
-                abort("the second player was ${delta} ms out of step", block = true)
-            }
-        }
+        if (position >= leaveMs) startFade(into)
     }
 
     // ---- The blend ----
 
-    private fun trigger(extra: ExoPlayer, delta: Long) {
-        val nextIndex = player.nextMediaItemIndex
-        if (nextIndex == C.INDEX_UNSET || player.getMediaItemAt(nextIndex).mediaId != incomingId) {
-            return abort("the next song changed", block = false)
-        }
-        // First a short hand-off: both players play the same song in step while the ghost fades in and
-        // the real player fades out, so there is never a moment with nothing playing. The speed the
-        // ghost was nudged to is left alone, because changing it while audible can glitch.
+    private fun startFade(into: SimpleMusicPlayer) {
+        into.volume = 0f
+        into.playWhenReady = true
         state = State.FADING
-        handingOff = true
-        handoffStartAt = SystemClock.uptimeMillis()
-        lastTickAt = handoffStartAt
+        fadeStartAt = SystemClock.uptimeMillis()
+        lastTickAt = fadeStartAt
+        rampStarted = false
+        progressMs = 0.0
         AutomixLive.phase = "fading"
         AutomixLive.outgoing = 1f
         AutomixLive.incoming = 0f
         AutomixLive.started++
-        AnalysisLog.note("Blend started: hand-off to the second player (ghost ${delta} ms off, speed %.3f)".format(extra.playbackParameters.speed))
-        watch(extra, "hand-off")
-    }
-
-    private fun handOff(extra: ExoPlayer) {
-        if (player.currentMediaItem?.mediaId != outgoingId) return abort("the song changed", block = false)
-        extra.playWhenReady = player.playWhenReady
-        if (!player.playWhenReady) {
-            handoffStartAt += FADE_TICK_MS
-            return
-        }
-        val g = ((SystemClock.uptimeMillis() - handoffStartAt).toFloat() / HANDOFF_MS).coerceIn(0f, 1f)
-        extra.volume = g
-        player.volume = 1f - g
-        watch(extra, "hand-off")
-        if (g < 1f) return
-        val nextIndex = player.nextMediaItemIndex
-        if (nextIndex == C.INDEX_UNSET || player.getMediaItemAt(nextIndex).mediaId != incomingId) {
-            return abort("the next song changed", block = false)
-        }
-        player.volume = 0f
-        player.seekTo(nextIndex, enterMs)
-        handingOff = false
-        triggerAt = SystemClock.uptimeMillis()
-        lastTickAt = triggerAt
-        rampStarted = false
-        progressMs = 0.0
-        AnalysisLog.note("Blend: new song started at ${player.currentPosition} ms")
-    }
-
-    /** Writes what both players are doing to the log, a few times a second, around the switch. */
-    private fun watch(extra: ExoPlayer, label: String) {
-        val now = SystemClock.uptimeMillis()
-        if (now - lastWatchAt < WATCH_EVERY_MS) return
-        lastWatchAt = now
-        AnalysisLog.note(
-            "Blend watch ($label): ghost state ${extra.playbackState} playing ${extra.isPlaying} pos ${extra.currentPosition} vol %.2f".format(extra.volume) +
-                " | main state ${player.playbackState} playing ${player.isPlaying} pos ${player.currentPosition} vol %.2f".format(player.volume)
-        )
+        AnalysisLog.note("Blend started: second deck starts the new song at $enterMs ms, old song at ${active.currentPosition} ms")
     }
 
     private fun fading() {
-        val extra = ghost ?: return abort("no second player", block = false)
-        if (handingOff) return handOff(extra)
-        if (player.currentMediaItem?.mediaId != incomingId) return abort("the song changed during the blend", block = false)
+        val out = outgoing ?: return abort("lost the old deck", block = false)
+        val into = incoming ?: return abort("lost the new deck", block = false)
+        val master = active
+        val other = if (swapped) out else into
+        val expectedId = if (swapped) incomingId else outgoingId
+        if (master.currentMediaItem?.mediaId != expectedId) return abort("the song changed during the blend", block = false)
         val now = SystemClock.uptimeMillis()
         val dt = now - lastTickAt
         lastTickAt = now
-        if (now - triggerAt < WATCH_MS) watch(extra, "+${now - triggerAt} ms")
-        extra.playWhenReady = player.playWhenReady
-        if (!player.playWhenReady) return
+        other.playWhenReady = master.playWhenReady
+        if (now - fadeStartAt < WATCH_MS) watch(out, into, now)
+        if (!master.playWhenReady) return
 
         if (!rampStarted) {
-            if (player.playbackState == Player.STATE_READY && player.isPlaying) {
+            if (into.playbackState == Player.STATE_READY && into.isPlaying) {
                 rampStarted = true
-                incomingStartPosition = player.currentPosition
+                outPos0 = out.currentPosition
+                inPos0 = into.currentPosition
                 val speed = max(baseSpeed, 0.1f)
                 val overlapWall = (plan?.overlapSeconds ?: 0.0) * 1000 / speed
-                var ramp = max(overlapWall - (now - triggerAt), MIN_RAMP_MS)
-                val ghostDuration = extra.duration
-                if (ghostDuration != C.TIME_UNSET) {
-                    val left = (ghostDuration - extra.currentPosition) / speed
-                    ramp = min(ramp, max(left - 100.0, 500.0))
+                var ramp = max(overlapWall - (now - fadeStartAt), MIN_RAMP_MS)
+                val outDuration = out.duration
+                if (outDuration != C.TIME_UNSET) {
+                    val left = (outDuration - out.currentPosition) / speed
+                    ramp = min(ramp, max(left - 150.0, 500.0))
                 }
                 rampMs = ramp
             } else {
-                if (now - triggerAt > INCOMING_START_TIMEOUT_MS) abort("the next song did not start", block = true)
+                if (now - fadeStartAt > INCOMING_START_TIMEOUT_MS) abort("the new song did not start", block = true)
                 return
             }
         }
 
-        if (player.isPlaying) progressMs += dt
-        val expected = incomingStartPosition + progressMs * baseSpeed
-        if (abs(player.currentPosition - expected) > POSITION_TOLERANCE_MS) {
+        if (master.isPlaying) progressMs += dt
+        val expected = (if (swapped) inPos0 else outPos0) + progressMs * baseSpeed
+        if (abs(master.currentPosition - expected) > POSITION_TOLERANCE_MS) {
             return abort("seek during the blend", block = false)
         }
 
         val p = (progressMs / rampMs).coerceIn(0.0, 1.0)
-        extra.volume = cos(p * PI / 2).toFloat()
-        player.volume = sin(p * PI / 2).toFloat()
-        AutomixLive.outgoing = extra.volume
-        AutomixLive.incoming = player.volume
-        val ghostDone = extra.playbackState == Player.STATE_ENDED || ghostFailed
-        if (p >= 1.0 || ghostDone) finish()
+        out.volume = cos(p * PI / 2).toFloat()
+        into.volume = sin(p * PI / 2).toFloat()
+        AutomixLive.outgoing = out.volume
+        AutomixLive.incoming = into.volume
+        if (!swapped && p >= SWAP_AT) swapRoles()
+        if (p >= 1.0 || out.playbackState == Player.STATE_ENDED) finish()
+    }
+
+    /** The new deck becomes the one the session, the listener, audio focus and the equalizer use. */
+    private fun swapRoles() {
+        val old = outgoing ?: return
+        val new = incoming ?: return
+        old.removeListener(service.playerListener)
+        listened.removeListener(listener)
+        new.setSessionRole(true)
+        old.setSessionRole(false)
+        old.holdAtEnd()
+        service.player = new
+        service.mediaSession.setPlayer(new)
+        new.addListener(service.playerListener)
+        new.addListener(listener)
+        listened = new
+        val copy = standbyEqualizer
+        standbyEqualizer = null
+        if (copy != null) SimpleEqualizer.adopt(copy) else SimpleEqualizer.setupEqualizer(app, new)
+        swapped = true
+        AnalysisLog.note("Blend: roles swapped, the new song is now the session's player")
+        service.updatePlaybackState()
     }
 
     private fun finish() {
-        player.volume = 1f
-        releaseGhost()
-        state = State.IDLE
+        if (!swapped) swapRoles()
+        incoming?.volume = 1f
+        runCatching { outgoing?.release() }
+        clearBlend()
+        blockedKey = null
         AutomixLive.finished++
         AutomixLive.phase = "idle"
-        blockedKey = null
         AnalysisLog.note("Blend finished")
     }
 
@@ -406,35 +375,46 @@ class AutomixCrossfader(context: Context, private val player: Player) {
         if (state == State.FADING) AutomixLive.cancelled++
         AutomixLive.lastCancel = reason
         AutomixLive.phase = "idle"
-        player.volume = 1f
-        releaseGhost()
-        state = State.IDLE
+        if (swapped) {
+            // The new deck is the session's player now; the old one is only fading out.
+            runCatching { outgoing?.release() }
+            incoming?.volume = 1f
+        } else {
+            runCatching { incoming?.release() }
+            runCatching { standbyEqualizer?.release() }
+            outgoing?.volume = 1f
+        }
+        clearBlend()
         if (block) {
             blockedKey = key
             blockedBelowMs = leaveMs - ARM_LEAD_MS - 1500L
         }
     }
 
-    private fun releaseGhost() {
-        runCatching { ghostEqualizer?.release() }
-        ghostEqualizer = null
-        runCatching { ghost?.release() }
-        ghost = null
+    private fun clearBlend() {
+        standbyEqualizer = null
+        outgoing = null
+        incoming = null
+        swapped = false
+        state = State.IDLE
+    }
+
+    /** Writes what both decks are doing to the log, a few times a second, around the start. */
+    private fun watch(out: Player, into: Player, now: Long) {
+        if (now - lastWatchAt < WATCH_EVERY_MS) return
+        lastWatchAt = now
+        AnalysisLog.note(
+            "Blend watch +${now - fadeStartAt} ms: old deck state ${out.playbackState} playing ${out.isPlaying} pos ${out.currentPosition} vol %.2f".format(out.volume) +
+                " | new deck state ${into.playbackState} playing ${into.isPlaying} pos ${into.currentPosition} vol %.2f".format(into.volume)
+        )
     }
 
     private companion object {
         const val IDLE_TICK_MS = 250L
         const val ARMED_TICK_MS = 50L
         const val FADE_TICK_MS = 40L
-        const val ARM_LEAD_MS = 8000L
-        const val GHOST_HEAD_START_MS = 300L
-        const val GHOST_READY_TIMEOUT_MS = 4000L
-        const val SYNC_TOLERANCE_MS = 50L
-        const val SYNC_GRACE_MS = 2000L
-        const val SYNC_LOG_MS = 1000L
-        const val HANDOFF_MS = 250L
-        const val WATCH_MS = 1500L
-        const val WATCH_EVERY_MS = 150L
+        const val ARM_LEAD_MS = 6000L
+        const val READY_TIMEOUT_MS = 5000L
         const val INCOMING_START_TIMEOUT_MS = 2500L
         const val POSITION_TOLERANCE_MS = 1200.0
         const val PLAN_RETRY_MS = 4000L
@@ -442,5 +422,8 @@ class AutomixCrossfader(context: Context, private val player: Player) {
         const val MIN_OVERLAP_MS = 1000L
         const val MIN_LEAVE_MS = 2000L
         const val MIN_RAMP_MS = 1000.0
+        const val SWAP_AT = 0.5
+        const val WATCH_MS = 1500L
+        const val WATCH_EVERY_MS = 150L
     }
 }
