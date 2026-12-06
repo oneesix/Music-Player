@@ -315,7 +315,7 @@ object WindowAnimLog {
         val s = WindowAnimStyle.from(context)
         val out = StringBuilder()
         out.append("Window animation debug\n")
-        out.append("Code version: stage 3 (smooth pop-ups)\n")
+        out.append("Code version: stage 3 (smooth pop-ups) + auto test\n")
         out.append("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
         out.append("Settings: enabled=${s.enabled}, blur=${s.blurOn}, keepCorners=${s.keepCorners}, backdrop=${s.backdrop}\n")
         out.append("Open ${s.openMs}ms ${s.openCurve.joinToString(",")} | Close ${s.closeMs}ms ${s.closeCurve.joinToString(",")} | Pop-up ${s.popupMs}ms\n")
@@ -501,6 +501,7 @@ class WindowTransition(
 
     /** p is 0 when the front window is away on the right and 1 when it is fully open. */
     private fun update(p: Float) {
+        AnimProbe.add(if (opening) "PLAYER open" else "PLAYER close", p)
         val q = p.coerceAtLeast(0f)
         val full = p.coerceIn(0f, 1f)
 
@@ -633,6 +634,7 @@ fun Dialog.applyPopupAnimation(activity: Activity) {
     open.interpolator = LinearInterpolator()
     open.addUpdateListener {
         val p = interpolator.getInterpolation(it.animatedValue as Float)
+        AnimProbe.add("POPUP open", p)
         val q = p.coerceIn(0f, 1f)
         val scale = s.popupSize + (1f - s.popupSize) * p.coerceAtLeast(0f)
         decor.scaleX = scale
@@ -655,7 +657,10 @@ fun Dialog.applyPopupAnimation(activity: Activity) {
             val close = ValueAnimator.ofFloat(shown, 0f)
             close.duration = s.popupMs
             close.interpolator = WindowAnim.interpolator(s.closeCurve)
-            close.addUpdateListener { showBackground(it.animatedValue as Float) }
+            close.addUpdateListener {
+                AnimProbe.add("POPUP close", it.animatedValue as Float)
+                showBackground(it.animatedValue as Float)
+            }
             close.addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     content?.removeView(scrim)

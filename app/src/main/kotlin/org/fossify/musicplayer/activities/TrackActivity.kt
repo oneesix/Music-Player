@@ -27,6 +27,7 @@ import android.app.Activity
 import androidx.lifecycle.Lifecycle
 import org.fossify.musicplayer.helpers.WindowAnim
 import org.fossify.musicplayer.helpers.PlayerSnapshot
+import org.fossify.musicplayer.helpers.AnimTest
 import org.fossify.musicplayer.helpers.WindowAnimLog
 import org.fossify.musicplayer.helpers.WindowAnimStyle
 import org.fossify.musicplayer.helpers.WindowTransition
@@ -256,6 +257,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AnimTest.player = java.lang.ref.WeakReference(this)
         setContentView(binding.root)
         if (savedInstanceState == null) {
             startOpenAnimation()

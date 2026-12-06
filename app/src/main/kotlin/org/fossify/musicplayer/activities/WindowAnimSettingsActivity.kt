@@ -3,6 +3,7 @@ package org.fossify.musicplayer.activities
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -27,6 +28,7 @@ import org.fossify.musicplayer.databinding.ActivityWindowAnimSettingsBinding
 import org.fossify.musicplayer.databinding.ItemBarSectionBinding
 import org.fossify.musicplayer.databinding.ItemBarSettingBinding
 import org.fossify.musicplayer.extensions.config
+import org.fossify.musicplayer.helpers.AnimTest
 import org.fossify.musicplayer.helpers.GlassSetting
 import org.fossify.musicplayer.helpers.WindowAnim
 import org.fossify.musicplayer.helpers.WindowAnimLog
@@ -153,6 +155,23 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
             }
         }
         holder.addView(clearDebug)
+
+        val autoTest = Button(this).apply {
+            text = "Run auto test (page, pop-up, player)"
+            setOnClickListener {
+                AnimTest.requested = true
+                android.widget.Toast.makeText(
+                    this@WindowAnimSettingsActivity,
+                    "Going to the library. The test starts by itself and copies the result when it ends.",
+                    android.widget.Toast.LENGTH_LONG
+                ).show()
+                startActivity(
+                    Intent(this@WindowAnimSettingsActivity, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                )
+            }
+        }
+        holder.addView(autoTest)
 
         updateTextColors(holder)
     }

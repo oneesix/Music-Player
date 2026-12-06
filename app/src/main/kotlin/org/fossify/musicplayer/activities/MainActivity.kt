@@ -117,6 +117,10 @@ class MainActivity : SimpleMusicActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (AnimTest.requested) {
+            AnimTest.start(this)
+        }
+
         handleNotificationIntent(intent)
         handleNavIntent(intent)
         if (storedShowTabs != config.showTabs) {
@@ -906,6 +910,14 @@ class MainActivity : SimpleMusicActivity() {
 
     fun openAlbumsPage(artist: Artist) {
         pushSubPage(AlbumsPageView(this, artist))
+    }
+
+    /** The slide value of the top page (0 to 1), for the automatic animation test. */
+    fun animTestPageProgress(): Float = pageStack.entries.lastOrNull()?.progress?.value ?: 0f
+
+    /** Does what the back button does, for the automatic animation test. */
+    fun animTestGoBack() {
+        onBackPressedCompat()
     }
 
     /** Called by a page when its state changes in a way the bars should show (for example search). */
