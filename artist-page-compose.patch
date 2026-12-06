@@ -1,0 +1,1189 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 3bd485f..5cc2731 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -129,6 +129,13 @@
+             android:label="@string/wa_title"
+             android:parentActivityName=".activities.SettingsActivity" />
+ 
++        <activity
++            android:name=".activities.ArtistPageSettingsActivity"
++            android:configChanges="orientation"
++            android:exported="false"
++            android:label="@string/ap_title"
++            android:parentActivityName=".activities.SettingsActivity" />
++
+         <activity
+             android:name=".activities.HazeSettingsActivity"
+             android:configChanges="orientation"
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/ArtistPageSettingsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/ArtistPageSettingsActivity.kt
+new file mode 100644
+index 0000000..9a0246d
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/ArtistPageSettingsActivity.kt
+@@ -0,0 +1,111 @@
++package org.fossify.musicplayer.activities
++
++import android.os.Bundle
++import android.view.View
++import android.widget.Button
++import android.widget.SeekBar
++import android.widget.Switch
++import android.widget.TextView
++import org.fossify.commons.extensions.getProperPrimaryColor
++import org.fossify.commons.extensions.getProperTextColor
++import org.fossify.commons.extensions.updateTextColors
++import org.fossify.commons.extensions.viewBinding
++import org.fossify.commons.helpers.NavigationIcon
++import org.fossify.musicplayer.R
++import org.fossify.musicplayer.databinding.ActivityArtistPageSettingsBinding
++import org.fossify.musicplayer.databinding.ItemBarSectionBinding
++import org.fossify.musicplayer.databinding.ItemBarSettingBinding
++import org.fossify.musicplayer.extensions.config
++import org.fossify.musicplayer.helpers.ArtistPage
++import org.fossify.musicplayer.helpers.GlassSetting
++
++class ArtistPageSettingsActivity : SimpleControllerActivity() {
++
++    private val binding by viewBinding(ActivityArtistPageSettingsBinding::inflate)
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        setContentView(binding.root)
++
++        setupEdgeToEdge(padBottomSystem = listOf(binding.apSettingsScrollview))
++        setupMaterialScrollListener(binding.apSettingsScrollview, binding.apSettingsAppbar)
++        buildRows()
++    }
++
++    override fun onResume() {
++        super.onResume()
++        setupTopAppBar(binding.apSettingsAppbar, NavigationIcon.Arrow)
++    }
++
++    private fun addSection(labelRes: Int) {
++        val section = ItemBarSectionBinding.inflate(layoutInflater, binding.apSettingsHolder, false)
++        section.barSectionLabel.setText(labelRes)
++        section.barSectionLabel.setTextColor(getProperPrimaryColor())
++        binding.apSettingsHolder.addView(section.root)
++    }
++
++    private fun buildRows() {
++        val holder = binding.apSettingsHolder
++        holder.removeAllViews()
++        val pad = (16 * resources.displayMetrics.density).toInt()
++
++        holder.addView(TextView(this).apply {
++            setText(R.string.ap_note)
++            setTextColor(getProperTextColor())
++            alpha = 0.7f
++            setPadding(pad, pad / 2, pad, pad / 2)
++        })
++
++        var lastGroup = 0
++        ArtistPage.settings.forEach { setting ->
++            if (setting.group != lastGroup) {
++                lastGroup = setting.group
++                addSection(setting.group)
++            }
++            holder.addView(if (setting.type == GlassSetting.SWITCH) buildSwitch(setting, pad) else buildSlider(setting))
++        }
++
++        holder.addView(Button(this).apply {
++            setText(R.string.bb_reset_default)
++            setOnClickListener {
++                config.resetArtistPageValues()
++                buildRows()
++            }
++        })
++
++        updateTextColors(holder)
++    }
++
++    private fun buildSwitch(setting: GlassSetting, pad: Int): View {
++        return Switch(this).apply {
++            setText(setting.label)
++            setTextColor(getProperTextColor())
++            isChecked = config.getArtistPageValue(setting.key, setting.def) == 1
++            setPadding(pad, pad / 2, pad, pad / 2)
++            setOnCheckedChangeListener { _, checked ->
++                config.setArtistPageValue(setting.key, if (checked) 1 else 0)
++            }
++        }
++    }
++
++    private fun buildSlider(setting: GlassSetting): View {
++        val row = ItemBarSettingBinding.inflate(layoutInflater, binding.apSettingsHolder, false)
++        row.barSettingLabel.setText(setting.label)
++        val current = config.getArtistPageValue(setting.key, setting.def).coerceIn(setting.min, setting.max)
++        row.barSettingValue.text = "$current${setting.unit}"
++        row.barSettingSeekbar.max = setting.max - setting.min
++        row.barSettingSeekbar.progress = current - setting.min
++        row.barSettingSeekbar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
++            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
++                val value = progress + setting.min
++                config.setArtistPageValue(setting.key, value)
++                row.barSettingValue.text = "$value${setting.unit}"
++            }
++
++            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
++
++            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
++        })
++        return row.root
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt
+index d8ed107..4196e95 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt
+@@ -49,6 +49,7 @@ class SettingsActivity : SimpleControllerActivity() {
+         setupLiquidGlass()
+         setupHazeBlur()
+         setupWindowAnimation()
++        setupArtistPage()
+         setupAiku()
+         setupAikuSpace()
+         setupAutomix()
+@@ -225,6 +226,12 @@ class SettingsActivity : SimpleControllerActivity() {
+         }
+     }
+ 
++    private fun setupArtistPage() {
++        binding.settingsArtistPageHolder.setOnClickListener {
++            startActivity(Intent(this, ArtistPageSettingsActivity::class.java))
++        }
++    }
++
+     private fun setupAiku() {
+         binding.settingsAikuHolder.setOnClickListener {
+             startActivity(Intent(this, AikuSettingsActivity::class.java))
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/ArtistPage.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/ArtistPage.kt
+new file mode 100644
+index 0000000..60ff023
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/ArtistPage.kt
+@@ -0,0 +1,60 @@
++package org.fossify.musicplayer.helpers
++
++import android.content.Context
++import org.fossify.musicplayer.R
++import org.fossify.musicplayer.extensions.config
++
++/** Settings of the artist page (Settings - Appearance - Artist page). Stored as "artistpage_<key>". */
++object ArtistPage {
++    const val KEY_ANIM = "anim"
++    const val KEY_PRESS = "press"
++    const val KEY_DELAY_MS = "delay_ms"
++    const val KEY_ENTER_MS = "enter_ms"
++    const val KEY_STAGGER_MS = "stagger_ms"
++    const val KEY_RISE = "rise"
++    const val KEY_CORNERS = "corners"
++
++    val settings = listOf(
++        GlassSetting(KEY_ANIM, R.string.ap_anim, 0, 1, 1, "", R.string.ap_group_anim, GlassSetting.SWITCH),
++        GlassSetting(KEY_PRESS, R.string.ap_press, 0, 1, 1, "", R.string.ap_group_anim, GlassSetting.SWITCH),
++        GlassSetting(KEY_DELAY_MS, R.string.ap_delay, 0, 600, 150, "ms", R.string.ap_group_anim),
++        GlassSetting(KEY_ENTER_MS, R.string.ap_enter, 0, 1200, 420, "ms", R.string.ap_group_anim),
++        GlassSetting(KEY_STAGGER_MS, R.string.ap_stagger, 0, 100, 28, "ms", R.string.ap_group_anim),
++        GlassSetting(KEY_RISE, R.string.ap_rise, 0, 60, 22, "dp", R.string.ap_group_anim),
++        GlassSetting(KEY_CORNERS, R.string.ap_corners, 0, 26, 10, "dp", R.string.ap_group_look),
++    )
++
++    fun setting(key: String) = settings.first { it.key == key }
++}
++
++class ArtistPageStyle(
++    val animate: Boolean,
++    val press: Boolean,
++    val delayMs: Int,
++    val enterMs: Int,
++    val staggerMs: Int,
++    val riseDp: Int,
++    val cornersDp: Int,
++) {
++    /** How long the entrance of the first items lasts, with a little extra. */
++    val totalMs: Long
++        get() = delayMs + enterMs + staggerMs * 12L + 150L
++
++    companion object {
++        val DEFAULT = ArtistPageStyle(true, true, 150, 420, 28, 22, 10)
++
++        fun from(context: Context): ArtistPageStyle {
++            val config = context.config
++            fun int(key: String) = config.getArtistPageValue(key, ArtistPage.setting(key).def)
++            return ArtistPageStyle(
++                animate = int(ArtistPage.KEY_ANIM) == 1,
++                press = int(ArtistPage.KEY_PRESS) == 1,
++                delayMs = int(ArtistPage.KEY_DELAY_MS),
++                enterMs = int(ArtistPage.KEY_ENTER_MS),
++                staggerMs = int(ArtistPage.KEY_STAGGER_MS),
++                riseDp = int(ArtistPage.KEY_RISE),
++                cornersDp = int(ArtistPage.KEY_CORNERS),
++            )
++        }
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+index cdaee4c..c773e97 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+@@ -257,6 +257,18 @@ class Config(context: Context) : BaseConfig(context) {
+         editor.apply()
+     }
+ 
++    fun getArtistPageValue(key: String, default: Int) = prefs.getInt("artistpage_$key", default)
++
++    fun setArtistPageValue(key: String, value: Int) {
++        prefs.edit().putInt("artistpage_$key", value).apply()
++    }
++
++    fun resetArtistPageValues() {
++        val editor = prefs.edit()
++        prefs.all.keys.filter { it.startsWith("artistpage_") }.forEach { editor.remove(it) }
++        editor.apply()
++    }
++
+     fun resetHazeValues() {
+         val editor = prefs.edit()
+         HazeBlur.settings.forEach { editor.remove("haze_bottom_${it.key}") }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt
+index 2c1c400..ed02338 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt
+@@ -1,30 +1,47 @@
+ package org.fossify.musicplayer.views
+ 
+-import android.view.LayoutInflater
++import android.graphics.Color
++import android.view.ActionMode
++import android.view.Menu
++import android.view.MenuItem
+ import android.view.View
++import android.view.ViewGroup
++import android.widget.RelativeLayout
++import androidx.compose.ui.platform.ComposeView
++import org.fossify.commons.dialogs.ConfirmationDialog
+ import org.fossify.commons.dialogs.PermissionRequiredDialog
+ import org.fossify.commons.extensions.*
+ import org.fossify.commons.helpers.ensureBackgroundThread
+ import org.fossify.musicplayer.R
+ import org.fossify.musicplayer.activities.MainActivity
+-import org.fossify.musicplayer.adapters.AlbumsTracksAdapter
+-import org.fossify.musicplayer.databinding.ViewAlbumsPageBinding
++import org.fossify.musicplayer.dialogs.EditDialog
+ import org.fossify.musicplayer.extensions.audioHelper
++import org.fossify.musicplayer.extensions.config
++import org.fossify.musicplayer.extensions.isSameMedia
++import org.fossify.musicplayer.extensions.shareFiles
++import org.fossify.musicplayer.extensions.showTrackProperties
++import org.fossify.musicplayer.extensions.addTracksToPlaylist
++import org.fossify.musicplayer.helpers.ArtistPageStyle
+ import org.fossify.musicplayer.helpers.BarStyle
++import org.fossify.musicplayer.helpers.TagHelper
+ import org.fossify.musicplayer.helpers.commonBarMenuItems
+ import org.fossify.musicplayer.helpers.showBarMenu
+ import org.fossify.musicplayer.models.*
++import org.fossify.musicplayer.playback.PlaybackService
+ 
+ // Artists -> Albums -> Tracks (the albums and tracks of one artist)
++// The list is drawn with Compose (see ArtistScreen). This class keeps the data and the selection.
+ class AlbumsPageView(
+     private val host: MainActivity,
+     private val artist: Artist,
+ ) : SubPageView(host) {
+ 
+-    private val binding = ViewAlbumsPageBinding.inflate(LayoutInflater.from(host), this)
+-    private var topInset = 0
+-    private var bottomInset = 0
++    private val ui = ArtistUiState()
+     private var trackCount: Int? = null
++    private var selectionMode: ActionMode? = null
++    private var contentReady = false
++    private var readyCallback: (() -> Unit)? = null
++    private val tagHelper by lazy { TagHelper(host) }
+ 
+     override val title: String
+         get() = artist.title
+@@ -34,12 +51,22 @@ class AlbumsPageView(
+ 
+     init {
+         setBackgroundColor(host.getProperBackgroundColor())
+-        binding.albumsFastscroller.updateColors(host.getProperPrimaryColor())
++        updateStyle()
++        val compose = ComposeView(host)
++        compose.setContent {
++            ArtistScreen(ui, ::onItemClick, ::onItemLongClick)
++        }
++        addView(compose, RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+         loadItems()
+     }
+ 
+-    private var contentReady = false
+-    private var readyCallback: (() -> Unit)? = null
++    private fun updateStyle() {
++        ui.textColor = host.getProperTextColor()
++        ui.primaryColor = host.getProperPrimaryColor()
++        ui.useSecondTextColor = host.config.useSecondTextColor
++        ui.secondTextColor = host.config.secondTextColor
++        ui.style = ArtistPageStyle.from(host)
++    }
+ 
+     override fun whenContentReady(onReady: () -> Unit) {
+         if (contentReady) {
+@@ -58,10 +85,9 @@ class AlbumsPageView(
+     private fun loadItems() {
+         ensureBackgroundThread {
+             val albums = host.audioHelper.getArtistAlbums(artist.id)
+-            val listItems = ArrayList<ListItem>()
+-            val albumsSectionLabel = resources.getQuantityString(R.plurals.albums_plural, albums.size, albums.size)
+-            listItems.add(AlbumSection(albumsSectionLabel))
+-            listItems.addAll(albums)
++            val items = ArrayList<ArtistItem>()
++            items.add(ArtistItem.Section(resources.getQuantityString(R.plurals.albums_plural, albums.size, albums.size)))
++            albums.forEach { items.add(ArtistItem.AlbumEntry(it)) }
+ 
+             val albumTracks = host.audioHelper.getAlbumTracks(albums)
+             val trackFullDuration = albumTracks.sumOf { it.duration }
+@@ -69,32 +95,246 @@ class AlbumsPageView(
+ 
+             var tracksSectionLabel = resources.getQuantityString(R.plurals.tracks_plural, albumTracks.size, albumTracks.size)
+             tracksSectionLabel += " • ${trackFullDuration.getFormattedDuration(true)}"
+-            listItems.add(AlbumSection(tracksSectionLabel))
+-            listItems.addAll(albumTracks)
++            items.add(ArtistItem.Section(tracksSectionLabel))
++            albumTracks.forEach { items.add(ArtistItem.TrackEntry(it)) }
+ 
+             host.runOnUiThread {
+-                AlbumsTracksAdapter(host, listItems, binding.albumsList) {
+-                    host.hideKeyboard()
+-                    if (it is Album) {
+-                        host.openTracksPage(album = it)
+-                    } else {
+-                        host.handleNotificationPermission { granted ->
+-                            if (granted) {
+-                                val startIndex = albumTracks.indexOf(it as Track)
+-                                host.prepareAndPlay(albumTracks, startIndex)
+-                            } else {
+-                                PermissionRequiredDialog(
+-                                    host,
+-                                    org.fossify.commons.R.string.allow_notifications_music_player,
+-                                    { host.openNotificationSettings() }
+-                                )
++                showItems(items)
++            }
++        }
++    }
++
++    private fun showItems(items: List<ArtistItem>) {
++        val style = ui.style
++        if (style.animate && items.size > 1 && host.areSystemAnimationsEnabled) {
++            ui.animateEntrance = true
++            postDelayed({ ui.animateEntrance = false }, style.totalMs)
++        }
++        ui.items = items
++        markContentReady()
++    }
++
++    private fun onItemClick(item: ArtistItem) {
++        if (selectionMode != null) {
++            toggleSelection(item)
++            return
++        }
++
++        when (item) {
++            is ArtistItem.Section -> Unit
++            is ArtistItem.AlbumEntry -> {
++                host.hideKeyboard()
++                host.openTracksPage(album = item.album)
++            }
++
++            is ArtistItem.TrackEntry -> {
++                host.hideKeyboard()
++                playTrack(item.track)
++            }
++        }
++    }
++
++    private fun playTrack(track: Track) {
++        host.handleNotificationPermission { granted ->
++            if (granted) {
++                val tracks = ui.items.filterIsInstance<ArtistItem.TrackEntry>().map { it.track }
++                host.prepareAndPlay(tracks, tracks.indexOf(track).coerceAtLeast(0))
++            } else {
++                PermissionRequiredDialog(
++                    host,
++                    org.fossify.commons.R.string.allow_notifications_music_player,
++                    { host.openNotificationSettings() }
++                )
++            }
++        }
++    }
++
++    private fun onItemLongClick(item: ArtistItem) {
++        if (item.selectionKey() == null) {
++            return
++        }
++
++        if (selectionMode == null) {
++            startSelection()
++        }
++        toggleSelection(item)
++    }
++
++    private fun toggleSelection(item: ArtistItem) {
++        val key = item.selectionKey() ?: return
++        val updated = ui.selected.toMutableSet()
++        if (!updated.add(key)) {
++            updated.remove(key)
++        }
++        ui.selected = updated
++
++        if (updated.isEmpty()) {
++            finishSelection()
++        } else {
++            val selectable = ui.items.count { it.selectionKey() != null }
++            selectionMode?.title = "${updated.size} / $selectable"
++            selectionMode?.invalidate()
++        }
++    }
++
++    private fun finishSelection() {
++        ui.selected = emptySet()
++        selectionMode?.finish()
++        selectionMode = null
++    }
++
++    private fun startSelection() {
++        selectionMode = host.startActionMode(object : ActionMode.Callback {
++            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
++                host.menuInflater.inflate(R.menu.cab_albums_tracks, menu)
++                for (i in 0 until menu.size()) {
++                    menu.getItem(i).icon?.mutate()?.setTint(Color.WHITE)
++                }
++                return true
++            }
++
++            override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
++                menu.findItem(R.id.cab_play_next)?.isVisible = shouldShowPlayNext()
++                menu.findItem(R.id.cab_rename)?.isVisible = shouldShowRename()
++                return true
++            }
++
++            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
++                if (ui.selected.isEmpty()) {
++                    return true
++                }
++
++                when (item.itemId) {
++                    R.id.cab_add_to_playlist -> addToPlaylist()
++                    R.id.cab_add_to_queue -> addToQueue()
++                    R.id.cab_properties -> showProperties()
++                    R.id.cab_delete -> askDelete()
++                    R.id.cab_share -> share()
++                    R.id.cab_rename -> rename()
++                    R.id.cab_select_all -> selectAll()
++                    R.id.cab_play_next -> playNext()
++                }
++                return true
++            }
++
++            override fun onDestroyActionMode(mode: ActionMode) {
++                ui.selected = emptySet()
++                selectionMode = null
++            }
++        })
++    }
++
++    private fun selectedEntries(): List<ArtistItem> {
++        return ui.items.filter { item -> item.selectionKey()?.let { ui.selected.contains(it) } == true }
++    }
++
++    private fun selectedTracks(): List<Track> = selectedEntries().filterIsInstance<ArtistItem.TrackEntry>().map { it.track }
++
++    private fun selectedAlbums(): List<Album> = selectedEntries().filterIsInstance<ArtistItem.AlbumEntry>().map { it.album }
++
++    private fun shouldShowPlayNext(): Boolean {
++        val tracks = selectedTracks()
++        if (selectedEntries().size != 1 || tracks.size != 1) {
++            return false
++        }
++
++        val currentMedia = PlaybackService.currentMediaItem ?: return false
++        return !currentMedia.isSameMedia(tracks.first())
++    }
++
++    private fun shouldShowRename(): Boolean {
++        val tracks = selectedTracks()
++        if (selectedEntries().size != 1 || tracks.size != 1) {
++            return false
++        }
++
++        val track = tracks.first()
++        return !track.path.startsWith("content://") && tagHelper.isEditTagSupported(track)
++    }
++
++    /** Collects the selected tracks and the tracks of the selected albums, then calls [callback] on the main thread. */
++    private fun withSelectedTracks(callback: (List<Track>) -> Unit) {
++        val direct = selectedTracks()
++        val albums = selectedAlbums()
++        ensureBackgroundThread {
++            val all = direct + host.audioHelper.getAlbumTracks(albums)
++            host.runOnUiThread { callback(all) }
++        }
++    }
++
++    private fun selectAll() {
++        ui.selected = ui.items.mapNotNull { it.selectionKey() }.toSet()
++        val selectable = ui.selected.size
++        selectionMode?.title = "$selectable / $selectable"
++        selectionMode?.invalidate()
++    }
++
++    private fun addToQueue() {
++        withSelectedTracks { tracks ->
++            host.addTracksToQueue(tracks) { finishSelection() }
++        }
++    }
++
++    private fun addToPlaylist() {
++        withSelectedTracks { tracks ->
++            host.addTracksToPlaylist(tracks) { finishSelection() }
++        }
++    }
++
++    private fun playNext() {
++        selectedTracks().firstOrNull()?.let { track ->
++            host.playNextInQueue(track) { finishSelection() }
++        }
++    }
++
++    private fun share() {
++        val direct = selectedTracks()
++        val albums = selectedAlbums()
++        ensureBackgroundThread {
++            host.shareFiles(direct + host.audioHelper.getAlbumTracks(albums))
++        }
++    }
++
++    private fun showProperties() {
++        withSelectedTracks { tracks ->
++            if (tracks.isNotEmpty()) {
++                host.showTrackProperties(tracks)
++            }
++        }
++    }
++
++    private fun rename() {
++        val track = selectedTracks().firstOrNull() ?: return
++        EditDialog(host, track) { updated ->
++            ui.items = ui.items.map { item ->
++                if (item is ArtistItem.TrackEntry && item.track.mediaStoreId == updated.mediaStoreId) {
++                    ArtistItem.TrackEntry(updated)
++                } else {
++                    item
++                }
++            }
++            finishSelection()
++            host.refreshQueueAndTracks(updated)
++        }
++    }
++
++    private fun askDelete() {
++        ConfirmationDialog(host) {
++            val albumIds = selectedAlbums().map { it.id }.toSet()
++            withSelectedTracks { tracks ->
++                val trackIds = tracks.map { it.mediaStoreId }.toSet()
++                host.deleteTracks(tracks) {
++                    host.runOnUiThread {
++                        ui.items = ui.items.filter { item ->
++                            when (item) {
++                                is ArtistItem.TrackEntry -> !trackIds.contains(item.track.mediaStoreId)
++                                is ArtistItem.AlbumEntry -> !albumIds.contains(item.album.id)
++                                is ArtistItem.Section -> true
+                             }
+                         }
++                        finishSelection()
+                     }
+-                }.apply {
+-                    binding.albumsList.adapter = this
+                 }
+-                markContentReady()
+             }
+         }
+     }
+@@ -104,22 +344,15 @@ class AlbumsPageView(
+     }
+ 
+     override fun setTopInset(px: Int) {
+-        topInset = px
+-        applyListPadding()
++        ui.topInset = px
+     }
+ 
+     override fun setBottomInset(px: Int) {
+-        bottomInset = px
+-        applyListPadding()
+-    }
+-
+-    private fun applyListPadding() {
+-        binding.albumsList.clipToPadding = false
+-        binding.albumsList.setPadding(binding.albumsList.paddingLeft, topInset, binding.albumsList.paddingRight, bottomInset)
++        ui.bottomInset = px
+     }
+ 
+     override fun applyStyle(style: BarStyle) {
+         setBackgroundColor(host.getProperBackgroundColor())
+-        binding.albumsFastscroller.updateColors(host.getProperPrimaryColor())
++        updateStyle()
+     }
+ }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt
+index 0b1c741..696b1b1 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt
+@@ -145,7 +145,9 @@ fun AlbumsScreen(
+             )
+         }
+ 
+-        AlbumsFastScroller(listState, ui, topPadding, bottomPadding)
++        AlbumsFastScroller(listState, ui.albums.size, ui.primaryColor, topPadding, bottomPadding) { index ->
++            ui.albums.getOrNull(index)?.getBubbleText(ui.sorting).orEmpty()
++        }
+     }
+ }
+ 
+@@ -302,13 +304,14 @@ private suspend fun loadAlbumCover(context: Context, album: Album, sizePx: Int,
+ 
+ /** The handle on the right edge. It shows while scrolling and can be dragged, with a bubble of the current letter. */
+ @Composable
+-private fun AlbumsFastScroller(
++internal fun AlbumsFastScroller(
+     listState: LazyListState,
+-    ui: AlbumsUiState,
++    count: Int,
++    primaryColor: Int,
+     topPadding: androidx.compose.ui.unit.Dp,
+     bottomPadding: androidx.compose.ui.unit.Dp,
++    bubbleText: (Int) -> String,
+ ) {
+-    val count = ui.albums.size
+     if (count < 2) {
+         return
+     }
+@@ -341,7 +344,7 @@ private fun AlbumsFastScroller(
+     val currentTravel by rememberUpdatedState(travel)
+     val alpha by animateFloatAsState(if (shown) 1f else 0f, tween(200), label = "fast_scroller_alpha")
+     val handleY = (fraction * travel).roundToInt()
+-    val primary = Color(ui.primaryColor)
++    val primary = Color(primaryColor)
+ 
+     Box(
+         Modifier
+@@ -386,7 +389,7 @@ private fun AlbumsFastScroller(
+ 
+         if (dragging) {
+             val index = (dragFraction * (count - 1)).roundToInt().coerceIn(0, count - 1)
+-            val text = ui.albums.getOrNull(index)?.getBubbleText(ui.sorting).orEmpty()
++            val text = bubbleText(index)
+             val bubbleOffset = with(density) { 44.dp.roundToPx() }
+             if (text.isNotEmpty()) {
+                 BasicText(
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/ArtistScreen.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/ArtistScreen.kt
+new file mode 100644
+index 0000000..139dc81
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/ArtistScreen.kt
+@@ -0,0 +1,400 @@
++package org.fossify.musicplayer.views
++
++import android.content.Context
++import android.graphics.Bitmap
++import androidx.compose.animation.core.Animatable
++import androidx.compose.animation.core.CubicBezierEasing
++import androidx.compose.animation.core.animateFloatAsState
++import androidx.compose.animation.core.tween
++import androidx.compose.foundation.ExperimentalFoundationApi
++import androidx.compose.foundation.Image
++import androidx.compose.foundation.background
++import androidx.compose.foundation.combinedClickable
++import androidx.compose.foundation.interaction.MutableInteractionSource
++import androidx.compose.foundation.interaction.collectIsPressedAsState
++import androidx.compose.foundation.layout.Arrangement
++import androidx.compose.foundation.layout.Box
++import androidx.compose.foundation.layout.Column
++import androidx.compose.foundation.layout.PaddingValues
++import androidx.compose.foundation.layout.Row
++import androidx.compose.foundation.layout.fillMaxSize
++import androidx.compose.foundation.layout.fillMaxWidth
++import androidx.compose.foundation.layout.height
++import androidx.compose.foundation.layout.padding
++import androidx.compose.foundation.layout.size
++import androidx.compose.foundation.lazy.LazyColumn
++import androidx.compose.foundation.lazy.itemsIndexed
++import androidx.compose.foundation.lazy.rememberLazyListState
++import androidx.compose.foundation.text.BasicText
++import androidx.compose.runtime.Composable
++import androidx.compose.runtime.LaunchedEffect
++import androidx.compose.runtime.State
++import androidx.compose.runtime.getValue
++import androidx.compose.runtime.mutableIntStateOf
++import androidx.compose.runtime.mutableStateOf
++import androidx.compose.runtime.produceState
++import androidx.compose.runtime.remember
++import androidx.compose.runtime.setValue
++import androidx.compose.ui.Alignment
++import androidx.compose.ui.Modifier
++import androidx.compose.ui.graphics.Color
++import androidx.compose.ui.graphics.asImageBitmap
++import androidx.compose.ui.graphics.graphicsLayer
++import androidx.compose.ui.platform.LocalContext
++import androidx.compose.ui.platform.LocalDensity
++import androidx.compose.ui.res.dimensionResource
++import androidx.compose.ui.text.TextStyle
++import androidx.compose.ui.text.style.TextOverflow
++import androidx.compose.ui.unit.Dp
++import androidx.compose.ui.unit.TextUnit
++import androidx.compose.ui.unit.dp
++import androidx.core.graphics.drawable.toBitmap
++import com.bumptech.glide.Glide
++import com.bumptech.glide.load.resource.bitmap.CenterCrop
++import com.bumptech.glide.load.resource.bitmap.RoundedCorners
++import com.bumptech.glide.request.RequestOptions
++import kotlinx.coroutines.Dispatchers
++import kotlinx.coroutines.delay
++import kotlinx.coroutines.suspendCancellableCoroutine
++import kotlinx.coroutines.withContext
++import org.fossify.commons.extensions.getFormattedDuration
++import org.fossify.musicplayer.R
++import org.fossify.musicplayer.extensions.getAlbumCoverArt
++import org.fossify.musicplayer.extensions.getBiggerPlaceholder
++import org.fossify.musicplayer.extensions.getSmallPlaceholder
++import org.fossify.musicplayer.extensions.getTrackCoverArt
++import org.fossify.musicplayer.helpers.ArtistPageStyle
++import org.fossify.musicplayer.helpers.rememberAppFontFamily
++import org.fossify.musicplayer.models.Album
++import org.fossify.musicplayer.models.Track
++import kotlin.coroutines.resume
++
++/** One line of the artist page: a heading, an album or a track. */
++sealed class ArtistItem {
++    class Section(val title: String) : ArtistItem()
++    class AlbumEntry(val album: Album) : ArtistItem()
++    class TrackEntry(val track: Track) : ArtistItem()
++
++    /** Key used for the selection. Headings can not be selected. */
++    fun selectionKey(): String? = when (this) {
++        is Section -> null
++        is AlbumEntry -> "a${album.id}"
++        is TrackEntry -> "t${track.mediaStoreId}"
++    }
++}
++
++/** Everything the artist page shows. The page view fills it, the screen only reads it. */
++class ArtistUiState {
++    var items by mutableStateOf<List<ArtistItem>>(emptyList())
++    var selected by mutableStateOf<Set<String>>(emptySet())
++    var textColor by mutableIntStateOf(0xFF808080.toInt())
++    var primaryColor by mutableIntStateOf(0xFF808080.toInt())
++    var useSecondTextColor by mutableStateOf(false)
++    var secondTextColor by mutableIntStateOf(0xFF808080.toInt())
++    var topInset by mutableIntStateOf(0)
++    var bottomInset by mutableIntStateOf(0)
++    var animateEntrance by mutableStateOf(false)
++    var style by mutableStateOf(ArtistPageStyle.DEFAULT)
++}
++
++private val EnterEasing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
++
++@Composable
++fun ArtistScreen(
++    ui: ArtistUiState,
++    onClick: (ArtistItem) -> Unit,
++    onLongClick: (ArtistItem) -> Unit,
++) {
++    val density = LocalDensity.current
++    val listState = rememberLazyListState()
++    val topPadding = with(density) { ui.topInset.toDp() }
++    val bottomPadding = with(density) { ui.bottomInset.toDp() }
++
++    Box(Modifier.fillMaxSize()) {
++        LazyColumn(
++            state = listState,
++            modifier = Modifier.fillMaxSize(),
++            contentPadding = PaddingValues(top = topPadding, bottom = bottomPadding)
++        ) {
++            itemsIndexed(ui.items) { index, item ->
++                val selected = item.selectionKey()?.let { ui.selected.contains(it) } == true
++                when (item) {
++                    is ArtistItem.Section -> SectionRow(item, index, ui)
++                    is ArtistItem.AlbumEntry -> AlbumEntryRow(item.album, index, ui, selected, { onClick(item) }, { onLongClick(item) })
++                    is ArtistItem.TrackEntry -> TrackEntryRow(item.track, index, ui, selected, { onClick(item) }, { onLongClick(item) })
++                }
++            }
++        }
++
++        AlbumsFastScroller(listState, ui.items.size, ui.primaryColor, topPadding, bottomPadding) { index ->
++            when (val item = ui.items.getOrNull(index)) {
++                is ArtistItem.Section -> item.title
++                is ArtistItem.AlbumEntry -> item.album.title
++                is ArtistItem.TrackEntry -> item.track.title
++                null -> ""
++            }
++        }
++    }
++}
++
++@Composable
++private fun dimenSp(id: Int): TextUnit {
++    val context = LocalContext.current
++    val density = LocalDensity.current
++    return with(density) { context.resources.getDimension(id).toSp() }
++}
++
++private fun secondColor(ui: ArtistUiState, fade: Float): Color {
++    return if (ui.useSecondTextColor) Color(ui.secondTextColor) else Color(ui.textColor).copy(alpha = fade)
++}
++
++/** Goes from 0 to 1 once when the row first appears while the page loads. Later it is 1 at once. */
++@Composable
++private fun rememberEntrance(ui: ArtistUiState, index: Int): State<Float> {
++    val style = ui.style
++    val animate = remember { ui.animateEntrance && style.animate }
++    val entrance = remember { Animatable(if (animate) 0f else 1f) }
++    LaunchedEffect(Unit) {
++        if (animate) {
++            delay(style.delayMs + index.coerceAtMost(12) * style.staggerMs.toLong())
++            entrance.animateTo(1f, tween(style.enterMs, easing = EnterEasing))
++        }
++    }
++    return entrance.asState()
++}
++
++@Composable
++private fun SectionRow(item: ArtistItem.Section, index: Int, ui: ArtistUiState) {
++    val entrance = rememberEntrance(ui, index)
++    val rise = ui.style.riseDp
++    BasicText(
++        text = item.title,
++        modifier = Modifier
++            .fillMaxWidth()
++            .graphicsLayer {
++                alpha = entrance.value
++                translationY = (1f - entrance.value) * rise.dp.toPx()
++            }
++            .padding(dimensionResource(org.fossify.commons.R.dimen.activity_margin)),
++        style = TextStyle(
++            fontFamily = rememberAppFontFamily(),
++            color = Color(ui.textColor),
++            fontSize = dimenSp(org.fossify.commons.R.dimen.bigger_text_size)
++        )
++    )
++}
++
++@OptIn(ExperimentalFoundationApi::class)
++@Composable
++private fun RowFrame(
++    ui: ArtistUiState,
++    index: Int,
++    selected: Boolean,
++    onClick: () -> Unit,
++    onLongClick: () -> Unit,
++    content: @Composable () -> Unit,
++) {
++    val style = ui.style
++    val entrance = rememberEntrance(ui, index)
++    val interaction = remember { MutableInteractionSource() }
++    val pressed by interaction.collectIsPressedAsState()
++    val pressScale by animateFloatAsState(if (pressed && style.press) 0.97f else 1f, tween(120), label = "artist_row_press")
++    val tinyMargin = dimensionResource(org.fossify.commons.R.dimen.tiny_margin)
++    val primary = Color(ui.primaryColor)
++
++    Box(
++        Modifier
++            .fillMaxWidth()
++            .graphicsLayer {
++                val e = entrance.value
++                val s = pressScale * (0.97f + 0.03f * e)
++                alpha = e
++                translationY = (1f - e) * style.riseDp.dp.toPx()
++                scaleX = s
++                scaleY = s
++            }
++            .padding(bottom = tinyMargin)
++            .background(if (selected) primary.copy(alpha = 0.25f) else Color.Transparent)
++            .combinedClickable(
++                interactionSource = interaction,
++                indication = null,
++                onClick = onClick,
++                onLongClick = onLongClick
++            )
++    ) {
++        content()
++    }
++}
++
++@Composable
++private fun AlbumEntryRow(
++    album: Album,
++    index: Int,
++    ui: ArtistUiState,
++    selected: Boolean,
++    onClick: () -> Unit,
++    onLongClick: () -> Unit,
++) {
++    val context = LocalContext.current
++    val margin = dimensionResource(org.fossify.commons.R.dimen.normal_margin)
++    val activityMargin = dimensionResource(org.fossify.commons.R.dimen.activity_margin)
++    val imageSize = dimensionResource(R.dimen.artist_image_size)
++    val titleSize = dimenSp(org.fossify.commons.R.dimen.bigger_text_size)
++    val infoSize = dimenSp(org.fossify.commons.R.dimen.normal_text_size)
++    val appFont = rememberAppFontFamily()
++    val tracks = context.resources.getQuantityString(R.plurals.tracks_plural, album.trackCnt, album.trackCnt)
++
++    RowFrame(ui, index, selected, onClick, onLongClick) {
++        Row(
++            Modifier
++                .fillMaxWidth()
++                .padding(margin)
++        ) {
++            ArtistCover(album.id, imageSize, ui, true) { ctx, callback -> ctx.getAlbumCoverArt(album, callback) }
++            Column(
++                Modifier
++                    .weight(1f)
++                    .height(imageSize)
++                    .padding(start = activityMargin),
++                verticalArrangement = Arrangement.Center
++            ) {
++                BasicText(
++                    text = album.title,
++                    maxLines = 3,
++                    overflow = TextOverflow.Ellipsis,
++                    style = TextStyle(fontFamily = appFont, color = Color(ui.textColor), fontSize = titleSize)
++                )
++                BasicText(
++                    text = tracks,
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis,
++                    style = TextStyle(fontFamily = appFont, color = secondColor(ui, 0.8f), fontSize = infoSize)
++                )
++            }
++        }
++    }
++}
++
++@Composable
++private fun TrackEntryRow(
++    track: Track,
++    index: Int,
++    ui: ArtistUiState,
++    selected: Boolean,
++    onClick: () -> Unit,
++    onLongClick: () -> Unit,
++) {
++    val margin = dimensionResource(org.fossify.commons.R.dimen.normal_margin)
++    val activityMargin = dimensionResource(org.fossify.commons.R.dimen.activity_margin)
++    val imageSize = dimensionResource(R.dimen.song_image_size)
++    val titleSize = dimenSp(org.fossify.commons.R.dimen.bigger_text_size)
++    val infoSize = dimenSp(org.fossify.commons.R.dimen.normal_text_size)
++    val appFont = rememberAppFontFamily()
++    val textColor = Color(ui.textColor)
++
++    RowFrame(ui, index, selected, onClick, onLongClick) {
++        Row(
++            Modifier
++                .fillMaxWidth()
++                .padding(start = margin, end = margin, top = activityMargin, bottom = activityMargin),
++            verticalAlignment = Alignment.CenterVertically
++        ) {
++            ArtistCover(track.mediaStoreId, imageSize, ui, false) { ctx, callback -> ctx.getTrackCoverArt(track, callback) }
++            Column(
++                Modifier
++                    .weight(1f)
++                    .padding(horizontal = margin)
++            ) {
++                BasicText(
++                    text = track.title,
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis,
++                    style = TextStyle(fontFamily = appFont, color = textColor, fontSize = titleSize)
++                )
++                BasicText(
++                    text = track.album,
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis,
++                    style = TextStyle(fontFamily = appFont, color = secondColor(ui, 0.6f), fontSize = infoSize)
++                )
++            }
++            BasicText(
++                text = track.duration.getFormattedDuration(),
++                maxLines = 1,
++                style = TextStyle(fontFamily = appFont, color = textColor, fontSize = titleSize)
++            )
++        }
++    }
++}
++
++private class ArtistCoverResult(val bitmap: Bitmap?)
++
++@Composable
++private fun ArtistCover(
++    key: Any,
++    size: Dp,
++    ui: ArtistUiState,
++    big: Boolean,
++    loadArt: (Context, (Any?) -> Unit) -> Unit,
++) {
++    val context = LocalContext.current
++    val density = LocalDensity.current
++    val sizePx = with(density) { size.roundToPx() }
++    val radiusPx = with(density) { ui.style.cornersDp.dp.roundToPx() }
++    val result by produceState<ArtistCoverResult?>(initialValue = null, key, sizePx, radiusPx) {
++        value = loadArtistCover(context, sizePx, radiusPx, loadArt)
++    }
++    val textColor = ui.textColor
++    val placeholder = remember(textColor, sizePx, big) {
++        val drawable = if (big) {
++            context.resources.getBiggerPlaceholder(textColor)
++        } else {
++            context.resources.getSmallPlaceholder(textColor)
++        }
++        drawable.toBitmap(sizePx, sizePx).asImageBitmap()
++    }
++
++    val loaded = result
++    when {
++        loaded == null -> Box(Modifier.size(size))
++        loaded.bitmap != null -> Image(bitmap = loaded.bitmap.asImageBitmap(), contentDescription = null, modifier = Modifier.size(size))
++        else -> Image(bitmap = placeholder, contentDescription = null, modifier = Modifier.size(size))
++    }
++}
++
++private suspend fun loadArtistCover(
++    context: Context,
++    sizePx: Int,
++    radiusPx: Int,
++    loadArt: (Context, (Any?) -> Unit) -> Unit,
++): ArtistCoverResult {
++    val art: Any? = suspendCancellableCoroutine { continuation ->
++        loadArt(context) { coverArt ->
++            if (continuation.isActive) {
++                continuation.resume(coverArt)
++            }
++        }
++    }
++    if (art == null) {
++        return ArtistCoverResult(null)
++    }
++
++    return withContext(Dispatchers.IO) {
++        try {
++            val options = if (radiusPx > 0) {
++                RequestOptions().transform(CenterCrop(), RoundedCorners(radiusPx))
++            } else {
++                RequestOptions().transform(CenterCrop())
++            }
++            val bitmap = Glide.with(context.applicationContext)
++                .asBitmap()
++                .load(art)
++                .apply(options)
++                .submit(sizePx, sizePx)
++                .get()
++            ArtistCoverResult(bitmap)
++        } catch (e: Exception) {
++            ArtistCoverResult(null)
++        }
++    }
++}
+diff --git a/app/src/main/res/layout/activity_artist_page_settings.xml b/app/src/main/res/layout/activity_artist_page_settings.xml
+new file mode 100644
+index 0000000..5556483
+--- /dev/null
++++ b/app/src/main/res/layout/activity_artist_page_settings.xml
+@@ -0,0 +1,38 @@
++<?xml version="1.0" encoding="utf-8"?>
++<androidx.coordinatorlayout.widget.CoordinatorLayout xmlns:android="http://schemas.android.com/apk/res/android"
++    xmlns:app="http://schemas.android.com/apk/res-auto"
++    android:id="@+id/ap_settings_coordinator"
++    android:layout_width="match_parent"
++    android:layout_height="match_parent">
++
++    <org.fossify.commons.views.MyAppBarLayout
++        android:id="@+id/ap_settings_appbar"
++        android:layout_width="match_parent"
++        android:layout_height="wrap_content">
++
++        <com.google.android.material.appbar.MaterialToolbar
++            android:id="@+id/ap_settings_toolbar"
++            android:layout_width="match_parent"
++            android:layout_height="?attr/actionBarSize"
++            android:background="@color/color_primary"
++            app:title="@string/ap_title"
++            app:titleTextAppearance="@style/AppTheme.ActionBar.TitleTextStyle" />
++
++    </org.fossify.commons.views.MyAppBarLayout>
++
++    <androidx.core.widget.NestedScrollView
++        android:id="@+id/ap_settings_scrollview"
++        android:layout_width="match_parent"
++        android:layout_height="match_parent"
++        android:fillViewport="true"
++        android:scrollbars="none"
++        app:layout_behavior="@string/appbar_scrolling_view_behavior">
++
++        <LinearLayout
++            android:id="@+id/ap_settings_holder"
++            android:layout_width="match_parent"
++            android:layout_height="wrap_content"
++            android:orientation="vertical" />
++
++    </androidx.core.widget.NestedScrollView>
++</androidx.coordinatorlayout.widget.CoordinatorLayout>
+diff --git a/app/src/main/res/layout/activity_settings.xml b/app/src/main/res/layout/activity_settings.xml
+index 8ebfb27..f5782d2 100644
+--- a/app/src/main/res/layout/activity_settings.xml
++++ b/app/src/main/res/layout/activity_settings.xml
+@@ -189,6 +189,23 @@
+ 
+             </androidx.constraintlayout.widget.ConstraintLayout>
+ 
++            <androidx.constraintlayout.widget.ConstraintLayout
++                android:id="@+id/settings_artist_page_holder"
++                style="@style/SettingsHolderTextViewOneLinerStyle"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content">
++
++                <org.fossify.commons.views.MyTextView
++                    android:id="@+id/settings_artist_page_label"
++                    style="@style/SettingsTextLabelStyle"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:text="@string/ap_title"
++                    app:layout_constraintStart_toStartOf="parent"
++                    app:layout_constraintTop_toTopOf="parent" />
++
++            </androidx.constraintlayout.widget.ConstraintLayout>
++
+             <include
+                 android:id="@+id/settings_appearance_divider"
+                 layout="@layout/divider" />
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 655bf45..a06e0f8 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -564,4 +564,15 @@
+     <string name="ai_player_title">Aiku - Player</string>
+     <string name="ai_player_no_glass">Liquid glass is not supported in the player yet.</string>
+     <string name="ai_tap_hint">Tap Aiku to hear it talk. It follows your finger.</string>
++    <string name="ap_title">Artist page</string>
++    <string name="ap_note">How the artist page shows its albums and tracks. Open an artist to see your changes.</string>
++    <string name="ap_group_anim">Animation</string>
++    <string name="ap_group_look">Look</string>
++    <string name="ap_anim">Entrance animation</string>
++    <string name="ap_press">Press effect</string>
++    <string name="ap_delay">Start delay</string>
++    <string name="ap_enter">Entrance time</string>
++    <string name="ap_stagger">Delay between items</string>
++    <string name="ap_rise">Rise distance</string>
++    <string name="ap_corners">Cover corners</string>
+ </resources>
