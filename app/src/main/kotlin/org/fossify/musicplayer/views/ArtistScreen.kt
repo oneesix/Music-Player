@@ -95,10 +95,21 @@ sealed class ArtistItem {
     class AlbumEntry(val album: Album) : ArtistItem()
     class TrackEntry(val track: Track) : ArtistItem()
 
+    /** A row of a main tab list (an artist or a genre). */
+    class Entity(
+        val key: String,
+        val title: String,
+        val subtitle: String,
+        val bigPlaceholder: Boolean,
+        val payload: Any,
+        val loadArt: (Context, (Any?) -> Unit) -> Unit,
+    ) : ArtistItem()
+
     /** Key used for the selection. Headings can not be selected. */
     fun selectionKey(): String? = when (this) {
         is Header -> null
         is Section -> null
+        is Entity -> key
         is AlbumEntry -> "a${album.id}"
         is TrackEntry -> "t${track.mediaStoreId}"
     }
@@ -144,6 +155,7 @@ private fun ArtistItem.stableKey(): Any = when (this) {
     is ArtistItem.Section -> "s_$title"
     is ArtistItem.AlbumEntry -> "a${album.id}"
     is ArtistItem.TrackEntry -> trackKeyOf(track)
+    is ArtistItem.Entity -> key
 }
 
 private fun ArtistUiState.bubbleFor(index: Int): String {
@@ -154,6 +166,7 @@ private fun ArtistUiState.bubbleFor(index: Int): String {
         is ArtistItem.Section -> item.title
         is ArtistItem.AlbumEntry -> item.album.title
         is ArtistItem.TrackEntry -> item.track.title
+        is ArtistItem.Entity -> item.title
     }
 }
 
@@ -184,6 +197,7 @@ fun ArtistScreen(
                 when (item) {
                     is ArtistItem.Header -> HeaderRow(item.header, index, ui)
                     is ArtistItem.Section -> SectionRow(item, index, ui)
+                    is ArtistItem.Entity -> EntityRow(item, index, ui, selected, { onClick(item) }, { onLongClick(item) })
                     is ArtistItem.AlbumEntry -> AlbumEntryRow(item.album, index, ui, selected, { onClick(item) }, { onLongClick(item) })
                     is ArtistItem.TrackEntry -> TrackEntryRow(
                         track = item.track,
@@ -382,6 +396,56 @@ private fun AlbumEntryRow(
                 )
                 BasicText(
                     text = tracks,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontFamily = appFont, color = secondColor(ui, 0.8f), fontSize = infoSize)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EntityRow(
+    item: ArtistItem.Entity,
+    index: Int,
+    ui: ArtistUiState,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val margin = dimensionResource(org.fossify.commons.R.dimen.normal_margin)
+    val activityMargin = dimensionResource(org.fossify.commons.R.dimen.activity_margin)
+    val imageSize = dimensionResource(R.dimen.artist_image_size)
+    val titleSize = dimenSp(org.fossify.commons.R.dimen.bigger_text_size)
+    val infoSize = dimenSp(org.fossify.commons.R.dimen.normal_text_size)
+    val appFont = rememberAppFontFamily()
+    val primary = Color(ui.primaryColor)
+    val query = ui.query
+    val title = remember(item.title, query, ui.primaryColor) { highlightText(item.title, query, primary) }
+
+    RowFrame(ui, index, selected, onClick, onLongClick) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(margin)
+        ) {
+            ArtistCover(item.key, imageSize, ui, item.bigPlaceholder, item.loadArt)
+            Column(
+                Modifier
+                    .weight(1f)
+                    .height(imageSize)
+                    .padding(start = activityMargin),
+                verticalArrangement = Arrangement.Center
+            ) {
+                BasicText(
+                    text = title,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    style = TextStyle(fontFamily = appFont, color = Color(ui.textColor), fontSize = titleSize)
+                )
+                BasicText(
+                    text = item.subtitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     style = TextStyle(fontFamily = appFont, color = secondColor(ui, 0.8f), fontSize = infoSize)
