@@ -16,7 +16,7 @@ import org.fossify.musicplayer.R
 import org.fossify.musicplayer.activities.MainActivity
 import org.fossify.musicplayer.activities.SimpleActivity
 import org.fossify.musicplayer.activities.SimpleControllerActivity
-import org.fossify.musicplayer.databinding.FragmentGenreBinding
+import org.fossify.musicplayer.databinding.FragmentGenresBinding
 import org.fossify.musicplayer.dialogs.ChangeSortingDialog
 import org.fossify.musicplayer.extensions.addTracksToPlaylist
 import org.fossify.musicplayer.extensions.audioHelper
