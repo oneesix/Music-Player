@@ -1,0 +1,970 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/fragments/ArtistsFragment.kt b/app/src/main/kotlin/org/fossify/musicplayer/fragments/ArtistsFragment.kt
+index 5eadb34..9229eb6 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/fragments/ArtistsFragment.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/fragments/ArtistsFragment.kt
+@@ -1,108 +1,318 @@
+ package org.fossify.musicplayer.fragments
+ 
+ import android.content.Context
+-import android.content.Intent
++import android.graphics.Color
+ import android.util.AttributeSet
+-import com.google.gson.Gson
++import android.view.ActionMode
++import android.view.Menu
++import android.view.MenuItem
+ import org.fossify.commons.activities.BaseSimpleActivity
++import org.fossify.commons.dialogs.ConfirmationDialog
+ import org.fossify.commons.extensions.areSystemAnimationsEnabled
+-import org.fossify.commons.extensions.beGoneIf
+-import org.fossify.commons.extensions.beVisibleIf
+ import org.fossify.commons.extensions.hideKeyboard
+ import org.fossify.commons.extensions.normalizeString
+ import org.fossify.commons.helpers.ensureBackgroundThread
+ import org.fossify.musicplayer.R
+ import org.fossify.musicplayer.activities.MainActivity
+ import org.fossify.musicplayer.activities.SimpleActivity
+-import org.fossify.musicplayer.adapters.ArtistsAdapter
+-import org.fossify.musicplayer.databinding.FragmentArtistsBinding
++import org.fossify.musicplayer.activities.SimpleControllerActivity
++import org.fossify.musicplayer.databinding.FragmentArtistBinding
+ import org.fossify.musicplayer.dialogs.ChangeSortingDialog
++import org.fossify.musicplayer.extensions.addTracksToPlaylist
+ import org.fossify.musicplayer.extensions.audioHelper
+ import org.fossify.musicplayer.extensions.config
++import org.fossify.musicplayer.extensions.getArtistCoverArt
+ import org.fossify.musicplayer.extensions.mediaScanner
++import org.fossify.musicplayer.extensions.shareFiles
+ import org.fossify.musicplayer.extensions.viewBinding
+-import org.fossify.musicplayer.helpers.ARTIST
++import org.fossify.musicplayer.helpers.ArtistPageStyle
+ import org.fossify.musicplayer.helpers.TAB_ARTISTS
+ import org.fossify.musicplayer.models.Artist
++import org.fossify.musicplayer.models.Track
+ import org.fossify.musicplayer.models.sortSafely
++import org.fossify.musicplayer.views.ArtistItem
++import org.fossify.musicplayer.views.ArtistScreen
++import org.fossify.musicplayer.views.ArtistUiState
+ 
+-// Artists -> Albums -> Tracks
++// The list is drawn with Compose (see ArtistScreen). This class keeps the data, the search and the selection.
+ class ArtistsFragment(context: Context, attributeSet: AttributeSet) : MyViewPagerFragment(context, attributeSet) {
+-    private var artists = ArrayList<Artist>()
++    private var items = ArrayList<Artist>()
++    private val ui = ArtistUiState()
+     private val binding by viewBinding(FragmentArtistsBinding::bind)
++    private var host: BaseSimpleActivity? = null
++    private var contentSet = false
++    private var loaded = false
++    private var message = ""
++    private var selectionMode: ActionMode? = null
++
++    override val itemCount: Int?
++        get() = if (loaded) ui.items.size else null
++
++    override fun setContentInsets(top: Int, bottom: Int) {
++        ui.topInset = top
++        ui.bottomInset = bottom
++    }
+ 
+     override fun setupFragment(activity: BaseSimpleActivity) {
++        host = activity
++        if (!contentSet) {
++            contentSet = true
++            ui.keyed = true
++            ui.style = ArtistPageStyle.from(context)
++            ui.emptyMessage = context.getString(R.string.loading_files)
++            ui.bubble = { item ->
++                ((item as? ArtistItem.Entity)?.payload as? Artist)?.getBubbleText(context.config.artistSorting).orEmpty()
++            }
++            binding.artistsCompose.setContent {
++                ArtistScreen(ui, ::onItemClick, ::onItemLongClick)
++            }
++        }
++
+         ensureBackgroundThread {
+-            val cachedArtists = activity.audioHelper.getAllArtists()
++            val cached = activity.audioHelper.getAllArtists()
+             activity.runOnUiThread {
+-                gotArtists(activity, cachedArtists)
++                gotArtists(activity, cached)
+             }
+         }
+     }
+ 
+-    private fun gotArtists(activity: BaseSimpleActivity, cachedArtists: ArrayList<Artist>) {
+-        artists = cachedArtists
+-        activity.runOnUiThread {
+-            val scanning = activity.mediaScanner.isScanning()
+-            binding.artistsPlaceholder.text = if (scanning) {
+-                context.getString(R.string.loading_files)
+-            } else {
+-                context.getString(org.fossify.commons.R.string.no_items_found)
+-            }
+-            binding.artistsPlaceholder.beVisibleIf(artists.isEmpty())
+-
+-            val adapter = binding.artistsList.adapter
+-            if (adapter == null) {
+-                ArtistsAdapter(activity, artists, binding.artistsList) {
+-                    activity.hideKeyboard()
+-                    (activity as MainActivity).openAlbumsPage(it as Artist)
+-                }.apply {
+-                    binding.artistsList.adapter = this
+-                }
++    private fun gotArtists(activity: BaseSimpleActivity, cached: ArrayList<Artist>) {
++        val firstLoad = !loaded
++        val changed = items.sortedBy { it.id } != cached.sortedBy { it.id }
++        items = cached
++        loaded = true
++        ui.style = ArtistPageStyle.from(context)
+ 
+-                if (context.areSystemAnimationsEnabled) {
+-                    binding.artistsList.scheduleLayoutAnimation()
+-                }
+-            } else {
+-                val oldItems = (adapter as ArtistsAdapter).items
+-                if (oldItems.sortedBy { it.id }.hashCode() != artists.sortedBy { it.id }.hashCode()) {
+-                    adapter.updateItems(artists)
+-                }
+-            }
++        message = if (activity.mediaScanner.isScanning()) {
++            context.getString(R.string.loading_files)
++        } else {
++            context.getString(org.fossify.commons.R.string.no_items_found)
++        }
++
++        if (firstLoad && items.isNotEmpty() && ui.style.animate && context.areSystemAnimationsEnabled) {
++            ui.animateEntrance = true
++            postDelayed({ ui.animateEntrance = false }, ui.style.totalMs)
++        }
++
++        if (firstLoad || changed) {
++            showArtists()
++        } else {
++            ui.emptyMessage = if (ui.items.isEmpty()) message else null
++        }
++    }
++
++    private fun entityOf(item: Artist): ArtistItem.Entity {
++        val albums = resources.getQuantityString(R.plurals.albums_plural, item.albumCnt, item.albumCnt)
++        val tracks = resources.getQuantityString(R.plurals.tracks_plural, item.trackCnt, item.trackCnt)
++        val subtitle = "$albums, $tracks"
++        return ArtistItem.Entity(
++            key = "artist_${item.id}",
++            title = item.title,
++            subtitle = subtitle,
++            bigPlaceholder = false,
++            payload = item,
++            loadArt = { ctx, callback -> ctx.getArtistCoverArt(item, callback) }
++        )
++    }
++
++    private fun showArtists() {
++        val query = ui.query
++        val list = if (query.isEmpty()) {
++            items.toList()
++        } else {
++            val normalizedText = query.normalizeString()
++            items.filter { it.title.normalizeString().contains(normalizedText, true) }
+         }
++
++        ui.items = list.map { entityOf(it) }
++        ui.emptyMessage = if (list.isEmpty()) message else null
++
++        val keys = ui.items.mapNotNull { it.selectionKey() }.toSet()
++        val stillSelected = ui.selected.filter { keys.contains(it) }.toSet()
++        if (stillSelected.isEmpty()) {
++            finishActMode()
++        } else if (stillSelected != ui.selected) {
++            ui.selected = stillSelected
++            updateSelectionTitle()
++        }
++        (context as? MainActivity)?.onTabContentChanged()
+     }
+ 
+     override fun finishActMode() {
+-        getAdapter()?.finishActMode()
++        ui.selected = emptySet()
++        selectionMode?.finish()
++        selectionMode = null
+     }
+ 
+     override fun onSearchQueryChanged(text: String) {
+-        val normalizedText = text.normalizeString()
+-        val filtered = artists.filter {
+-            it.title.normalizeString().contains(normalizedText, true)
+-        }.toMutableList() as ArrayList<Artist>
+-        getAdapter()?.updateItems(filtered, text)
+-        binding.artistsPlaceholder.beVisibleIf(filtered.isEmpty())
++        ui.query = text
++        showArtists()
+     }
+ 
+     override fun onSearchClosed() {
+-        getAdapter()?.updateItems(artists)
+-        binding.artistsPlaceholder.beGoneIf(artists.isNotEmpty())
++        ui.query = ""
++        showArtists()
+     }
+ 
+     override fun onSortOpen(activity: SimpleActivity) {
+         ChangeSortingDialog(activity, TAB_ARTISTS) {
+-            val adapter = getAdapter() ?: return@ChangeSortingDialog
+-            artists.sortSafely(activity.config.artistSorting)
+-            adapter.updateItems(artists, forceUpdate = true)
++            items.sortSafely(activity.config.artistSorting)
++            showArtists()
+         }
+     }
+ 
+     override fun setupColors(textColor: Int, adjustedPrimaryColor: Int) {
+-        binding.artistsPlaceholder.setTextColor(textColor)
+-        binding.artistsFastscroller.updateColors(adjustedPrimaryColor)
+-        getAdapter()?.updateColors(textColor)
++        ui.textColor = textColor
++        ui.primaryColor = adjustedPrimaryColor
++        ui.useSecondTextColor = context.config.useSecondTextColor
++        ui.secondTextColor = context.config.secondTextColor
++        ui.style = ArtistPageStyle.from(context)
++    }
++
++    private fun onItemClick(item: ArtistItem) {
++        if (selectionMode != null) {
++            toggleSelection(item)
++            return
++        }
++
++        val activity = host ?: return
++        val selected = (item as? ArtistItem.Entity)?.payload as? Artist ?: return
++        activity.hideKeyboard()
++        (activity as MainActivity).openAlbumsPage(selected)
++    }
++
++    private fun onItemLongClick(item: ArtistItem) {
++        if (item.selectionKey() == null) {
++            return
++        }
++
++        if (selectionMode == null) {
++            startSelection()
++        }
++        toggleSelection(item)
++    }
++
++    private fun toggleSelection(item: ArtistItem) {
++        val key = item.selectionKey() ?: return
++        val updated = ui.selected.toMutableSet()
++        if (!updated.add(key)) {
++            updated.remove(key)
++        }
++        ui.selected = updated
++
++        if (updated.isEmpty()) {
++            finishActMode()
++        } else {
++            updateSelectionTitle()
++        }
++    }
++
++    private fun updateSelectionTitle() {
++        selectionMode?.title = "${ui.selected.size} / ${ui.items.size}"
+     }
+ 
+-    private fun getAdapter() = binding.artistsList.adapter as? ArtistsAdapter
++    private fun startSelection() {
++        val activity = host ?: return
++        selectionMode = activity.startActionMode(object : ActionMode.Callback {
++            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
++                activity.menuInflater.inflate(R.menu.cab_artists, menu)
++                for (i in 0 until menu.size()) {
++                    menu.getItem(i).icon?.mutate()?.setTint(Color.WHITE)
++                }
++                return true
++            }
++
++            override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
++
++            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
++                if (ui.selected.isEmpty()) {
++                    return true
++                }
++
++                when (item.itemId) {
++                    R.id.cab_add_to_playlist -> addToPlaylist()
++                    R.id.cab_add_to_queue -> addToQueue()
++                    R.id.cab_delete -> askDelete()
++                    R.id.cab_share -> share()
++                    R.id.cab_select_all -> selectAll()
++                }
++                return true
++            }
++
++            override fun onDestroyActionMode(mode: ActionMode) {
++                ui.selected = emptySet()
++                selectionMode = null
++            }
++        })
++        updateSelectionTitle()
++    }
++
++    private fun selectAll() {
++        ui.selected = ui.items.mapNotNull { it.selectionKey() }.toSet()
++        updateSelectionTitle()
++    }
++
++    private fun selectedItems(): List<Artist> {
++        return ui.items
++            .filterIsInstance<ArtistItem.Entity>()
++            .filter { ui.selected.contains(it.key) }
++            .mapNotNull { it.payload as? Artist }
++    }
++
++    private fun tracksOf(activity: SimpleControllerActivity, selected: List<Artist>): ArrayList<Track> {
++        return activity.audioHelper.getAlbumTracks(activity.audioHelper.getArtistAlbums(selected))
++    }
++
++    private fun addToQueue() {
++        val activity = host as? SimpleControllerActivity ?: return
++        val selected = selectedItems()
++        ensureBackgroundThread {
++            val tracks = tracksOf(activity, selected)
++            activity.runOnUiThread {
++                activity.addTracksToQueue(tracks) {
++                    finishActMode()
++                }
++            }
++        }
++    }
++
++    private fun addToPlaylist() {
++        val activity = host as? SimpleControllerActivity ?: return
++        val selected = selectedItems()
++        ensureBackgroundThread {
++            val tracks = tracksOf(activity, selected)
++            activity.runOnUiThread {
++                activity.addTracksToPlaylist(tracks) {
++                    finishActMode()
++                }
++            }
++        }
++    }
++
++    private fun share() {
++        val activity = host as? SimpleControllerActivity ?: return
++        val selected = selectedItems()
++        ensureBackgroundThread {
++            activity.shareFiles(tracksOf(activity, selected))
++        }
++    }
++
++    private fun askDelete() {
++        val activity = host as? SimpleControllerActivity ?: return
++        ConfirmationDialog(activity) {
++            val selected = selectedItems()
++            ensureBackgroundThread {
++                val tracks = activity.audioHelper.getArtistTracks(selected)
++                activity.audioHelper.deleteArtists(selected)
++                activity.deleteTracks(tracks) {
++                    activity.runOnUiThread {
++                        val removed = selected.map { it.id }.toSet()
++                        items.removeAll { removed.contains(it.id) }
++                        finishActMode()
++                        showArtists()
++                    }
++                }
++            }
++        }
++    }
+ }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/fragments/GenresFragment.kt b/app/src/main/kotlin/org/fossify/musicplayer/fragments/GenresFragment.kt
+index ea4b9b7..a737f30 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/fragments/GenresFragment.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/fragments/GenresFragment.kt
+@@ -1,108 +1,316 @@
+ package org.fossify.musicplayer.fragments
+ 
+ import android.content.Context
+-import android.content.Intent
++import android.graphics.Color
+ import android.util.AttributeSet
+-import com.google.gson.Gson
++import android.view.ActionMode
++import android.view.Menu
++import android.view.MenuItem
+ import org.fossify.commons.activities.BaseSimpleActivity
++import org.fossify.commons.dialogs.ConfirmationDialog
+ import org.fossify.commons.extensions.areSystemAnimationsEnabled
+-import org.fossify.commons.extensions.beGoneIf
+-import org.fossify.commons.extensions.beVisibleIf
+ import org.fossify.commons.extensions.hideKeyboard
+ import org.fossify.commons.extensions.normalizeString
+ import org.fossify.commons.helpers.ensureBackgroundThread
+ import org.fossify.musicplayer.R
+-import org.fossify.musicplayer.activities.SimpleActivity
+ import org.fossify.musicplayer.activities.MainActivity
+-import org.fossify.musicplayer.adapters.GenresAdapter
+-import org.fossify.musicplayer.databinding.FragmentGenresBinding
++import org.fossify.musicplayer.activities.SimpleActivity
++import org.fossify.musicplayer.activities.SimpleControllerActivity
++import org.fossify.musicplayer.databinding.FragmentGenreBinding
+ import org.fossify.musicplayer.dialogs.ChangeSortingDialog
++import org.fossify.musicplayer.extensions.addTracksToPlaylist
+ import org.fossify.musicplayer.extensions.audioHelper
+ import org.fossify.musicplayer.extensions.config
++import org.fossify.musicplayer.extensions.getGenreCoverArt
+ import org.fossify.musicplayer.extensions.mediaScanner
++import org.fossify.musicplayer.extensions.shareFiles
+ import org.fossify.musicplayer.extensions.viewBinding
+-import org.fossify.musicplayer.helpers.GENRE
++import org.fossify.musicplayer.helpers.ArtistPageStyle
+ import org.fossify.musicplayer.helpers.TAB_GENRES
+ import org.fossify.musicplayer.models.Genre
++import org.fossify.musicplayer.models.Track
+ import org.fossify.musicplayer.models.sortSafely
++import org.fossify.musicplayer.views.ArtistItem
++import org.fossify.musicplayer.views.ArtistScreen
++import org.fossify.musicplayer.views.ArtistUiState
+ 
++// The list is drawn with Compose (see ArtistScreen). This class keeps the data, the search and the selection.
+ class GenresFragment(context: Context, attributeSet: AttributeSet) : MyViewPagerFragment(context, attributeSet) {
+-    private var genres = ArrayList<Genre>()
++    private var items = ArrayList<Genre>()
++    private val ui = ArtistUiState()
+     private val binding by viewBinding(FragmentGenresBinding::bind)
++    private var host: BaseSimpleActivity? = null
++    private var contentSet = false
++    private var loaded = false
++    private var message = ""
++    private var selectionMode: ActionMode? = null
++
++    override val itemCount: Int?
++        get() = if (loaded) ui.items.size else null
++
++    override fun setContentInsets(top: Int, bottom: Int) {
++        ui.topInset = top
++        ui.bottomInset = bottom
++    }
+ 
+     override fun setupFragment(activity: BaseSimpleActivity) {
++        host = activity
++        if (!contentSet) {
++            contentSet = true
++            ui.keyed = true
++            ui.style = ArtistPageStyle.from(context)
++            ui.emptyMessage = context.getString(R.string.loading_files)
++            ui.bubble = { item ->
++                ((item as? ArtistItem.Entity)?.payload as? Genre)?.getBubbleText(context.config.genreSorting).orEmpty()
++            }
++            binding.genresCompose.setContent {
++                ArtistScreen(ui, ::onItemClick, ::onItemLongClick)
++            }
++        }
++
+         ensureBackgroundThread {
+-            val cachedGenres = activity.audioHelper.getAllGenres()
++            val cached = activity.audioHelper.getAllGenres()
+             activity.runOnUiThread {
+-                gotGenres(activity, cachedGenres)
++                gotGenres(activity, cached)
+             }
+         }
+     }
+ 
+-    private fun gotGenres(activity: BaseSimpleActivity, cachedGenres: ArrayList<Genre>) {
+-        genres = cachedGenres
+-        activity.runOnUiThread {
+-            val scanning = activity.mediaScanner.isScanning()
+-            binding.genresPlaceholder.text = if (scanning) {
+-                context.getString(R.string.loading_files)
+-            } else {
+-                context.getString(org.fossify.commons.R.string.no_items_found)
+-            }
++    private fun gotGenres(activity: BaseSimpleActivity, cached: ArrayList<Genre>) {
++        val firstLoad = !loaded
++        val changed = items.sortedBy { it.id } != cached.sortedBy { it.id }
++        items = cached
++        loaded = true
++        ui.style = ArtistPageStyle.from(context)
+ 
+-            binding.genresPlaceholder.beVisibleIf(genres.isEmpty())
++        message = if (activity.mediaScanner.isScanning()) {
++            context.getString(R.string.loading_files)
++        } else {
++            context.getString(org.fossify.commons.R.string.no_items_found)
++        }
+ 
+-            val adapter = binding.genresList.adapter
+-            if (adapter == null) {
+-                GenresAdapter(activity, genres, binding.genresList) {
+-                    activity.hideKeyboard()
+-                    (activity as MainActivity).openTracksPage(genre = it as Genre)
+-                }.apply {
+-                    binding.genresList.adapter = this
+-                }
++        if (firstLoad && items.isNotEmpty() && ui.style.animate && context.areSystemAnimationsEnabled) {
++            ui.animateEntrance = true
++            postDelayed({ ui.animateEntrance = false }, ui.style.totalMs)
++        }
+ 
+-                if (context.areSystemAnimationsEnabled) {
+-                    binding.genresList.scheduleLayoutAnimation()
+-                }
+-            } else {
+-                val oldItems = (adapter as GenresAdapter).items
+-                if (oldItems.sortedBy { it.id }.hashCode() != genres.sortedBy { it.id }.hashCode()) {
+-                    adapter.updateItems(genres)
+-                }
+-            }
++        if (firstLoad || changed) {
++            showGenres()
++        } else {
++            ui.emptyMessage = if (ui.items.isEmpty()) message else null
++        }
++    }
++
++    private fun entityOf(item: Genre): ArtistItem.Entity {
++        val subtitle = resources.getQuantityString(R.plurals.tracks_plural, item.trackCnt, item.trackCnt)
++        return ArtistItem.Entity(
++            key = "genre_${item.id}",
++            title = item.title,
++            subtitle = subtitle,
++            bigPlaceholder = true,
++            payload = item,
++            loadArt = { ctx, callback -> ctx.getGenreCoverArt(item, callback) }
++        )
++    }
++
++    private fun showGenres() {
++        val query = ui.query
++        val list = if (query.isEmpty()) {
++            items.toList()
++        } else {
++            val normalizedText = query.normalizeString()
++            items.filter { it.title.normalizeString().contains(normalizedText, true) }
+         }
++
++        ui.items = list.map { entityOf(it) }
++        ui.emptyMessage = if (list.isEmpty()) message else null
++
++        val keys = ui.items.mapNotNull { it.selectionKey() }.toSet()
++        val stillSelected = ui.selected.filter { keys.contains(it) }.toSet()
++        if (stillSelected.isEmpty()) {
++            finishActMode()
++        } else if (stillSelected != ui.selected) {
++            ui.selected = stillSelected
++            updateSelectionTitle()
++        }
++        (context as? MainActivity)?.onTabContentChanged()
+     }
+ 
+     override fun finishActMode() {
+-        getAdapter()?.finishActMode()
++        ui.selected = emptySet()
++        selectionMode?.finish()
++        selectionMode = null
+     }
+ 
+     override fun onSearchQueryChanged(text: String) {
+-        val normalizedText = text.normalizeString()
+-        val filtered = genres.filter {
+-            it.title.normalizeString().contains(normalizedText, true)
+-        }.toMutableList() as ArrayList<Genre>
+-        getAdapter()?.updateItems(filtered, text)
+-        binding.genresPlaceholder.beVisibleIf(filtered.isEmpty())
++        ui.query = text
++        showGenres()
+     }
+ 
+     override fun onSearchClosed() {
+-        getAdapter()?.updateItems(genres)
+-        binding.genresPlaceholder.beGoneIf(genres.isNotEmpty())
++        ui.query = ""
++        showGenres()
+     }
+ 
+     override fun onSortOpen(activity: SimpleActivity) {
+         ChangeSortingDialog(activity, TAB_GENRES) {
+-            val adapter = getAdapter() ?: return@ChangeSortingDialog
+-            genres.sortSafely(activity.config.genreSorting)
+-            adapter.updateItems(genres, forceUpdate = true)
++            items.sortSafely(activity.config.genreSorting)
++            showGenres()
+         }
+     }
+ 
+     override fun setupColors(textColor: Int, adjustedPrimaryColor: Int) {
+-        binding.genresPlaceholder.setTextColor(textColor)
+-        binding.genresFastscroller.updateColors(adjustedPrimaryColor)
+-        getAdapter()?.updateColors(textColor)
++        ui.textColor = textColor
++        ui.primaryColor = adjustedPrimaryColor
++        ui.useSecondTextColor = context.config.useSecondTextColor
++        ui.secondTextColor = context.config.secondTextColor
++        ui.style = ArtistPageStyle.from(context)
++    }
++
++    private fun onItemClick(item: ArtistItem) {
++        if (selectionMode != null) {
++            toggleSelection(item)
++            return
++        }
++
++        val activity = host ?: return
++        val selected = (item as? ArtistItem.Entity)?.payload as? Genre ?: return
++        activity.hideKeyboard()
++        (activity as MainActivity).openTracksPage(genre = selected)
++    }
++
++    private fun onItemLongClick(item: ArtistItem) {
++        if (item.selectionKey() == null) {
++            return
++        }
++
++        if (selectionMode == null) {
++            startSelection()
++        }
++        toggleSelection(item)
++    }
++
++    private fun toggleSelection(item: ArtistItem) {
++        val key = item.selectionKey() ?: return
++        val updated = ui.selected.toMutableSet()
++        if (!updated.add(key)) {
++            updated.remove(key)
++        }
++        ui.selected = updated
++
++        if (updated.isEmpty()) {
++            finishActMode()
++        } else {
++            updateSelectionTitle()
++        }
++    }
++
++    private fun updateSelectionTitle() {
++        selectionMode?.title = "${ui.selected.size} / ${ui.items.size}"
+     }
+ 
+-    private fun getAdapter() = binding.genresList.adapter as? GenresAdapter
++    private fun startSelection() {
++        val activity = host ?: return
++        selectionMode = activity.startActionMode(object : ActionMode.Callback {
++            override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
++                activity.menuInflater.inflate(R.menu.cab_genres, menu)
++                for (i in 0 until menu.size()) {
++                    menu.getItem(i).icon?.mutate()?.setTint(Color.WHITE)
++                }
++                return true
++            }
++
++            override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
++
++            override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
++                if (ui.selected.isEmpty()) {
++                    return true
++                }
++
++                when (item.itemId) {
++                    R.id.cab_add_to_playlist -> addToPlaylist()
++                    R.id.cab_add_to_queue -> addToQueue()
++                    R.id.cab_delete -> askDelete()
++                    R.id.cab_share -> share()
++                    R.id.cab_select_all -> selectAll()
++                }
++                return true
++            }
++
++            override fun onDestroyActionMode(mode: ActionMode) {
++                ui.selected = emptySet()
++                selectionMode = null
++            }
++        })
++        updateSelectionTitle()
++    }
++
++    private fun selectAll() {
++        ui.selected = ui.items.mapNotNull { it.selectionKey() }.toSet()
++        updateSelectionTitle()
++    }
++
++    private fun selectedItems(): List<Genre> {
++        return ui.items
++            .filterIsInstance<ArtistItem.Entity>()
++            .filter { ui.selected.contains(it.key) }
++            .mapNotNull { it.payload as? Genre }
++    }
++
++    private fun tracksOf(activity: SimpleControllerActivity, selected: List<Genre>): ArrayList<Track> {
++        return activity.audioHelper.getGenreTracks(selected)
++    }
++
++    private fun addToQueue() {
++        val activity = host as? SimpleControllerActivity ?: return
++        val selected = selectedItems()
++        ensureBackgroundThread {
++            val tracks = tracksOf(activity, selected)
++            activity.runOnUiThread {
++                activity.addTracksToQueue(tracks) {
++                    finishActMode()
++                }
++            }
++        }
++    }
++
++    private fun addToPlaylist() {
++        val activity = host as? SimpleControllerActivity ?: return
++        val selected = selectedItems()
++        ensureBackgroundThread {
++            val tracks = tracksOf(activity, selected)
++            activity.runOnUiThread {
++                activity.addTracksToPlaylist(tracks) {
++                    finishActMode()
++                }
++            }
++        }
++    }
++
++    private fun share() {
++        val activity = host as? SimpleControllerActivity ?: return
++        val selected = selectedItems()
++        ensureBackgroundThread {
++            activity.shareFiles(tracksOf(activity, selected))
++        }
++    }
++
++    private fun askDelete() {
++        val activity = host as? SimpleControllerActivity ?: return
++        ConfirmationDialog(activity) {
++            val selected = selectedItems()
++            ensureBackgroundThread {
++                val tracks = activity.audioHelper.getGenreTracks(selected)
++                activity.audioHelper.deleteGenres(selected)
++                activity.deleteTracks(tracks) {
++                    activity.runOnUiThread {
++                        val removed = selected.map { it.id }.toSet()
++                        items.removeAll { removed.contains(it.id) }
++                        finishActMode()
++                        showGenres()
++                    }
++                }
++            }
++        }
++    }
+ }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt
+index 246fcb4..a147eba 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsPageView.kt
+@@ -121,7 +121,7 @@ class AlbumsPageView(
+         }
+ 
+         when (item) {
+-            is ArtistItem.Header, is ArtistItem.Section -> Unit
++            is ArtistItem.Header, is ArtistItem.Section, is ArtistItem.Entity -> Unit
+             is ArtistItem.AlbumEntry -> {
+                 host.hideKeyboard()
+                 host.openTracksPage(album = item.album)
+@@ -329,7 +329,7 @@ class AlbumsPageView(
+                             when (item) {
+                                 is ArtistItem.TrackEntry -> !trackIds.contains(item.track.mediaStoreId)
+                                 is ArtistItem.AlbumEntry -> !albumIds.contains(item.album.id)
+-                                is ArtistItem.Header, is ArtistItem.Section -> true
++                                is ArtistItem.Header, is ArtistItem.Section, is ArtistItem.Entity -> true
+                             }
+                         }
+                         finishSelection()
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/ArtistScreen.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/ArtistScreen.kt
+index f248a26..4259ba8 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/ArtistScreen.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/ArtistScreen.kt
+@@ -95,10 +95,21 @@ sealed class ArtistItem {
+     class AlbumEntry(val album: Album) : ArtistItem()
+     class TrackEntry(val track: Track) : ArtistItem()
+ 
++    /** A row of a main tab list (an artist or a genre). */
++    class Entity(
++        val key: String,
++        val title: String,
++        val subtitle: String,
++        val bigPlaceholder: Boolean,
++        val payload: Any,
++        val loadArt: (Context, (Any?) -> Unit) -> Unit,
++    ) : ArtistItem()
++
+     /** Key used for the selection. Headings can not be selected. */
+     fun selectionKey(): String? = when (this) {
+         is Header -> null
+         is Section -> null
++        is Entity -> key
+         is AlbumEntry -> "a${album.id}"
+         is TrackEntry -> "t${track.mediaStoreId}"
+     }
+@@ -144,6 +155,7 @@ private fun ArtistItem.stableKey(): Any = when (this) {
+     is ArtistItem.Section -> "s_$title"
+     is ArtistItem.AlbumEntry -> "a${album.id}"
+     is ArtistItem.TrackEntry -> trackKeyOf(track)
++    is ArtistItem.Entity -> key
+ }
+ 
+ private fun ArtistUiState.bubbleFor(index: Int): String {
+@@ -154,6 +166,7 @@ private fun ArtistUiState.bubbleFor(index: Int): String {
+         is ArtistItem.Section -> item.title
+         is ArtistItem.AlbumEntry -> item.album.title
+         is ArtistItem.TrackEntry -> item.track.title
++        is ArtistItem.Entity -> item.title
+     }
+ }
+ 
+@@ -184,6 +197,7 @@ fun ArtistScreen(
+                 when (item) {
+                     is ArtistItem.Header -> HeaderRow(item.header, index, ui)
+                     is ArtistItem.Section -> SectionRow(item, index, ui)
++                    is ArtistItem.Entity -> EntityRow(item, index, ui, selected, { onClick(item) }, { onLongClick(item) })
+                     is ArtistItem.AlbumEntry -> AlbumEntryRow(item.album, index, ui, selected, { onClick(item) }, { onLongClick(item) })
+                     is ArtistItem.TrackEntry -> TrackEntryRow(
+                         track = item.track,
+@@ -391,6 +405,56 @@ private fun AlbumEntryRow(
+     }
+ }
+ 
++@Composable
++private fun EntityRow(
++    item: ArtistItem.Entity,
++    index: Int,
++    ui: ArtistUiState,
++    selected: Boolean,
++    onClick: () -> Unit,
++    onLongClick: () -> Unit,
++) {
++    val margin = dimensionResource(org.fossify.commons.R.dimen.normal_margin)
++    val activityMargin = dimensionResource(org.fossify.commons.R.dimen.activity_margin)
++    val imageSize = dimensionResource(R.dimen.artist_image_size)
++    val titleSize = dimenSp(org.fossify.commons.R.dimen.bigger_text_size)
++    val infoSize = dimenSp(org.fossify.commons.R.dimen.normal_text_size)
++    val appFont = rememberAppFontFamily()
++    val primary = Color(ui.primaryColor)
++    val query = ui.query
++    val title = remember(item.title, query, ui.primaryColor) { highlightText(item.title, query, primary) }
++
++    RowFrame(ui, index, selected, onClick, onLongClick) {
++        Row(
++            Modifier
++                .fillMaxWidth()
++                .padding(margin)
++        ) {
++            ArtistCover(item.key, imageSize, ui, item.bigPlaceholder, item.loadArt)
++            Column(
++                Modifier
++                    .weight(1f)
++                    .height(imageSize)
++                    .padding(start = activityMargin),
++                verticalArrangement = Arrangement.Center
++            ) {
++                BasicText(
++                    text = title,
++                    maxLines = 3,
++                    overflow = TextOverflow.Ellipsis,
++                    style = TextStyle(fontFamily = appFont, color = Color(ui.textColor), fontSize = titleSize)
++                )
++                BasicText(
++                    text = item.subtitle,
++                    maxLines = 1,
++                    overflow = TextOverflow.Ellipsis,
++                    style = TextStyle(fontFamily = appFont, color = secondColor(ui, 0.8f), fontSize = infoSize)
++                )
++            }
++        }
++    }
++}
++
+ private fun highlightText(text: String, query: String, color: Color): AnnotatedString = buildAnnotatedString {
+     val start = if (query.isEmpty()) -1 else text.indexOf(query, ignoreCase = true)
+     if (start < 0) {
+diff --git a/app/src/main/res/layout/fragment_artists.xml b/app/src/main/res/layout/fragment_artists.xml
+index 03a3f78..ac1dfd3 100644
+--- a/app/src/main/res/layout/fragment_artists.xml
++++ b/app/src/main/res/layout/fragment_artists.xml
+@@ -1,36 +1,12 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <org.fossify.musicplayer.fragments.ArtistsFragment xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:app="http://schemas.android.com/apk/res-auto"
+     android:id="@+id/artists_fragment_holder"
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content">
+ 
+-    <org.fossify.commons.views.MyTextView
+-        android:id="@+id/artists_placeholder"
++    <androidx.compose.ui.platform.ComposeView
++        android:id="@+id/artists_compose"
+         android:layout_width="match_parent"
+-        android:layout_height="wrap_content"
+-        android:layout_centerHorizontal="true"
+-        android:alpha="0.8"
+-        android:gravity="center"
+-        android:paddingStart="@dimen/activity_margin"
+-        android:paddingTop="@dimen/activity_margin"
+-        android:paddingEnd="@dimen/activity_margin"
+-        android:text="@string/loading_files"
+-        android:textSize="@dimen/bigger_text_size"
+-        android:textStyle="italic" />
++        android:layout_height="match_parent" />
+ 
+-    <com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
+-        android:id="@+id/artists_fastscroller"
+-        android:layout_width="match_parent"
+-        android:layout_height="wrap_content">
+-
+-        <org.fossify.commons.views.MyRecyclerView
+-            android:id="@+id/artists_list"
+-            android:layout_width="match_parent"
+-            android:layout_height="match_parent"
+-            android:clipToPadding="false"
+-            android:layoutAnimation="@anim/layout_animation"
+-            app:layoutManager="org.fossify.commons.views.MyLinearLayoutManager" />
+-
+-    </com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller>
+ </org.fossify.musicplayer.fragments.ArtistsFragment>
+diff --git a/app/src/main/res/layout/fragment_genres.xml b/app/src/main/res/layout/fragment_genres.xml
+index 359de21..5979876 100644
+--- a/app/src/main/res/layout/fragment_genres.xml
++++ b/app/src/main/res/layout/fragment_genres.xml
+@@ -1,36 +1,12 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <org.fossify.musicplayer.fragments.GenresFragment xmlns:android="http://schemas.android.com/apk/res/android"
+-    xmlns:app="http://schemas.android.com/apk/res-auto"
+     android:id="@+id/genres_fragment_holder"
+     android:layout_width="match_parent"
+     android:layout_height="wrap_content">
+ 
+-    <org.fossify.commons.views.MyTextView
+-        android:id="@+id/genres_placeholder"
++    <androidx.compose.ui.platform.ComposeView
++        android:id="@+id/genres_compose"
+         android:layout_width="match_parent"
+-        android:layout_height="wrap_content"
+-        android:layout_centerHorizontal="true"
+-        android:alpha="0.8"
+-        android:gravity="center"
+-        android:paddingStart="@dimen/activity_margin"
+-        android:paddingTop="@dimen/activity_margin"
+-        android:paddingEnd="@dimen/activity_margin"
+-        android:text="@string/loading_files"
+-        android:textSize="@dimen/bigger_text_size"
+-        android:textStyle="italic" />
++        android:layout_height="match_parent" />
+ 
+-    <com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller
+-        android:id="@+id/genres_fastscroller"
+-        android:layout_width="match_parent"
+-        android:layout_height="wrap_content">
+-
+-        <org.fossify.commons.views.MyRecyclerView
+-            android:id="@+id/genres_list"
+-            android:layout_width="match_parent"
+-            android:layout_height="match_parent"
+-            android:clipToPadding="false"
+-            android:layoutAnimation="@anim/layout_animation"
+-            app:layoutManager="org.fossify.commons.views.MyLinearLayoutManager" />
+-
+-    </com.qtalk.recyclerviewfastscroller.RecyclerViewFastScroller>
+ </org.fossify.musicplayer.fragments.GenresFragment>
