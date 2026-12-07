@@ -178,6 +178,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
         val player = active
         if (!player.isPlaying || player.repeatMode == Player.REPEAT_MODE_ONE) return
         val current = player.currentMediaItem ?: return
+        if (AutomixLive.markMediaId != current.mediaId) AutomixLive.markMediaId = ""
         val nextIndex = player.nextMediaItemIndex
         if (nextIndex == C.INDEX_UNSET || nextIndex == player.currentMediaItemIndex) return
         val next = player.getMediaItemAt(nextIndex)
@@ -212,6 +213,9 @@ class AutomixCrossfader(private val service: PlaybackService) {
             return
         }
         val startOut = leave - (preroll * speed).toLong()
+        AutomixLive.markMediaId = current.mediaId
+        AutomixLive.markStartMs = leave
+        AutomixLive.markEndMs = leave + overlapMs
         val position = player.currentPosition
         if (position < startOut - ARM_LEAD_MS || position > startOut + 1000L) return
         arm(player, current, next, pairKey, found, leave, preroll, startOut)
@@ -310,6 +314,10 @@ class AutomixCrossfader(private val service: PlaybackService) {
         AutomixLive.phase = "armed"
         AutomixLive.beatMatched = beat
         AutomixLive.ramping = false
+        AutomixLive.swapped = false
+        AutomixLive.rampProgress = 0f
+        AutomixLive.fromId = current.mediaId
+        AutomixLive.toId = next.mediaId
         AnalysisLog.note(
             "Blend armed (${if (beat) "beat-matched, new song at %.3fx".format(speedT / baseSpeed) else "plain"}): " +
                 "${current.mediaId} -> ${next.mediaId}, start at $startOutMs ms, leave at $leaveMs ms, enter at $enterMs ms"
@@ -412,6 +420,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
         into.volume = sin(p * PI / 2).toFloat()
         AutomixLive.outgoing = out.volume
         AutomixLive.incoming = into.volume
+        AutomixLive.rampProgress = p.toFloat()
         if (!swapped && p >= SWAP_AT) swapRoles()
         if (p >= 1.0 || out.playbackState == Player.STATE_ENDED) finish()
     }
@@ -477,6 +486,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
         standbyEqualizer = null
         if (copy != null) SimpleEqualizer.adopt(copy) else SimpleEqualizer.setupEqualizer(app, new)
         swapped = true
+        AutomixLive.swapped = true
         AnalysisLog.note("Blend: roles swapped, the new song is now the session's player")
         service.updatePlaybackState()
     }
@@ -491,6 +501,8 @@ class AutomixCrossfader(private val service: PlaybackService) {
         AutomixLive.finished++
         AutomixLive.phase = "idle"
         AutomixLive.ramping = false
+        AutomixLive.swapped = false
+        AutomixLive.rampProgress = 0f
         AnalysisLog.note("Blend finished")
     }
 
@@ -500,6 +512,8 @@ class AutomixCrossfader(private val service: PlaybackService) {
         AutomixLive.lastCancel = reason
         AutomixLive.phase = "idle"
         AutomixLive.ramping = false
+        AutomixLive.swapped = false
+        AutomixLive.rampProgress = 0f
         if (swapped) {
             // The new deck is the session's player now; the old one is only fading out.
             runCatching { outgoing?.release() }

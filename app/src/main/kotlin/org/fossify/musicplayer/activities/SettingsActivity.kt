@@ -55,6 +55,7 @@ class SettingsActivity : SimpleControllerActivity() {
         setupAiku()
         setupAikuSpace()
         setupAutomix()
+        setupAutomixAppearance()
         setupUseEnglish()
         setupLanguage()
         setupManageExcludedFolders()
@@ -102,18 +103,6 @@ class SettingsActivity : SimpleControllerActivity() {
             if (enabled) AutomixModels.download(applicationContext)
         }
 
-        settingsAutomixArt.isChecked = config.automixArtTransition
-        settingsAutomixArtHolder.setOnClickListener {
-            settingsAutomixArt.toggle()
-            config.automixArtTransition = settingsAutomixArt.isChecked
-        }
-
-        settingsAutomixMiniArt.isChecked = config.automixMiniArtTransition
-        settingsAutomixMiniArtHolder.setOnClickListener {
-            settingsAutomixMiniArt.toggle()
-            config.automixMiniArtTransition = settingsAutomixMiniArt.isChecked
-        }
-
         // Placeholder: switched on once the app can show synced lyrics.
         settingsAutomixLyrics.isChecked = false
         settingsAutomixLyrics.isEnabled = false
@@ -123,8 +112,6 @@ class SettingsActivity : SimpleControllerActivity() {
 
         arrayOf(
             settingsAutomixSubtitle,
-            settingsAutomixArtSubtitle,
-            settingsAutomixMiniArtSubtitle,
             settingsAutomixLyricsSubtitle
         ).forEach { it.alpha = 0.6f }
 
@@ -242,6 +229,12 @@ class SettingsActivity : SimpleControllerActivity() {
     private fun setupWindowAnimation() {
         binding.settingsWindowAnimationHolder.setOnClickListener {
             startActivity(Intent(this, WindowAnimSettingsActivity::class.java))
+        }
+    }
+
+    private fun setupAutomixAppearance() {
+        binding.settingsAutomixAppearanceHolder.setOnClickListener {
+            startActivity(Intent(this, AutomixAppearanceActivity::class.java))
         }
     }
 

@@ -56,6 +56,9 @@ const val SWAP_PREV_NEXT = "swap_prev_next"
 const val AUTOMIX_ENABLED = "automix_enabled"
 const val AUTOMIX_ART_TRANSITION = "automix_art_transition"
 const val AUTOMIX_MINI_ART_TRANSITION = "automix_mini_art_transition"
+const val AUTOMIX_ART_STYLE = "automix_art_style"
+const val AUTOMIX_ART_WHOLE = 0
+const val AUTOMIX_ART_AFTER = 1
 const val AUTOMIX_PERFORMANCE = "automix_performance"
 
 // Automix analysis CPU budget (inference threads: 1, 2, 4).

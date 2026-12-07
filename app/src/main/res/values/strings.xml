@@ -457,9 +457,14 @@
     <string name="automix_enabled_subtitle">Times and blends every transition from the tracks themselves. Turn it off if the phone gets hot or playback stutters.</string>
     <string name="automix_disabled_subtitle">Times and blends transitions automatically, without a slider. Performance may vary on slower devices.</string>
     <string name="automix_art_transition">Art transition</string>
-    <string name="automix_art_transition_subtitle">Smoothly blends cover art between tracks during Automix.</string>
-    <string name="automix_mini_art_transition">Mini-player art transition</string>
-    <string name="automix_mini_art_transition_subtitle">Shows artwork transitions in the mini-player during Automix.</string>
+    <string name="automix_art_transition_subtitle">The cover dissolves into the next song\'s cover during a blend.</string>
+    <string name="automix_mini_art_transition">Progress bar mix indicator</string>
+    <string name="automix_mini_art_transition_subtitle">Marks the blend on the progress bar, pulses while it plays and shows \"Mixing\".</string>
+    <string name="automix_appearance">Automix</string>
+    <string name="automix_art_style">Art style</string>
+    <string name="automix_art_style_whole">Dissolve during the whole blend</string>
+    <string name="automix_art_style_after">Dissolve after the song switches (like BitChord)</string>
+    <string name="automix_mixing">Mixing</string>
     <string name="automix_lyrics_loops">Lyrics-assisted loops</string>
     <string name="automix_lyrics_loops_subtitle">Uses synced lyrics so a loop never cuts a sung line. Needs lyrics support, which this app doesn\'t have yet, so it\'s off for now. Loops use the vocal mask instead.</string>
     <string name="automix_model">Automix model</string>

@@ -32,6 +32,12 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getBoolean(AUTOMIX_ART_TRANSITION, true)
         set(value) = prefs.edit().putBoolean(AUTOMIX_ART_TRANSITION, value).apply()
 
+    /** How the cover dissolves: [AUTOMIX_ART_WHOLE] over the whole blend, or [AUTOMIX_ART_AFTER] once the song switches. */
+    var automixArtStyle: Int
+        get() = prefs.getInt(AUTOMIX_ART_STYLE, AUTOMIX_ART_AFTER)
+        set(value) = prefs.edit().putInt(AUTOMIX_ART_STYLE, value).apply()
+
+    /** The progress bar mix indicator (kept under its old key so nobody has to switch it on again). */
     var automixMiniArtTransition: Boolean
         get() = prefs.getBoolean(AUTOMIX_MINI_ART_TRANSITION, true)
         set(value) = prefs.edit().putBoolean(AUTOMIX_MINI_ART_TRANSITION, value).apply()

@@ -18,4 +18,13 @@ object AutomixLive {
     @Volatile var ramping = false
     @Volatile var rampAt = 0L
     @Volatile var phaseErrorMs = 0.0
+
+    // For the player screen: where the blend sits on the song, and how far along it is.
+    @Volatile var markMediaId = ""
+    @Volatile var markStartMs = 0L
+    @Volatile var markEndMs = 0L
+    @Volatile var rampProgress = 0f
+    @Volatile var swapped = false
+    @Volatile var fromId = ""
+    @Volatile var toId = ""
 }

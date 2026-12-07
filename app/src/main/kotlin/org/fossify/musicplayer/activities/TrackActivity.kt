@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.activities
 
+import org.fossify.musicplayer.helpers.AutomixPlayerUi
 import org.fossify.musicplayer.helpers.ColorfulX
 import org.fossify.musicplayer.helpers.CxSettings
 import org.fossify.musicplayer.helpers.CxSongs
@@ -126,6 +127,25 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private lateinit var nextTrackPlaceholder: Drawable
 
     private val handler = Handler(Looper.getMainLooper())
+    private var speedShown = true
+
+    private val automixUi by lazy {
+        AutomixPlayerUi(
+            context = this,
+            overlay = binding.activityTrackMixOverlay,
+            label = binding.activityTrackMixLabel,
+            speedViews = listOf(binding.activityTrackSpeed, binding.activityTrackSpeedIcon, binding.activityTrackSpeedClickArea),
+            speedShown = { speedShown },
+            baseImage = binding.activityTrackImage,
+            blendImage = binding.activityTrackImageBlend,
+            progressBar = binding.activityTrackProgressbar,
+            currentMediaId = { currentMediaIdForAutomix },
+            loadNextCover = ::loadBlendCover,
+        )
+    }
+
+    @Volatile
+    private var currentMediaIdForAutomix: String? = null
 
     private val seekHandler = Handler(Looper.getMainLooper())
     private val seekWindowEndRunnable = Runnable {
@@ -360,10 +380,12 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         registerVolumeObserver()
         updatePlayerState()
         updateTrackInfo()
+        automixUi.start()
     }
 
     override fun onPause() {
         super.onPause()
+        automixUi.stop()
         unregisterVolumeObserver()
         cxView?.stop()
         cancelProgressUpdate()
@@ -390,6 +412,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     private fun setupTrackInfo(item: MediaItem?) {
         val track = item?.toTrack() ?: return
+        currentMediaIdForAutomix = item?.mediaId
 
         setupTopArt(track)
         updateLikeButton(item?.mediaId)
@@ -718,6 +741,12 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             activityTrackProgressCurrent.moveBy(s["time_current_x"], s["time_current_y"])
             activityTrackProgressMax.moveBy(s["time_total_x"], s["time_total_y"])
             val showSpeed = s["show_speed"] == 1
+            speedShown = showSpeed
+            activityTrackMixOverlay.thickness = barThickness.toFloat()
+            activityTrackMixOverlay.markColor = playerText()
+            activityTrackMixOverlay.translationX = activityTrackProgressbar.translationX
+            activityTrackMixOverlay.translationY = activityTrackProgressbar.translationY
+            activityTrackMixLabel.setTextColor(playerText())
             activityTrackSpeed.beVisibleIf(showSpeed)
             activityTrackSpeedIcon.beVisibleIf(showSpeed)
             activityTrackSpeedClickArea.beVisibleIf(showSpeed)
@@ -975,6 +1004,24 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         }
     }
 
+    /** Loads the next song's cover at full size, for the dissolve that starts before the song switches. */
+    private fun loadBlendCover(onReady: (Drawable) -> Unit) {
+        withPlayer {
+            val next = nextMediaItem?.toTrack() ?: return@withPlayer
+            val albumSize = binding.activityTrackAlbumCard.layoutParams.width
+            val wantedSize = if (albumSize > 0) albumSize else min(resources.getCoverArtHeight(), realScreenSize.x)
+            getTrackCoverArt(next) { coverArt ->
+                loadGlideResource(
+                    model = coverArt,
+                    options = RequestOptions().centerCrop(),
+                    size = Size(wantedSize, wantedSize),
+                    onLoadFailed = {},
+                    onResourceReady = { drawable -> runOnUiThread { onReady(drawable) } }
+                )
+            }
+        }
+    }
+
     private fun setupTopArt(track: Track) {
         val requestId = ++coverRequestId
         getTrackCoverArt(track) { coverArt ->
@@ -1007,6 +1054,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                     runOnUiThread {
                         if (requestId == coverRequestId) {
                             binding.activityTrackImage.scaleType = ImageView.ScaleType.CENTER_CROP
+                            automixUi.beforeCoverChange()
                             binding.activityTrackImage.setImageDrawable(it)
                             onCoverReady(track, it)
                         }

@@ -43,6 +43,14 @@
                     android:scaleType="centerCrop"
                     android:src="@drawable/ic_headset" />
 
+                <ImageView
+                    android:id="@+id/activity_track_image_blend"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
+
             </FrameLayout>
 
             <androidx.constraintlayout.widget.ConstraintLayout
@@ -127,6 +135,28 @@
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintStart_toStartOf="parent"
                     app:layout_constraintTop_toTopOf="parent" />
+
+                <org.fossify.musicplayer.views.AutomixBarOverlay
+                    android:id="@+id/activity_track_mix_overlay"
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    app:layout_constraintBottom_toBottomOf="@+id/activity_track_progressbar"
+                    app:layout_constraintEnd_toEndOf="@+id/activity_track_progressbar"
+                    app:layout_constraintStart_toStartOf="@+id/activity_track_progressbar"
+                    app:layout_constraintTop_toTopOf="@+id/activity_track_progressbar" />
+
+                <org.fossify.commons.views.MyTextView
+                    android:id="@+id/activity_track_mix_label"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:paddingTop="@dimen/normal_margin"
+                    android:paddingBottom="@dimen/normal_margin"
+                    android:text="@string/automix_mixing"
+                    android:textStyle="bold"
+                    android:visibility="gone"
+                    app:layout_constraintEnd_toEndOf="parent"
+                    app:layout_constraintStart_toStartOf="parent"
+                    app:layout_constraintTop_toBottomOf="@+id/activity_track_progressbar" />
 
                 <org.fossify.commons.views.MyTextView
                     android:id="@+id/activity_track_progress_current"

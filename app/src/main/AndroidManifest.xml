@@ -130,6 +130,13 @@
             android:parentActivityName=".activities.SettingsActivity" />
 
         <activity
+            android:name=".activities.AutomixAppearanceActivity"
+            android:configChanges="orientation"
+            android:exported="false"
+            android:label="@string/automix_appearance"
+            android:parentActivityName=".activities.SettingsActivity" />
+
+        <activity
             android:name=".activities.ArtistPageSettingsActivity"
             android:configChanges="orientation"
             android:exported="false"
