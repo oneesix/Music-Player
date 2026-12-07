@@ -482,6 +482,8 @@
     <string name="automix_test_add">+ Add song</string>
     <string name="automix_test_run">Run test</string>
     <string name="automix_crossfade_test">Test crossfade</string>
+    <string name="automix_jump_test">Test jump into transition</string>
+    <string name="automix_jump_hint">Plays song 1 for 3 s, then jumps into the transition four ways to check a blend still happens. Needs exactly 2 songs.</string>
     <string name="automix_crossfade_hint">Test crossfade needs exactly 2 songs. It plays them and runs the checks by itself. You only listen.</string>
     <string name="automix_test_run_again">Run again</string>
     <string name="automix_test_search">Search songs</string>

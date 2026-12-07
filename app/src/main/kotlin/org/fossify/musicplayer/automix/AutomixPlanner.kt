@@ -50,6 +50,23 @@ object AutomixPlanner {
     fun plainCrossfade(outgoing: AutomixAnalysis, incoming: AutomixAnalysis): Plan =
         crossfade(outgoing, incoming, mutableListOf("plain crossfade, no beat matching"))
 
+    /**
+     * A plain crossfade at the end of a song for when an analysis is missing or only partial: only
+     * the real lengths (and the incoming song's silent start, when known) are used.
+     */
+    fun fallbackCrossfade(
+        outgoingSeconds: Double,
+        incomingSeconds: Double?,
+        incoming: AutomixAnalysis?,
+        note: String,
+    ): Plan {
+        val limit = if (incomingSeconds != null && incomingSeconds > 0.0) min(outgoingSeconds, incomingSeconds) else outgoingSeconds
+        val overlap = min(CROSSFADE_SECONDS, limit / 4)
+        val start = max(outgoingSeconds - overlap, 0.0)
+        val enter = incoming?.features?.audibleStartTime?.takeIf { it > 0 } ?: 0.0
+        return Plan(Tier.CROSSFADE, start, enter, overlap, 0, 1.0, listOf(note))
+    }
+
     fun plan(outgoing: AutomixAnalysis, incoming: AutomixAnalysis): Plan {
         val notes = mutableListOf<String>()
         val outTrust = GridTrust.check(outgoing)
