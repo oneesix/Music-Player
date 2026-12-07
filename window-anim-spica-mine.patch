@@ -1,0 +1,769 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/WindowAnimSettingsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/WindowAnimSettingsActivity.kt
+index c1b438c..3c8680e 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/WindowAnimSettingsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/WindowAnimSettingsActivity.kt
+@@ -122,8 +122,14 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
+         }
+         holder.addView(note)
+ 
++        WindowAnim.migrate(config)
++        val moreOn = config.getWindowAnimValue(WindowAnim.KEY_MORE, 0) == 1
+         var lastGroup = 0
+         WindowAnim.settings.forEach { setting ->
++            if (setting.group == R.string.wa_group_more && setting.key != WindowAnim.KEY_MORE && !moreOn) {
++                return@forEach
++            }
++
+             if (setting.group != lastGroup) {
+                 lastGroup = setting.group
+                 addSection(setting.group)
+@@ -277,8 +283,8 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
+     }
+ 
+     private fun addBackdropRow() {
+-        val current = config.getWindowAnimValue(WindowAnim.KEY_BACKDROP, WindowAnim.BACKDROP_DIM)
+-        val currentLabel = WindowAnim.backdrops.firstOrNull { it.first == current }?.second ?: R.string.wa_backdrop_dim
++        val current = config.getWindowAnimValue(WindowAnim.KEY_BACKDROP, WindowAnim.BACKDROP_THEME)
++        val currentLabel = WindowAnim.backdrops.firstOrNull { it.first == current }?.second ?: R.string.wa_backdrop_theme
+         binding.waSettingsHolder.addView(buildChoiceRow(getString(R.string.wa_backdrop), getString(currentLabel)) {
+             val items = ArrayList(WindowAnim.backdrops.map { RadioItem(it.first, getString(it.second)) })
+             RadioGroupDialog(this, items, current) {
+@@ -314,6 +320,9 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
+             setPadding(pad, pad / 2, pad, pad / 2)
+             setOnCheckedChangeListener { _, checked ->
+                 config.setWindowAnimValue(setting.key, if (checked) 1 else 0)
++                if (setting.key == WindowAnim.KEY_MORE) {
++                    buildRows()
++                }
+             }
+         }
+     }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/AnimTest.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AnimTest.kt
+index 6ef7cfb..87de160 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/AnimTest.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AnimTest.kt
+@@ -249,7 +249,7 @@ object AnimTest {
+         } else {
+             AnimProbe.begin("PLAYER open")
+             a.startPlayer(Intent(a, TrackActivity::class.java))
+-            delay(style.openMs + 2000)
++            delay(style.playerMs + 2000)
+             AnimProbe.end()
+ 
+             val opened = player?.get()
+@@ -258,7 +258,7 @@ object AnimTest {
+             } else {
+                 AnimProbe.begin("PLAYER close")
+                 opened.finish()
+-                delay(style.closeMs + 1500)
++                delay(style.playerMs + 1500)
+                 AnimProbe.end()
+             }
+         }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/ArtistPage.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/ArtistPage.kt
+index 60ff023..5cfbfa1 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/ArtistPage.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/ArtistPage.kt
+@@ -8,19 +8,11 @@ import org.fossify.musicplayer.extensions.config
+ object ArtistPage {
+     const val KEY_ANIM = "anim"
+     const val KEY_PRESS = "press"
+-    const val KEY_DELAY_MS = "delay_ms"
+-    const val KEY_ENTER_MS = "enter_ms"
+-    const val KEY_STAGGER_MS = "stagger_ms"
+-    const val KEY_RISE = "rise"
+     const val KEY_CORNERS = "corners"
+ 
+     val settings = listOf(
+         GlassSetting(KEY_ANIM, R.string.ap_anim, 0, 1, 1, "", R.string.ap_group_anim, GlassSetting.SWITCH),
+         GlassSetting(KEY_PRESS, R.string.ap_press, 0, 1, 1, "", R.string.ap_group_anim, GlassSetting.SWITCH),
+-        GlassSetting(KEY_DELAY_MS, R.string.ap_delay, 0, 600, 150, "ms", R.string.ap_group_anim),
+-        GlassSetting(KEY_ENTER_MS, R.string.ap_enter, 0, 1200, 420, "ms", R.string.ap_group_anim),
+-        GlassSetting(KEY_STAGGER_MS, R.string.ap_stagger, 0, 100, 28, "ms", R.string.ap_group_anim),
+-        GlassSetting(KEY_RISE, R.string.ap_rise, 0, 60, 22, "dp", R.string.ap_group_anim),
+         GlassSetting(KEY_CORNERS, R.string.ap_corners, 0, 26, 10, "dp", R.string.ap_group_look),
+     )
+ 
+@@ -30,30 +22,39 @@ object ArtistPage {
+ class ArtistPageStyle(
+     val animate: Boolean,
+     val press: Boolean,
+-    val delayMs: Int,
+-    val enterMs: Int,
++    val cornersDp: Int,
++    /** The next numbers are the Window animation settings (the same ones as SPICaMusic uses). */
+     val staggerMs: Int,
+     val riseDp: Int,
+-    val cornersDp: Int,
++    val entranceStiffness: Float,
++    val entranceDamping: Float,
++    val pressScale: Float,
++    val pressStiffness: Float,
++    val pressDamping: Float,
+ ) {
+     /** How long the entrance of the first items lasts, with a little extra. */
+     val totalMs: Long
+-        get() = delayMs + enterMs + staggerMs * 12L + 150L
++        get() = staggerMs * 10L + SpringCurve(entranceStiffness, entranceDamping, 0.01f).durationMs + 150L
+ 
+     companion object {
+-        val DEFAULT = ArtistPageStyle(true, true, 150, 420, 28, 22, 10)
++        val DEFAULT = ArtistPageStyle(true, true, 10, 55, 28, 380f, 0.75f, 0.95f, 1100f, 0.5f)
+ 
+         fun from(context: Context): ArtistPageStyle {
+             val config = context.config
++            WindowAnim.migrate(config)
+             fun int(key: String) = config.getArtistPageValue(key, ArtistPage.setting(key).def)
++            fun wa(key: String) = config.getWindowAnimValue(key, WindowAnim.setting(key).def)
+             return ArtistPageStyle(
+                 animate = int(ArtistPage.KEY_ANIM) == 1,
+                 press = int(ArtistPage.KEY_PRESS) == 1,
+-                delayMs = int(ArtistPage.KEY_DELAY_MS),
+-                enterMs = int(ArtistPage.KEY_ENTER_MS),
+-                staggerMs = int(ArtistPage.KEY_STAGGER_MS),
+-                riseDp = int(ArtistPage.KEY_RISE),
+                 cornersDp = int(ArtistPage.KEY_CORNERS),
++                staggerMs = wa(WindowAnim.KEY_ENTRANCE_STAGGER),
++                riseDp = wa(WindowAnim.KEY_ENTRANCE_RISE),
++                entranceStiffness = wa(WindowAnim.KEY_ENTRANCE_STIFFNESS).toFloat(),
++                entranceDamping = wa(WindowAnim.KEY_ENTRANCE_DAMPING) / 100f,
++                pressScale = wa(WindowAnim.KEY_PRESS_SCALE) / 100f,
++                pressStiffness = wa(WindowAnim.KEY_PRESS_STIFFNESS).toFloat(),
++                pressDamping = wa(WindowAnim.KEY_PRESS_DAMPING) / 100f,
+             )
+         }
+     }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt
+index 69f9ef2..83af061 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/WindowAnim.kt
+@@ -39,21 +39,40 @@ import java.util.Locale
+ /** Settings of the window animation (Settings - Appearance - Window animation). Stored as "wanim_<key>". */
+ object WindowAnim {
+     const val KEY_ENABLED = "enabled"
+-    const val KEY_BLUR_ON = "blur_on"
+-    const val KEY_KEEP_CORNERS = "keep_corners"
+-    const val KEY_OPEN_MS = "open_ms"
+-    const val KEY_CLOSE_MS = "close_ms"
+-    const val KEY_POPUP_MS = "popup_ms"
++    const val KEY_MORE = "more"
++    const val KEY_PAGE_STIFFNESS = "page_stiffness"
++    const val KEY_PAGE_DAMPING = "page_damping"
+     const val KEY_START_SIZE = "start_size"
+     const val KEY_RADIUS = "radius"
+-    const val KEY_SHADOW = "shadow"
+-    const val KEY_BACK_SIZE = "back_size"
++    const val KEY_RADIUS_POWER = "radius_power"
++    const val KEY_SHADOW_PX = "shadow_px"
++    const val KEY_PAGE_WAIT = "page_wait_ms"
+     const val KEY_BACK_SHIFT = "back_shift"
+     const val KEY_BACK_BLUR = "back_blur"
+     const val KEY_BACKDROP = "backdrop"
++    const val KEY_POPUP_MS = "popup_ms"
++    const val KEY_POPUP_CLOSE_MS = "popup_close_ms"
+     const val KEY_POPUP_BLUR = "popup_blur"
+     const val KEY_POPUP_DIM = "popup_dim"
+     const val KEY_POPUP_SIZE = "popup_size"
++    const val KEY_ENTRANCE_STAGGER = "entrance_stagger"
++    const val KEY_ENTRANCE_RISE = "entrance_rise"
++    const val KEY_ENTRANCE_STIFFNESS = "entrance_stiffness"
++    const val KEY_ENTRANCE_DAMPING = "entrance_damping"
++    const val KEY_PRESS_SCALE = "press_scale"
++    const val KEY_PRESS_STIFFNESS = "press_stiffness"
++    const val KEY_PRESS_DAMPING = "press_damping"
++    const val KEY_PLAYER_STIFFNESS = "player_stiffness"
++    const val KEY_PLAYER_DAMPING = "player_damping"
++    const val KEY_BACK_SIZE = "back_size"
++    const val KEY_KEEP_CORNERS = "keep_corners"
++
++    /** Version of the saved settings. Older values (from the tween based animation) are cleared once. */
++    private const val KEY_SCHEMA = "schema"
++    private const val SCHEMA = 2
++
++    /** The spring of a page never gets closer than this to its end before it is snapped there (same as SPICaMusic). */
++    const val SPRING_THRESHOLD = 0.0005f
+ 
+     const val OPEN = "open"
+     const val CLOSE = "close"
+@@ -64,9 +83,6 @@ object WindowAnim {
+ 
+     const val CURVE_CUSTOM = 6
+ 
+-    /** A new page waits at most this long for its list before it slides in. */
+-    const val PAGE_WAIT_MS = 150L
+-
+     class Curve(@StringRes val label: Int, val x1: Float, val y1: Float, val x2: Float, val y2: Float)
+ 
+     val curves = listOf(
+@@ -85,24 +101,57 @@ object WindowAnim {
+         BACKDROP_BLACK to R.string.wa_backdrop_black,
+     )
+ 
++    /** Every number is a whole number on its slider. Damping and sizes are in percent (100% = 1.0). */
+     val settings = listOf(
+         GlassSetting(KEY_ENABLED, R.string.wa_enabled, 0, 1, 1, "", R.string.wa_group_general, GlassSetting.SWITCH),
+-        GlassSetting(KEY_BLUR_ON, R.string.wa_blur_on, 0, 1, 1, "", R.string.wa_group_general, GlassSetting.SWITCH),
+-        GlassSetting(KEY_KEEP_CORNERS, R.string.wa_keep_corners, 0, 1, 0, "", R.string.wa_group_general, GlassSetting.SWITCH),
+-        GlassSetting(KEY_OPEN_MS, R.string.wa_open_ms, 100, 1500, 450, "ms", R.string.wa_group_timing),
+-        GlassSetting(KEY_CLOSE_MS, R.string.wa_close_ms, 100, 1500, 320, "ms", R.string.wa_group_timing),
+-        GlassSetting(KEY_POPUP_MS, R.string.wa_popup_ms, 100, 1500, 375, "ms", R.string.wa_group_timing),
+-        GlassSetting(KEY_START_SIZE, R.string.wa_start_size, 30, 100, 50, "%", R.string.wa_group_new),
+-        GlassSetting(KEY_RADIUS, R.string.wa_radius, 0, 48, 28, "dp", R.string.wa_group_new),
+-        GlassSetting(KEY_SHADOW, R.string.wa_shadow, 0, 100, 50, "%", R.string.wa_group_new),
+-        GlassSetting(KEY_BACK_SIZE, R.string.wa_back_size, 50, 100, 74, "%", R.string.wa_group_back),
++        GlassSetting(KEY_PAGE_STIFFNESS, R.string.wa_page_stiffness, 50, 1500, 300, "", R.string.wa_group_page),
++        GlassSetting(KEY_PAGE_DAMPING, R.string.wa_page_damping, 20, 150, 100, "%", R.string.wa_group_page),
++        GlassSetting(KEY_START_SIZE, R.string.wa_start_size, 30, 100, 50, "%", R.string.wa_group_page),
++        GlassSetting(KEY_RADIUS, R.string.wa_radius, 0, 48, 28, "dp", R.string.wa_group_page),
++        GlassSetting(KEY_RADIUS_POWER, R.string.wa_radius_power, 1, 16, 8, "", R.string.wa_group_page),
++        GlassSetting(KEY_SHADOW_PX, R.string.wa_shadow_px, 0, 60, 20, "px", R.string.wa_group_page),
+         GlassSetting(KEY_BACK_SHIFT, R.string.wa_back_shift, 0, 20, 6, "%", R.string.wa_group_back),
+-        GlassSetting(KEY_BACK_BLUR, R.string.wa_back_blur, 0, 40, 24, "dp", R.string.wa_group_back),
+-        GlassSetting(KEY_POPUP_BLUR, R.string.wa_popup_blur, 0, 40, 18, "dp", R.string.wa_group_popup),
+-        GlassSetting(KEY_POPUP_DIM, R.string.wa_popup_dim, 0, 90, 50, "%", R.string.wa_group_popup),
++        GlassSetting(KEY_BACK_BLUR, R.string.wa_back_blur, 0, 48, 24, "dp", R.string.wa_group_back),
++        GlassSetting(KEY_POPUP_MS, R.string.wa_popup_ms, 100, 1500, 375, "ms", R.string.wa_group_popup),
++        GlassSetting(KEY_POPUP_CLOSE_MS, R.string.wa_popup_close_ms, 50, 1500, 200, "ms", R.string.wa_group_popup),
+         GlassSetting(KEY_POPUP_SIZE, R.string.wa_popup_size, 70, 100, 92, "%", R.string.wa_group_popup),
++        GlassSetting(KEY_POPUP_DIM, R.string.wa_popup_dim, 0, 100, 50, "%", R.string.wa_group_popup),
++        GlassSetting(KEY_POPUP_BLUR, R.string.wa_popup_blur, 0, 48, 24, "dp", R.string.wa_group_popup),
++        GlassSetting(KEY_ENTRANCE_STAGGER, R.string.wa_entrance_stagger, 0, 200, 55, "ms", R.string.wa_group_entrance),
++        GlassSetting(KEY_ENTRANCE_RISE, R.string.wa_entrance_rise, 0, 80, 28, "dp", R.string.wa_group_entrance),
++        GlassSetting(KEY_ENTRANCE_STIFFNESS, R.string.wa_spring_stiffness, 50, 1500, 380, "", R.string.wa_group_entrance),
++        GlassSetting(KEY_ENTRANCE_DAMPING, R.string.wa_spring_damping, 20, 150, 75, "%", R.string.wa_group_entrance),
++        GlassSetting(KEY_PRESS_SCALE, R.string.wa_press_scale, 80, 100, 95, "%", R.string.wa_group_press),
++        GlassSetting(KEY_PRESS_STIFFNESS, R.string.wa_spring_stiffness, 100, 3000, 1100, "", R.string.wa_group_press),
++        GlassSetting(KEY_PRESS_DAMPING, R.string.wa_spring_damping, 20, 150, 50, "%", R.string.wa_group_press),
++        GlassSetting(KEY_PLAYER_STIFFNESS, R.string.wa_spring_stiffness, 50, 1500, 400, "", R.string.wa_group_player),
++        GlassSetting(KEY_PLAYER_DAMPING, R.string.wa_spring_damping, 20, 150, 100, "%", R.string.wa_group_player),
++        GlassSetting(KEY_MORE, R.string.wa_more, 0, 1, 0, "", R.string.wa_group_more, GlassSetting.SWITCH),
++        GlassSetting(KEY_PAGE_WAIT, R.string.wa_page_wait, 0, 500, 0, "ms", R.string.wa_group_more),
++        GlassSetting(KEY_BACK_SIZE, R.string.wa_back_size_more, 30, 100, 100, "%", R.string.wa_group_more),
++        GlassSetting(KEY_KEEP_CORNERS, R.string.wa_keep_corners, 0, 1, 0, "", R.string.wa_group_more, GlassSetting.SWITCH),
+     )
+ 
++    /**
++     * Clears the values of the old, tween based window animation once, so every default is the SPICaMusic one.
++     * What is kept: on/off, the backdrop color and the pop-up curves.
++     */
++    fun migrate(config: Config) {
++        if (config.getWindowAnimValue(KEY_SCHEMA, 0) >= SCHEMA) {
++            return
++        }
++
++        val keys = listOf(KEY_ENABLED, KEY_BACKDROP, curveKey(OPEN), curveKey(CLOSE)) +
++            customSettings(OPEN).map { it.key } + customSettings(CLOSE).map { it.key }
++        val kept = keys.mapNotNull { key ->
++            val value = config.getWindowAnimValue(key, Int.MIN_VALUE)
++            if (value == Int.MIN_VALUE) null else key to value
++        }
++        config.resetWindowAnimValues()
++        kept.forEach { config.setWindowAnimValue(it.first, it.second) }
++        config.setWindowAnimValue(KEY_SCHEMA, SCHEMA)
++    }
++
+     fun setting(key: String) = settings.first { it.key == key }
+ 
+     /** The color that shows around the window behind another window, when it shrinks. */
+@@ -117,6 +166,7 @@ object WindowAnim {
+ 
+     fun curveKey(prefix: String) = "${prefix}_curve"
+ 
++    /** The pop-up curves. The defaults are the ones SPICaMusic uses for its dialogs: emphasized to open, strong to close. */
+     fun defaultCurve(prefix: String) = if (prefix == OPEN) 0 else 1
+ 
+     /** The four points of a custom curve, in percent. */
+@@ -233,54 +283,124 @@ object WindowAnim {
+ 
+ class WindowAnimStyle(
+     val enabled: Boolean,
+-    val blurOn: Boolean,
+-    val keepCorners: Boolean,
+-    val openMs: Long,
+-    val closeMs: Long,
+-    val popupMs: Long,
+-    val openCurve: FloatArray,
+-    val closeCurve: FloatArray,
++    val pageStiffness: Float,
++    val pageDamping: Float,
+     val startSize: Float,
+     val radiusPx: Float,
++    val radiusPower: Float,
+     val shadowPx: Float,
+-    val backSize: Float,
++    val pageWaitMs: Long,
+     val backShift: Float,
+     val backBlurPx: Float,
+     val backdrop: Int,
++    val popupMs: Long,
++    val popupCloseMs: Long,
+     val popupBlurPx: Float,
+     val popupDim: Float,
+     val popupSize: Float,
++    val openCurve: FloatArray,
++    val closeCurve: FloatArray,
++    val playerStiffness: Float,
++    val playerDamping: Float,
++    val backSize: Float,
++    val keepCorners: Boolean,
+ ) {
++    /** How long the player slide takes: until its spring is closer to its end than the threshold. */
++    val playerMs: Long get() = SpringCurve(playerStiffness, playerDamping).durationMs
++
++    /** The corner radius of a sliding window at progress [p] (0 to 1). It stays round until the end, like SPICaMusic. */
++    fun cornerPx(p: Float): Float {
++        if (keepCorners) {
++            return radiusPx
++        }
++
++        val pp = Math.pow(p.coerceIn(0f, 1f).toDouble(), radiusPower.toDouble()).toFloat()
++        return radiusPx * (1f - pp)
++    }
++
+     companion object {
+         fun from(context: Context): WindowAnimStyle {
+             val config = context.config
++            WindowAnim.migrate(config)
+             val density = context.resources.displayMetrics.density
+             fun int(key: String) = config.getWindowAnimValue(key, WindowAnim.setting(key).def)
+ 
+             return WindowAnimStyle(
+                 enabled = int(WindowAnim.KEY_ENABLED) == 1,
+-                blurOn = int(WindowAnim.KEY_BLUR_ON) == 1,
+-                keepCorners = int(WindowAnim.KEY_KEEP_CORNERS) == 1,
+-                openMs = int(WindowAnim.KEY_OPEN_MS).toLong(),
+-                closeMs = int(WindowAnim.KEY_CLOSE_MS).toLong(),
+-                popupMs = int(WindowAnim.KEY_POPUP_MS).toLong(),
+-                openCurve = WindowAnim.curveOf(config, WindowAnim.OPEN),
+-                closeCurve = WindowAnim.curveOf(config, WindowAnim.CLOSE),
++                pageStiffness = int(WindowAnim.KEY_PAGE_STIFFNESS).toFloat(),
++                pageDamping = int(WindowAnim.KEY_PAGE_DAMPING) / 100f,
+                 startSize = int(WindowAnim.KEY_START_SIZE) / 100f,
+                 radiusPx = int(WindowAnim.KEY_RADIUS) * density,
+-                shadowPx = int(WindowAnim.KEY_SHADOW) / 100f * 24f * density,
+-                backSize = int(WindowAnim.KEY_BACK_SIZE) / 100f,
++                radiusPower = int(WindowAnim.KEY_RADIUS_POWER).toFloat(),
++                shadowPx = int(WindowAnim.KEY_SHADOW_PX).toFloat(),
++                pageWaitMs = int(WindowAnim.KEY_PAGE_WAIT).toLong(),
+                 backShift = int(WindowAnim.KEY_BACK_SHIFT) / 100f,
+                 backBlurPx = int(WindowAnim.KEY_BACK_BLUR) * density,
+-                backdrop = config.getWindowAnimValue(WindowAnim.KEY_BACKDROP, WindowAnim.BACKDROP_DIM),
++                backdrop = config.getWindowAnimValue(WindowAnim.KEY_BACKDROP, WindowAnim.BACKDROP_THEME),
++                popupMs = int(WindowAnim.KEY_POPUP_MS).toLong(),
++                popupCloseMs = int(WindowAnim.KEY_POPUP_CLOSE_MS).toLong(),
+                 popupBlurPx = int(WindowAnim.KEY_POPUP_BLUR) * density,
+                 popupDim = int(WindowAnim.KEY_POPUP_DIM) / 100f,
+                 popupSize = int(WindowAnim.KEY_POPUP_SIZE) / 100f,
++                openCurve = WindowAnim.curveOf(config, WindowAnim.OPEN),
++                closeCurve = WindowAnim.curveOf(config, WindowAnim.CLOSE),
++                playerStiffness = int(WindowAnim.KEY_PLAYER_STIFFNESS).toFloat(),
++                playerDamping = int(WindowAnim.KEY_PLAYER_DAMPING) / 100f,
++                backSize = int(WindowAnim.KEY_BACK_SIZE) / 100f,
++                keepCorners = int(WindowAnim.KEY_KEEP_CORNERS) == 1,
+             )
+         }
+     }
+ }
+ 
++/**
++ * A spring from 0 to 1 as a curve, for animations that are Views. It is the same physics as a Compose spring
++ * (mass 1). [durationMs] is the time until it is closer to 1 than [threshold], so it ends like a Compose spring.
++ */
++class SpringCurve(stiffness: Float, damping: Float, threshold: Float = WindowAnim.SPRING_THRESHOLD) : android.animation.TimeInterpolator {
++    private val w = Math.sqrt(stiffness.toDouble())
++    private val z = damping.toDouble()
++    val durationMs: Long
++
++    init {
++        var last = 0.0
++        var t = 0.0
++        while (t < 4.0) {
++            if (Math.abs(1.0 - at(t)) > threshold) {
++                last = t
++            }
++            t += 0.002
++        }
++        durationMs = (last * 1000.0).toLong().coerceAtLeast(60L) + 2L
++    }
++
++    /** The spring position after [t] seconds. */
++    private fun at(t: Double): Double {
++        if (Math.abs(z - 1.0) < 1e-4) {
++            return 1.0 - (1.0 + w * t) * Math.exp(-w * t)
++        }
++
++        if (z < 1.0) {
++            val wd = w * Math.sqrt(1.0 - z * z)
++            return 1.0 - Math.exp(-z * w * t) * (Math.cos(wd * t) + z * w / wd * Math.sin(wd * t))
++        }
++
++        val s = Math.sqrt(z * z - 1.0)
++        val l1 = -w * (z - s)
++        val l2 = -w * (z + s)
++        val a = l2 / (l1 - l2)
++        val b = -l1 / (l1 - l2)
++        return 1.0 + a * Math.exp(l1 * t) + b * Math.exp(l2 * t)
++    }
++
++    override fun getInterpolation(input: Float): Float {
++        if (input >= 1f) {
++            return 1f
++        }
++        return at(input * durationMs / 1000.0).toFloat()
++    }
++}
++
+ internal class RoundOutline : ViewOutlineProvider() {
+     var radius = 0f
+ 
+@@ -315,13 +435,13 @@ object WindowAnimLog {
+         val s = WindowAnimStyle.from(context)
+         val out = StringBuilder()
+         out.append("Window animation debug\n")
+-        out.append("Code version: stage 3 (smooth pop-ups) + auto test\n")
++        out.append("Code version: stage 4 (SPICaMusic springs) + auto test\n")
+         out.append("Device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})\n")
+-        out.append("Settings: enabled=${s.enabled}, blur=${s.blurOn}, keepCorners=${s.keepCorners}, backdrop=${s.backdrop}\n")
+-        out.append("Open ${s.openMs}ms ${s.openCurve.joinToString(",")} | Close ${s.closeMs}ms ${s.closeCurve.joinToString(",")} | Pop-up ${s.popupMs}ms\n")
+-        out.append("New window: start ${s.startSize}, radius ${s.radiusPx}px, shadow ${s.shadowPx}px\n")
+-        out.append("Back window: size ${s.backSize}, shift ${s.backShift}, blur ${s.backBlurPx}px\n")
+-        out.append("Pop-up: blur ${s.popupBlurPx}px, dim ${s.popupDim}, start ${s.popupSize}\n\n")
++        out.append("Settings: enabled=${s.enabled}, backdrop=${s.backdrop}\n")
++        out.append("Page: spring ${s.pageStiffness}/${s.pageDamping}, start ${s.startSize}, radius ${s.radiusPx}px power ${s.radiusPower}, shadow ${s.shadowPx}px, wait ${s.pageWaitMs}ms\n")
++        out.append("Behind: shift ${s.backShift}, size ${s.backSize}, blur ${s.backBlurPx}px, corners kept ${s.keepCorners}\n")
++        out.append("Pop-up: open ${s.popupMs}ms ${s.openCurve.joinToString(",")} | close ${s.popupCloseMs}ms ${s.closeCurve.joinToString(",")} | blur ${s.popupBlurPx}px, dim ${s.popupDim}, start ${s.popupSize}\n")
++        out.append("Player: spring ${s.playerStiffness}/${s.playerDamping}\n\n")
+         if (lines.isEmpty()) {
+             out.append("(no events yet)")
+         } else {
+@@ -359,7 +479,8 @@ class WindowTransition(
+     private val oldBackClip = back?.clipToOutline ?: false
+     private val oldBackLayer = back?.layerType ?: View.LAYER_TYPE_NONE
+     private val createdAt = SystemClock.uptimeMillis()
+-    private val plannedMs = if (opening) style.openMs else style.closeMs
++    private val spring = SpringCurve(style.playerStiffness, style.playerDamping)
++    private val plannedMs = spring.durationMs
+     private var animator: ValueAnimator? = null
+     private var restoreBackdrop: (() -> Unit)? = null
+     private var started = false
+@@ -452,7 +573,6 @@ class WindowTransition(
+         restoreBackdrop = backdrop?.invoke(backdropColor())
+         update(if (opening) 0f else 1f)
+ 
+-        val interpolator = WindowAnim.interpolator(if (opening) style.openCurve else style.closeCurve)
+         val a = ValueAnimator.ofFloat(0f, 1f)
+         a.duration = plannedMs
+         a.interpolator = LinearInterpolator()
+@@ -470,7 +590,7 @@ class WindowTransition(
+             lastFrameAt = now
+             frames++
+ 
+-            val c = interpolator.getInterpolation(it.animatedValue as Float)
++            val c = spring.getInterpolation(it.animatedValue as Float)
+             update(if (opening) c else 1f - c)
+         }
+         a.addListener(object : AnimatorListenerAdapter() {
+@@ -509,7 +629,7 @@ class WindowTransition(
+         val scale = style.startSize + (1f - style.startSize) * q
+         front.scaleX = scale
+         front.scaleY = scale
+-        frontOutline.radius = if (style.keepCorners) style.radiusPx else style.radiusPx * (1f - full)
++        frontOutline.radius = style.cornerPx(full)
+         front.invalidateOutline()
+         front.elevation = style.shadowPx * (1f - full)
+ 
+@@ -518,15 +638,11 @@ class WindowTransition(
+             it.scaleX = s
+             it.scaleY = s
+             it.translationX = -style.backShift * it.width * full
+-            backOutline.radius = style.radiusPx * full
++            backOutline.radius = if (style.backSize < 1f) style.radiusPx * full else 0f
+             it.invalidateOutline()
+-            if (style.blurOn && style.backBlurPx > 0f) {
+-                // A new blur costs a lot, so it only changes in 8 steps, not on every frame.
+-                val step = Math.round(full * 8f)
+-                if (step != lastBlurStep) {
+-                    lastBlurStep = step
+-                    WindowAnim.setBlur(it, style.backBlurPx * step / 8f)
+-                }
++            if (style.backBlurPx > 0f) {
++                // Like SPICaMusic: the blur follows the slide on every frame.
++                WindowAnim.setBlur(it, style.backBlurPx * full)
+             }
+         }
+     }
+@@ -560,7 +676,7 @@ class WindowTransition(
+             it.outlineProvider = oldBackProvider
+             it.clipToOutline = oldBackClip
+             it.setLayerType(oldBackLayer, null)
+-            if (style.blurOn) {
++            if (style.backBlurPx > 0f) {
+                 WindowAnim.setBlur(it, 0f)
+             }
+         }
+@@ -598,7 +714,7 @@ fun Dialog.applyPopupAnimation(activity: Activity) {
+         return
+     }
+ 
+-    WindowAnimLog.add("POPUP over ${WindowAnim.screenLabel} | ${s.popupMs}ms | blur ${if (s.blurOn) "on" else "off"}")
++    WindowAnimLog.add("POPUP over ${WindowAnim.screenLabel} | ${s.popupMs}ms | blur ${s.popupBlurPx}px")
+     val decor = win.decorView
+     val content = activity.findViewById<ViewGroup>(android.R.id.content)
+     win.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+@@ -610,17 +726,12 @@ fun Dialog.applyPopupAnimation(activity: Activity) {
+     content?.addView(scrim, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+ 
+     var shown = 0f
+-    var lastStep = -1
+     fun showBackground(q: Float) {
+         shown = q
+         scrim.alpha = s.popupDim * q
+-        if (s.blurOn && content != null && s.popupBlurPx > 0f) {
+-            // The blur only changes in 8 steps, so it is not rebuilt on every frame.
+-            val step = Math.round(q * 8f)
+-            if (step != lastStep) {
+-                lastStep = step
+-                WindowAnim.setBlur(content, s.popupBlurPx * step / 8f)
+-            }
++        if (content != null && s.popupBlurPx > 0f) {
++            // Like SPICaMusic: the blur follows the animation on every frame.
++            WindowAnim.setBlur(content, s.popupBlurPx * q)
+         }
+     }
+ 
+@@ -655,7 +766,7 @@ fun Dialog.applyPopupAnimation(activity: Activity) {
+         override fun onViewDetachedFromWindow(v: View) {
+             open.cancel()
+             val close = ValueAnimator.ofFloat(shown, 0f)
+-            close.duration = s.popupMs
++            close.duration = s.popupCloseMs
+             close.interpolator = WindowAnim.interpolator(s.closeCurve)
+             close.addUpdateListener {
+                 AnimProbe.add("POPUP close", it.animatedValue as Float)
+@@ -664,7 +775,7 @@ fun Dialog.applyPopupAnimation(activity: Activity) {
+             close.addListener(object : AnimatorListenerAdapter() {
+                 override fun onAnimationEnd(animation: Animator) {
+                     content?.removeView(scrim)
+-                    if (s.blurOn && content != null) {
++                    if (content != null) {
+                         WindowAnim.setBlur(content, 0f)
+                     }
+                 }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt
+index 696b1b1..fe36134 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt
+@@ -4,6 +4,7 @@ import android.content.Context
+ import android.graphics.Bitmap
+ import androidx.compose.animation.core.Animatable
+ import androidx.compose.animation.core.animateFloatAsState
++import androidx.compose.animation.core.spring
+ import androidx.compose.animation.core.tween
+ import androidx.compose.foundation.ExperimentalFoundationApi
+ import androidx.compose.foundation.Image
+@@ -182,8 +183,8 @@ private fun AlbumRow(
+     val entrance = remember { Animatable(if (animate) 0f else 1f) }
+     LaunchedEffect(Unit) {
+         if (animate) {
+-            delay(index.coerceAtMost(10) * 40L)
+-            entrance.animateTo(1f, tween(250))
++            delay(index.coerceAtMost(10) * ui.style.staggerMs.toLong())
++            entrance.animateTo(1f, spring(dampingRatio = ui.style.entranceDamping, stiffness = ui.style.entranceStiffness))
+         }
+     }
+ 
+@@ -208,8 +209,8 @@ private fun AlbumRow(
+         Modifier
+             .fillMaxWidth()
+             .graphicsLayer {
+-                alpha = entrance.value
+-                translationY = (1f - entrance.value) * 24.dp.toPx()
++                alpha = entrance.value.coerceIn(0f, 1f)
++                translationY = (1f - entrance.value) * ui.style.riseDp.dp.toPx()
+             }
+             .padding(bottom = tinyMargin)
+             .background(if (selected) primary.copy(alpha = 0.25f) else Color.Transparent)
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/ArtistScreen.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/ArtistScreen.kt
+index fa90a4e..6234c3e 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/ArtistScreen.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/ArtistScreen.kt
+@@ -5,6 +5,7 @@ import android.graphics.Bitmap
+ import androidx.compose.animation.core.Animatable
+ import androidx.compose.animation.core.CubicBezierEasing
+ import androidx.compose.animation.core.animateFloatAsState
++import androidx.compose.animation.core.spring
+ import androidx.compose.animation.core.tween
+ import androidx.compose.foundation.ExperimentalFoundationApi
+ import androidx.compose.foundation.Image
+@@ -283,8 +284,8 @@ private fun rememberEntrance(ui: ArtistUiState, index: Int): State<Float> {
+     val entrance = remember { Animatable(if (animate) 0f else 1f) }
+     LaunchedEffect(Unit) {
+         if (animate) {
+-            delay(style.delayMs + index.coerceAtMost(12) * style.staggerMs.toLong())
+-            entrance.animateTo(1f, tween(style.enterMs, easing = EnterEasing))
++            delay(index.coerceAtMost(10) * style.staggerMs.toLong())
++            entrance.animateTo(1f, spring(dampingRatio = style.entranceDamping, stiffness = style.entranceStiffness))
+         }
+     }
+     return entrance.asState()
+@@ -299,7 +300,7 @@ private fun SectionRow(item: ArtistItem.Section, index: Int, ui: ArtistUiState)
+         modifier = Modifier
+             .fillMaxWidth()
+             .graphicsLayer {
+-                alpha = entrance.value
++                alpha = entrance.value.coerceIn(0f, 1f)
+                 translationY = (1f - entrance.value) * rise.dp.toPx()
+             }
+             .padding(dimensionResource(org.fossify.commons.R.dimen.activity_margin)),
+@@ -327,7 +328,11 @@ private fun RowFrame(
+     val entrance = rememberEntrance(ui, index)
+     val interaction = remember { MutableInteractionSource() }
+     val pressed by interaction.collectIsPressedAsState()
+-    val pressScale by animateFloatAsState(if (pressed && style.press) 0.97f else 1f, tween(120), label = "artist_row_press")
++    val pressScale by animateFloatAsState(
++        if (pressed && style.press) style.pressScale else 1f,
++        spring(dampingRatio = style.pressDamping, stiffness = style.pressStiffness),
++        label = "artist_row_press"
++    )
+     val tinyMargin = dimensionResource(org.fossify.commons.R.dimen.tiny_margin)
+     val primary = Color(ui.primaryColor)
+ 
+@@ -337,8 +342,8 @@ private fun RowFrame(
+             .zIndex(if (dragging) 1f else 0f)
+             .graphicsLayer {
+                 val e = entrance.value
+-                val s = pressScale * (0.97f + 0.03f * e)
+-                alpha = e
++                val s = pressScale
++                alpha = e.coerceIn(0f, 1f)
+                 translationY = (1f - e) * style.riseDp.dp.toPx() + dragOffset()
+                 scaleX = s
+                 scaleY = s
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/PageStack.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/PageStack.kt
+index c1e77b5..258fcda 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/PageStack.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/PageStack.kt
+@@ -5,6 +5,7 @@ import android.os.SystemClock
+ import android.widget.FrameLayout
+ import androidx.compose.animation.core.Animatable
+ import androidx.compose.animation.core.CubicBezierEasing
++import androidx.compose.animation.core.spring
+ import androidx.compose.animation.core.tween
+ import androidx.compose.foundation.background
+ import androidx.compose.foundation.layout.Box
+@@ -58,7 +59,12 @@ class PageStackModel {
+     var backdropColor by mutableIntStateOf(0)
+ }
+ 
+-private fun easingOf(c: FloatArray) = CubicBezierEasing(c[0].coerceIn(0f, 1f), c[1], c[2].coerceIn(0f, 1f), c[3])
++/** The spring of a page: the same one for sliding in and out, like SPICaMusic. */
++private fun pageSpring(s: WindowAnimStyle) = spring<Float>(
++    dampingRatio = s.pageDamping,
++    stiffness = s.pageStiffness,
++    visibilityThreshold = WindowAnim.SPRING_THRESHOLD,
++)
+ 
+ /** The window behind another one: it shrinks, shifts left and blurs while [p] goes from 0 to 1. */
+ private fun GraphicsLayerScope.applyBack(s: WindowAnimStyle, p: Float, frontScale: Float, frontShift: Float) {
+@@ -67,13 +73,13 @@ private fun GraphicsLayerScope.applyBack(s: WindowAnimStyle, p: Float, frontScal
+     scaleX = scale
+     scaleY = scale
+     translationX = frontShift - s.backShift * size.width * q
+-    if (q > 0f) {
++    if (q > 0f && s.backSize < 1f) {
+         clip = true
+         shape = RoundedCornerShape(s.radiusPx * q)
+     }
+-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && s.blurOn && s.backBlurPx > 0f) {
+-        // The blur only changes in steps, so it is not rebuilt on every single frame.
+-        val r = Math.round(q * 16f) / 16f * s.backBlurPx
++    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && s.backBlurPx > 0f) {
++        // Like SPICaMusic: the blur follows the slide on every frame.
++        val r = s.backBlurPx * q
+         renderEffect = if (r > 0.5f) BlurEffect(r, r, TileMode.Clamp) else null
+     }
+ }
+@@ -117,16 +123,20 @@ private fun PageLayer(model: PageStackModel, entry: PageEntry, index: Int) {
+         }
+ 
+         val startedAt = SystemClock.uptimeMillis()
+-        val ready = withTimeoutOrNull(WindowAnim.PAGE_WAIT_MS) { snapshotFlow { entry.ready }.first { it } } != null
++        val ready = if (s.pageWaitMs > 0L) {
++            withTimeoutOrNull(s.pageWaitMs) { snapshotFlow { entry.ready }.first { it } } != null
++        } else {
++            true
++        }
+         if (entry.closing) {
+             return@LaunchedEffect
+         }
+ 
+         val waited = SystemClock.uptimeMillis() - startedAt
+-        entry.progress.animateTo(1f, tween(s.openMs.toInt(), easing = easingOf(s.openCurve)))
++        entry.progress.animateTo(1f, pageSpring(s))
+         WindowAnimLog.add(
+             "PAGE OPEN ${entry.page.javaClass.simpleName} '${entry.page.title}' | waited ${waited}ms for the list " +
+-                "(${if (ready) "ready" else "timeout"}) | slide ${s.openMs}ms done"
++                "(${if (ready) "ready" else "timeout"}) | spring ${s.pageStiffness}/${s.pageDamping} done"
+         )
+     }
+ 
+@@ -142,9 +152,9 @@ private fun PageLayer(model: PageStackModel, entry: PageEntry, index: Int) {
+             return@LaunchedEffect
+         }
+ 
+-        entry.progress.animateTo(0f, tween(s.closeMs.toInt(), easing = easingOf(s.closeCurve)))
++        entry.progress.animateTo(0f, pageSpring(s))
+         model.entries.remove(entry)
+-        WindowAnimLog.add("PAGE CLOSE ${entry.page.javaClass.simpleName} '${entry.page.title}' | slide ${s.closeMs}ms done")
++        WindowAnimLog.add("PAGE CLOSE ${entry.page.javaClass.simpleName} '${entry.page.title}' | spring ${s.pageStiffness}/${s.pageDamping} done")
+     }
+ 
+     Box(
+@@ -167,8 +177,7 @@ private fun PageLayer(model: PageStackModel, entry: PageEntry, index: Int) {
+ 
+                 if (full < 1f || s.keepCorners) {
+                     clip = true
+-                    val radius = if (s.keepCorners) s.radiusPx else s.radiusPx * (1f - full)
+-                    shape = RoundedCornerShape(radius)
++                    shape = RoundedCornerShape(s.cornerPx(full))
+                     shadowElevation = s.shadowPx * (1f - full)
+                 }
+             }
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 320c47d..6f84d43 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -146,7 +146,7 @@
+     <string name="bb_sample_artist">Artist name</string>
+     <string name="tb_top_bar">Top bar</string>
+     <string name="wa_title">Window animation</string>
+-    <string name="wa_note">How windows open and close: the player, album and other pages, and pop-ups. Tap Preview to try your changes. Blur needs Android 12 or newer.</string>
++    <string name="wa_note">How windows open and close, with the same springs and numbers as SPICaMusic: pages, the player, pop-ups, list items and the press effect. Tap Preview to try your changes. Blur needs Android 12 or newer.</string>
+     <string name="wa_group_general">General</string>
+     <string name="wa_group_timing">Duration and curves</string>
+     <string name="wa_group_new">New window</string>
+@@ -191,6 +191,24 @@
+     <string name="wa_debug_cleared">Debug info cleared</string>
+     <string name="wa_preview_back">Library</string>
+     <string name="wa_preview_front">Album</string>
++    <string name="wa_group_page">New window (spring)</string>
++    <string name="wa_group_entrance">List item entrance</string>
++    <string name="wa_group_press">Press effect</string>
++    <string name="wa_group_player">Player (spring)</string>
++    <string name="wa_group_more">More settings</string>
++    <string name="wa_more">Show more settings</string>
++    <string name="wa_page_stiffness">Spring stiffness</string>
++    <string name="wa_page_damping">Spring damping (100% = no bounce)</string>
++    <string name="wa_radius_power">Corners stay round until the end (power)</string>
++    <string name="wa_shadow_px">Shadow</string>
++    <string name="wa_page_wait">Wait for the page list before sliding</string>
++    <string name="wa_back_size_more">Window behind: size (100% = no shrink, like SPICaMusic)</string>
++    <string name="wa_popup_close_ms">Pop-up close duration</string>
++    <string name="wa_entrance_stagger">Delay between items</string>
++    <string name="wa_entrance_rise">Rise distance</string>
++    <string name="wa_spring_stiffness">Spring stiffness</string>
++    <string name="wa_spring_damping">Spring damping (100% = no bounce)</string>
++    <string name="wa_press_scale">Size while pressed</string>
+     <string name="hz_title">Haze blur</string>
+     <string name="hz_group_bottom">Bottom haze blur</string>
+     <string name="hz_group_progressive">Progressive blur</string>
