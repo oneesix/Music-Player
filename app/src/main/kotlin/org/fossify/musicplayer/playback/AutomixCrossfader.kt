@@ -55,7 +55,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
 
     private enum class State { IDLE, ARMED, FADING }
 
-    private class Entry(val key: String, val plan: AutomixPlanner.Plan?)
+    private class Entry(val key: String, val plan: AutomixPlanner.Plan?, val why: String = "")
 
     private val app = service.applicationContext
     private val handler = Handler(Looper.getMainLooper())
@@ -70,6 +70,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
     private var entry: Entry? = null
     private var planning = false
     private var lastPlanTry = 0L
+    private var planWhy = ""
     private var blockedKey: String? = null
     private var blockedBelowMs = 0L
 
@@ -123,11 +124,27 @@ class AutomixCrossfader(private val service: PlaybackService) {
     }
 
     private val listener = object : Player.Listener {
-        override fun onIsPlayingChanged(isPlaying: Boolean) = kick()
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (state != State.IDLE) record("Playback ${if (isPlaying) "resumed" else "paused or stalled"} during the blend (${state.name.lowercase()})")
+            kick()
+        }
+
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = kick()
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            if (reason != Player.DISCONTINUITY_REASON_SEEK) return
+            AnalysisLog.resetDecisionDedupe()
+            record("Seek ${oldPosition.positionMs} -> ${newPosition.positionMs} ms (blend state ${state.name.lowercase()})")
+            kick()
+        }
     }
 
     init {
+        AnalysisLog.attachDecisionFile(java.io.File(app.filesDir, "automix/handover.log"))
         listened.addListener(listener)
         kick()
     }
@@ -150,6 +167,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
     private fun tick() {
         if (!app.config.automixEnabled) {
             if (state != State.IDLE) abort("Automix was turned off", block = false)
+            else decide("-", "automix-off", "No blends: Automix is off")
             return
         }
         if (state != State.IDLE && active.playbackState == Player.STATE_IDLE) {
@@ -176,31 +194,67 @@ class AutomixCrossfader(private val service: PlaybackService) {
 
     private fun idle() {
         val player = active
-        if (!player.isPlaying || player.repeatMode == Player.REPEAT_MODE_ONE) return
+        if (!player.isPlaying) return
         val current = player.currentMediaItem ?: return
+        if (player.repeatMode == Player.REPEAT_MODE_ONE) {
+            decide(current.mediaId, "repeat-one", "${describe(current)}: no blend, repeat-one is on")
+            return
+        }
         if (AutomixLive.markMediaId != current.mediaId) AutomixLive.markMediaId = ""
         val nextIndex = player.nextMediaItemIndex
-        if (nextIndex == C.INDEX_UNSET || nextIndex == player.currentMediaItemIndex) return
-        val next = player.getMediaItemAt(nextIndex)
-        if (next.mediaId == current.mediaId) return
-        val pairKey = current.mediaId + ">" + next.mediaId
-        if (pairKey == blockedKey) {
-            if (player.currentPosition < blockedBelowMs) blockedKey = null else return
+        if (nextIndex == C.INDEX_UNSET) {
+            decide(current.mediaId, "no-next", "${describe(current)}: no blend, there is no next song (last song, repeat off)")
+            return
         }
-        val found = planFor(current, next, pairKey) ?: return
+        if (nextIndex == player.currentMediaItemIndex) {
+            decide(current.mediaId, "same-index", "${describe(current)}: no blend, the queue has only this song")
+            return
+        }
+        val next = player.getMediaItemAt(nextIndex)
+        if (next.mediaId == current.mediaId) {
+            decide(current.mediaId, "same-song", "${describe(current)}: no blend, the next song is the same song")
+            return
+        }
+        val pairKey = current.mediaId + ">" + next.mediaId
+        val pairName = "${describe(current)} -> ${describe(next)}"
+        if (pairKey == blockedKey) {
+            if (player.currentPosition < blockedBelowMs) {
+                blockedKey = null
+            } else {
+                decide(pairKey, "blocked", "$pairName: no blend, blocked after an earlier failure (clears when playback is before $blockedBelowMs ms)")
+                return
+            }
+        }
+        val found = planFor(current, next, pairKey)
+        if (found == null) {
+            decide(pairKey, "plan-$planWhy", "$pairName: no plan yet, $planWhy")
+            return
+        }
 
         val duration = player.duration
-        if (duration == C.TIME_UNSET || duration < MIN_TRACK_MS) return
+        if (duration == C.TIME_UNSET || duration < MIN_TRACK_MS) {
+            decide(pairKey, "short", "$pairName: no blend, the song is too short or its length is unknown (duration $duration ms, minimum $MIN_TRACK_MS)")
+            return
+        }
         val overlapMs = (found.overlapSeconds * 1000).toLong()
-        if (overlapMs < MIN_OVERLAP_MS) return
+        if (overlapMs < MIN_OVERLAP_MS) {
+            decide(pairKey, "overlap", "$pairName: no blend, the planned overlap is only $overlapMs ms (minimum $MIN_OVERLAP_MS)")
+            return
+        }
         val matched = found.tier == AutomixPlanner.Tier.BEAT_MATCHED
         val speed = app.config.playbackSpeed
         val leave = (found.outgoingStartSeconds * 1000).toLong().let {
             // A beat-matched exit sits on a beat and must not move; a plain one may shift to fit.
             if (matched) it else min(it, duration - overlapMs - 200L)
         }
-        if (leave < MIN_LEAVE_MS) return
-        if (matched && leave + overlapMs > duration + 500L) return
+        if (leave < MIN_LEAVE_MS) {
+            decide(pairKey, "early-leave", "$pairName: no blend, the leave point $leave ms is too close to the start of the song (minimum $MIN_LEAVE_MS)")
+            return
+        }
+        if (matched && leave + overlapMs > duration + 500L) {
+            decide(pairKey, "past-end", "$pairName: no blend, the beat-matched blend (leave $leave ms + overlap $overlapMs ms) would run past the song's end ($duration ms)")
+            return
+        }
         val preroll = if (matched) {
             min(PREROLL_MS, (found.incomingStartSeconds * 1000 / (found.incomingSpeed * speed)).toLong())
         } else {
@@ -210,45 +264,83 @@ class AutomixCrossfader(private val service: PlaybackService) {
             blockedKey = pairKey
             blockedBelowMs = leave - ARM_LEAD_MS - 1500L
             AnalysisLog.note("Blend skipped: the new song's entry point is too early to line the beats up")
+            record("$pairName: no blend, the new song's entry point is too early for the silent pre-roll ($preroll ms, minimum $MIN_PREROLL_MS), pair blocked")
             return
         }
         val startOut = leave - (preroll * speed).toLong()
+        decide(
+            pairKey, "plan",
+            "$pairName: ${found.describe()} | arms from ${startOut - ARM_LEAD_MS} ms, starts at $startOut ms, leaves at $leave ms, overlap $overlapMs ms, song length $duration ms"
+        )
         AutomixLive.markMediaId = current.mediaId
         AutomixLive.markStartMs = leave
         AutomixLive.markEndMs = leave + overlapMs
         val position = player.currentPosition
-        if (position < startOut - ARM_LEAD_MS || position > startOut + 1000L) return
+        if (position < startOut - ARM_LEAD_MS) return
+        if (position > startOut + 1000L) {
+            decide(
+                pairKey, "past-window",
+                "$pairName: no blend, playback is at $position ms, already past the start point $startOut ms (blend window $leave-${leave + overlapMs} ms), so this song will end gaplessly"
+            )
+            return
+        }
         arm(player, current, next, pairKey, found, leave, preroll, startOut)
     }
 
-    /** The plan for this pair if it is known; otherwise starts loading it and returns null. */
+    /** The plan for this pair if it is known; otherwise starts loading it and returns null ([planWhy] says why). */
     private fun planFor(current: MediaItem, next: MediaItem, pairKey: String): AutomixPlanner.Plan? {
         val known = entry
         val now = SystemClock.uptimeMillis()
         if (known != null && known.key == pairKey && (known.plan != null || now - lastPlanTry < PLAN_RETRY_MS)) {
+            planWhy = known.why
             return known.plan
         }
-        if (planning) return null
-        val from = current.localConfiguration?.uri ?: return null
-        val to = next.localConfiguration?.uri ?: return null
+        if (planning) {
+            planWhy = "still loading the analysis"
+            return null
+        }
+        val from = current.localConfiguration?.uri
+        val to = next.localConfiguration?.uri
+        if (from == null || to == null) {
+            planWhy = "one of the songs has no file address"
+            return null
+        }
         planning = true
         lastPlanTry = now
+        planWhy = "loading the analysis"
         ensureBackgroundThread {
+            var why = ""
             val result = runCatching {
                 val fromSize = AutomixAnalysisStore.fileSize(app, from)
                 val toSize = AutomixAnalysisStore.fileSize(app, to)
                 val outgoingAnalysis = AutomixAnalysisStore.load(app, from, fromSize)
                 val incomingAnalysis = AutomixAnalysisStore.load(app, to, toSize)
                 when {
-                    outgoingAnalysis == null || incomingAnalysis == null -> null
+                    outgoingAnalysis == null && incomingAnalysis == null -> {
+                        why = "neither song is analysed yet (retrying every ${PLAN_RETRY_MS / 1000} s)"
+                        null
+                    }
+                    outgoingAnalysis == null -> {
+                        why = "the current song is not analysed yet (retrying every ${PLAN_RETRY_MS / 1000} s)"
+                        null
+                    }
+                    incomingAnalysis == null -> {
+                        why = "the next song is not analysed yet (retrying every ${PLAN_RETRY_MS / 1000} s)"
+                        null
+                    }
                     // A track analysed only in part has no usable end.
-                    outgoingAnalysis.analysedSeconds + 1.0 < outgoingAnalysis.durationSeconds -> null
+                    outgoingAnalysis.analysedSeconds + 1.0 < outgoingAnalysis.durationSeconds -> {
+                        why = "the current song was analysed only in part (%.0f of %.0f s), so its end is unknown".format(
+                            outgoingAnalysis.analysedSeconds, outgoingAnalysis.durationSeconds
+                        )
+                        null
+                    }
                     else -> AutomixPlanner.plan(outgoingAnalysis, incomingAnalysis)
                 }
-            }.getOrNull()
+            }.onFailure { why = "reading the analysis failed (${it.javaClass.simpleName}: ${it.message})" }.getOrNull()
             handler.post {
                 planning = false
-                entry = Entry(pairKey, result)
+                entry = Entry(pairKey, result, why)
                 kick()
             }
         }
@@ -272,6 +364,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
         if (into == null) {
             blockedKey = pairKey
             blockedBelowMs = leave - ARM_LEAD_MS - 1500L
+            record("${describe(current)} -> ${describe(next)}: no blend, the second player could not be created, pair blocked")
             return
         }
         key = pairKey
@@ -318,6 +411,10 @@ class AutomixCrossfader(private val service: PlaybackService) {
         AutomixLive.rampProgress = 0f
         AutomixLive.fromId = current.mediaId
         AutomixLive.toId = next.mediaId
+        record(
+            "${describe(current)} -> ${describe(next)}: armed (${if (beat) "beat-matched" else "plain"}) at ${out.currentPosition} ms, " +
+                "start $startOutMs ms, leave $leaveMs ms, enter $enterMs ms"
+        )
         AnalysisLog.note(
             "Blend armed (${if (beat) "beat-matched, new song at %.3fx".format(speedT / baseSpeed) else "plain"}): " +
                 "${current.mediaId} -> ${next.mediaId}, start at $startOutMs ms, leave at $leaveMs ms, enter at $enterMs ms"
@@ -361,6 +458,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
         AutomixLive.incoming = 0f
         AutomixLive.started++
         AnalysisLog.note("Blend started: second deck starts silently, old song at ${active.currentPosition} ms")
+        record("Blend started, old song at ${active.currentPosition} ms")
     }
 
     private fun fading() {
@@ -443,6 +541,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
         AutomixLive.ramping = true
         AutomixLive.rampAt = now
         AnalysisLog.note("Blend: fade begins, %.1f s long".format(rampMs / 1000))
+        record("Fade begins (${if (beat) "beat-matched" else "plain"}), %.1f s long".format(rampMs / 1000))
     }
 
     /** How far the new song's beats are ahead of the old song's (in ms); positive means ahead. */
@@ -505,10 +604,16 @@ class AutomixCrossfader(private val service: PlaybackService) {
         AutomixLive.swapped = false
         AutomixLive.rampProgress = 0f
         AnalysisLog.note("Blend finished")
+        record("Blend finished: ${describe(outgoingId)} -> ${describe(incomingId)}")
     }
 
     private fun abort(reason: String, block: Boolean) {
         AnalysisLog.note("Blend cancelled: $reason")
+        record(
+            "Blend cancelled: $reason (was ${state.name.lowercase()}, roles ${if (swapped) "swapped" else "not swapped"}, " +
+                "playing at ${runCatching { active.currentPosition }.getOrDefault(-1L)} ms, " +
+                "${if (block) "pair blocked" else "pair not blocked"}, ${describe(outgoingId)} -> ${describe(incomingId)})"
+        )
         if (state == State.FADING) AutomixLive.cancelled++
         AutomixLive.lastCancel = reason
         AutomixLive.phase = "idle"
@@ -563,6 +668,25 @@ class AutomixCrossfader(private val service: PlaybackService) {
         val t = ((SystemClock.uptimeMillis() - easeStartAt).toDouble() / EASE_MS).coerceIn(0.0, 1.0)
         deck.setPlaybackSpeed(easeFrom + (easeTo - easeFrom) * t.toFloat())
         if (t >= 1.0) easeDeck = null else handler.postDelayed(easeRunnable, EASE_STEP_MS)
+    }
+
+    // ---- The permanent handover log (see AnalysisLog.decision) ----
+
+    private fun describe(item: MediaItem): String {
+        val title = item.mediaMetadata.title?.toString()?.take(40)
+        return if (title.isNullOrBlank()) item.mediaId else "\"$title\" (${item.mediaId})"
+    }
+
+    private fun describe(mediaId: String): String = mediaId.ifEmpty { "?" }
+
+    /** A reason that can come up on every check: written once per [code] until a seek or a new event. */
+    private fun decide(pairKey: String, code: String, text: String) =
+        AnalysisLog.decision(text, "$pairKey|$code")
+
+    /** An event that is always written. */
+    private fun record(text: String) {
+        AnalysisLog.decision(text)
+        AnalysisLog.resetDecisionDedupe()
     }
 
     /**

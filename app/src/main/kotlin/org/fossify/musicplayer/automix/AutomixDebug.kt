@@ -41,6 +41,10 @@ object AutomixDebug {
         appendLine("Native library loaded: ${NativeAnalysisLibrary.available}")
         appendLine("Models downloaded: ${AutomixModels.isReady(context)}")
         appendLine()
+        appendLine("Handover decisions (kept between runs, newest last):")
+        appendLine(AnalysisLog.dumpDecisions().ifEmpty { "(none yet)" })
+        appendLine()
+        appendLine("Step log:")
         append(AnalysisLog.dump())
     }
 }

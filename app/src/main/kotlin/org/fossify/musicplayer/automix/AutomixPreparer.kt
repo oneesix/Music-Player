@@ -45,6 +45,12 @@ object AutomixPreparer {
         val app = context.applicationContext
         if (!app.config.automixEnabled || !AutomixModels.isReady(app)) {
             wanted.clear()
+            if (current != null) {
+                AnalysisLog.decision(
+                    if (!app.config.automixEnabled) "Analysis: not running, Automix is off" else "Analysis: not running, the Automix models are not downloaded",
+                    "prep|off|${app.config.automixEnabled}"
+                )
+            }
             return
         }
         val uris = listOfNotNull(current, next)
@@ -83,14 +89,20 @@ object AutomixPreparer {
         AnalysisLog.note("$pair\n  " + AutomixPlanner.plan(outgoing, incoming).describe())
     }
 
+    private fun name(uri: Uri): String = uri.lastPathSegment ?: uri.toString()
+
     private fun prepare(context: Context, uri: Uri) {
         val key = uri.toString()
         if (key !in wanted) return
         val power = context.getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (power.isPowerSaveMode) return
+        if (power.isPowerSaveMode) {
+            AnalysisLog.decision("Analysis: ${name(uri)} not analysed, Battery Saver is on", "prep|$key|saver")
+            return
+        }
         val size = AutomixAnalysisStore.fileSize(context, uri)
         if (size <= 0) {
             failed.add(key)
+            AnalysisLog.decision("Analysis: ${name(uri)} cannot be opened (size $size), it will not be retried until the app restarts", "prep|$key|size")
             return
         }
         if (AutomixAnalysisStore.exists(context, uri, size)) return
@@ -104,11 +116,20 @@ object AutomixPreparer {
                 abort = { key !in wanted || !context.config.automixEnabled },
             )
             if (result.fresh) AnalysisLog.note("Prepared $uri in ${result.analysis.tookMs} ms")
+            val a = result.analysis
+            val part = if (a.analysedSeconds + 1.0 < a.durationSeconds) {
+                ", only the first %.0f s of %.0f s (a long song cannot be blended out of)".format(a.analysedSeconds, a.durationSeconds)
+            } else {
+                ""
+            }
+            if (result.fresh) AnalysisLog.decision("Analysis: ${name(uri)} ready in ${a.tookMs} ms$part", "prep|$key|ready")
         } catch (e: CancellationException) {
             AnalysisLog.note("Dropped $uri: no longer needed")
+            AnalysisLog.decision("Analysis: ${name(uri)} dropped before it finished (no longer current or next)", "prep|$key|dropped")
         } catch (e: Throwable) {
             AnalysisLog.warn("Could not prepare $uri", e)
             failed.add(key)
+            AnalysisLog.decision("Analysis: ${name(uri)} FAILED (${e.javaClass.simpleName}: ${e.message}), it will not be retried until the app restarts", "prep|$key|failed")
         }
     }
 }
