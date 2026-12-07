@@ -34,13 +34,6 @@ class RoundedBarDrawable(
         }
     }
 
-    /** Changes the colors of the track and the fill (used while the player colors fade). */
-    fun setColors(trackColor: Int, fillColor: Int) {
-        trackPaint.color = trackColor
-        fillPaint.color = fillColor
-        invalidateSelf()
-    }
-
     override fun onLevelChange(level: Int): Boolean {
         invalidateSelf()
         return true

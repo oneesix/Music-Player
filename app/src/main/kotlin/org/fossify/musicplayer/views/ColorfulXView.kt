@@ -56,10 +56,6 @@ class ColorfulXView(context: Context) : View(context) {
 
     /** When above 0, the current palette change takes exactly 1 / this many seconds (set by [setPalette]). */
     private var rateOverride = 0f
-
-    /** How many seconds the last [setPalette] fades the background for (0 = no fade). The player text colors use it too. */
-    var lastChangeSeconds = 0f
-        private set
     private var agsl: Any? = null
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -113,7 +109,6 @@ class ColorfulXView(context: Context) : View(context) {
         rateOverride = if (durationSeconds > 0f && !settings.freeze) 1f / durationSeconds else 0f
         val hadColors = colors.isNotEmpty()
         colors = newColors
-        lastChangeSeconds = 0f
         if (newColors.isEmpty()) {
             specks.forEach { it.active = false }
             invalidate()
@@ -121,11 +116,6 @@ class ColorfulXView(context: Context) : View(context) {
         }
         val used = if (settings.repeat) List(8) { newColors[it % newColors.size] } else newColors.take(8)
         val animate = hadColors && (settings.transition > 0f || rateOverride > 0f) && !settings.freeze
-        lastChangeSeconds = when {
-            !animate -> 0f
-            rateOverride > 0f -> 1f / rateOverride
-            else -> 1f / (settings.transition * 0.35f)
-        }
         specks.forEachIndexed { i, sp ->
             if (i < used.size) {
                 val target = cxLab(used[i])
