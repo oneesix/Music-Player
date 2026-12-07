@@ -4,6 +4,7 @@ import org.fossify.musicplayer.automix.AutomixLive
 import org.fossify.musicplayer.helpers.AutomixPlayerUi
 import org.fossify.musicplayer.helpers.ColorfulX
 import org.fossify.musicplayer.helpers.CxSettings
+import org.fossify.musicplayer.helpers.CxTheme
 import org.fossify.musicplayer.helpers.CxSongs
 import org.fossify.musicplayer.helpers.applySecondText
 import org.fossify.musicplayer.views.ColorfulXView
@@ -197,6 +198,9 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private var cxSecond: Int? = null
     private var cxCover: Bitmap? = null
     private var cxTrack: Track? = null
+    private var cxColorAnim: android.animation.ValueAnimator? = null
+    private var cxAnimTarget: IntArray? = null
+    private var cxColorLastApply = 0L
 
     // Buttons, icons, times and progress use the "primary" theme color. The title uses the text color.
     private fun playerText(): Int = cxPrimary ?: getProperTextColor()
@@ -211,6 +215,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                 (it.parent as? ViewGroup)?.removeView(it)
             }
             cxView = null
+            cxColorAnim?.cancel()
             if (cxText != null || cxPrimary != null || cxSecond != null) {
                 cxText = null
                 cxPrimary = null
@@ -241,10 +246,55 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         val extracted = cxCover?.let { ColorfulX.extractPalette(it, config.cxColorCount) }
         val resolved = ColorfulX.resolve(this, extracted, song)
         view.setPalette(resolved.palette, blendColorSeconds())
-        cxText = resolved.theme.text
-        cxPrimary = resolved.theme.primary
-        cxSecond = resolved.theme.second
-        applyPlayerColors()
+        fadePlayerColors(resolved.theme, view.lastChangeSeconds)
+    }
+
+    /**
+     * Fades the title, artist, buttons and progress colors to [theme] in [seconds], the same time the
+     * ColorfulX background takes. With 0 seconds, or no colors yet, they change at once.
+     */
+    private fun fadePlayerColors(theme: CxTheme, seconds: Float) {
+        val target = intArrayOf(theme.text, theme.primary, theme.second)
+        if (cxColorAnim?.isRunning == true && cxAnimTarget?.contentEquals(target) == true) {
+            return
+        }
+        cxColorAnim?.cancel()
+        cxAnimTarget = null
+        val fromText = cxText
+        val fromPrimary = cxPrimary
+        val fromSecond = cxSecond
+        val same = fromText == target[0] && fromPrimary == target[1] && fromSecond == target[2]
+        if (seconds <= 0f || same || fromText == null || fromPrimary == null || fromSecond == null) {
+            cxText = target[0]
+            cxPrimary = target[1]
+            cxSecond = target[2]
+            applyPlayerColors()
+            return
+        }
+        cxAnimTarget = target
+        cxColorLastApply = 0L
+        cxColorAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = (seconds * 1000f).toLong()
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                val f = it.animatedFraction
+                cxText = ColorUtils.blendARGB(fromText, target[0], f)
+                cxPrimary = ColorUtils.blendARGB(fromPrimary, target[1], f)
+                cxSecond = ColorUtils.blendARGB(fromSecond, target[2], f)
+                val now = android.os.SystemClock.uptimeMillis()
+                // Restyling the whole player is heavy, so do it about 20 times a second.
+                if (f >= 1f || now - cxColorLastApply >= 50L) {
+                    cxColorLastApply = now
+                    applyPlayerColors()
+                }
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    cxAnimTarget = null
+                }
+            })
+            start()
+        }
     }
 
     /**
@@ -272,6 +322,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         val song = CxSongs.get(this, CxSongs.key(track))
         val resolved = ColorfulX.resolve(this, ColorfulX.extractPalette(bitmap, config.cxColorCount), song)
         view.setPalette(resolved.palette, seconds)
+        fadePlayerColors(resolved.theme, view.lastChangeSeconds)
     }
 
     private fun applyPlayerColors() {
@@ -430,6 +481,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     override fun onDestroy() {
         super.onDestroy()
+        cxColorAnim?.cancel()
         cancelProgressUpdate()
         seekHandler.removeCallbacksAndMessages(null)
         settleHandler.removeCallbacksAndMessages(null)
