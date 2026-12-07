@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import org.fossify.musicplayer.helpers.ArtistPageStyle
 import org.fossify.musicplayer.helpers.rememberAppFontFamily
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -92,6 +93,7 @@ class AlbumsUiState {
     var sorting by mutableIntStateOf(0)
     var selected by mutableStateOf<Set<Long>>(emptySet())
     var animateEntrance by mutableStateOf(false)
+    var style by mutableStateOf(ArtistPageStyle.DEFAULT)
     var loadedOnce = false
 }
 

@@ -24,6 +24,7 @@ import org.fossify.musicplayer.extensions.config
 import org.fossify.musicplayer.extensions.mediaScanner
 import org.fossify.musicplayer.extensions.shareFiles
 import org.fossify.musicplayer.extensions.viewBinding
+import org.fossify.musicplayer.helpers.ArtistPageStyle
 import org.fossify.musicplayer.helpers.TAB_ALBUMS
 import org.fossify.musicplayer.models.Album
 import org.fossify.musicplayer.models.sortSafely
@@ -83,8 +84,9 @@ class AlbumsFragment(context: Context, attributeSet: AttributeSet) : MyViewPager
         }
 
         if (firstLoad && albums.isNotEmpty() && context.areSystemAnimationsEnabled) {
+            ui.style = ArtistPageStyle.from(context)
             ui.animateEntrance = true
-            postDelayed({ ui.animateEntrance = false }, 800L)
+            postDelayed({ ui.animateEntrance = false }, ui.style.totalMs)
         }
     }
 
