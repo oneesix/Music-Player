@@ -1,0 +1,862 @@
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 5cc2731..07909e0 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -129,6 +129,13 @@
+             android:label="@string/wa_title"
+             android:parentActivityName=".activities.SettingsActivity" />
+ 
++        <activity
++            android:name=".activities.AutomixAppearanceActivity"
++            android:configChanges="orientation"
++            android:exported="false"
++            android:label="@string/automix_appearance"
++            android:parentActivityName=".activities.SettingsActivity" />
++
+         <activity
+             android:name=".activities.ArtistPageSettingsActivity"
+             android:configChanges="orientation"
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/AutomixAppearanceActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/AutomixAppearanceActivity.kt
+new file mode 100644
+index 0000000..9e0415f
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/AutomixAppearanceActivity.kt
+@@ -0,0 +1,123 @@
++package org.fossify.musicplayer.activities
++
++import android.os.Bundle
++import android.util.TypedValue
++import android.view.View
++import android.widget.LinearLayout
++import android.widget.Switch
++import android.widget.TextView
++import org.fossify.commons.dialogs.RadioGroupDialog
++import org.fossify.commons.extensions.getProperTextColor
++import org.fossify.commons.extensions.updateTextColors
++import org.fossify.commons.extensions.viewBinding
++import org.fossify.commons.helpers.NavigationIcon
++import org.fossify.commons.models.RadioItem
++import org.fossify.musicplayer.R
++import org.fossify.musicplayer.databinding.ActivityArtistPageSettingsBinding
++import org.fossify.musicplayer.extensions.config
++import org.fossify.musicplayer.helpers.AUTOMIX_ART_AFTER
++import org.fossify.musicplayer.helpers.AUTOMIX_ART_WHOLE
++
++/** Settings > Appearance > Automix: what the player screen shows while Automix blends two songs. */
++class AutomixAppearanceActivity : SimpleControllerActivity() {
++
++    // The same plain scrolling page the artist page settings use.
++    private val binding by viewBinding(ActivityArtistPageSettingsBinding::inflate)
++
++    private var styleRow: View? = null
++    private var styleValue: TextView? = null
++
++    override fun onCreate(savedInstanceState: Bundle?) {
++        super.onCreate(savedInstanceState)
++        setContentView(binding.root)
++
++        setupEdgeToEdge(padBottomSystem = listOf(binding.apSettingsScrollview))
++        setupMaterialScrollListener(binding.apSettingsScrollview, binding.apSettingsAppbar)
++    }
++
++    override fun onResume() {
++        super.onResume()
++        setupTopAppBar(binding.apSettingsAppbar, NavigationIcon.Arrow)
++        buildRows()
++    }
++
++    private fun buildRows() {
++        val holder = binding.apSettingsHolder
++        holder.removeAllViews()
++        val pad = (16 * resources.displayMetrics.density).toInt()
++
++        holder.addView(buildSwitch(R.string.automix_art_transition, R.string.automix_art_transition_subtitle, config.automixArtTransition, pad) {
++            config.automixArtTransition = it
++            updateStyleRow()
++        })
++
++        val row = LinearLayout(this).apply {
++            orientation = LinearLayout.VERTICAL
++            setPadding(pad, pad / 2, pad, pad / 2)
++            val ripple = TypedValue()
++            theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
++            setBackgroundResource(ripple.resourceId)
++            setOnClickListener { if (config.automixArtTransition) pickStyle() }
++        }
++        row.addView(TextView(this).apply {
++            setText(R.string.automix_art_style)
++            setTextColor(getProperTextColor())
++            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
++        })
++        val value = TextView(this).apply {
++            setTextColor(getProperTextColor())
++            alpha = 0.7f
++            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
++        }
++        row.addView(value)
++        holder.addView(row)
++        styleRow = row
++        styleValue = value
++        updateStyleRow()
++
++        holder.addView(buildSwitch(R.string.automix_mini_art_transition, R.string.automix_mini_art_transition_subtitle, config.automixMiniArtTransition, pad) {
++            config.automixMiniArtTransition = it
++        })
++
++        updateTextColors(holder)
++    }
++
++    private fun buildSwitch(titleRes: Int, subtitleRes: Int, checked: Boolean, pad: Int, onChange: (Boolean) -> Unit): View {
++        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
++        box.addView(Switch(this).apply {
++            setText(titleRes)
++            setTextColor(getProperTextColor())
++            isChecked = checked
++            setPadding(pad, pad / 2, pad, pad / 4)
++            setOnCheckedChangeListener { _, isOn -> onChange(isOn) }
++        })
++        box.addView(TextView(this).apply {
++            setText(subtitleRes)
++            setTextColor(getProperTextColor())
++            alpha = 0.7f
++            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
++            setPadding(pad, 0, pad, pad / 2)
++        })
++        return box
++    }
++
++    private fun styleLabel(style: Int) = getString(
++        if (style == AUTOMIX_ART_WHOLE) R.string.automix_art_style_whole else R.string.automix_art_style_after
++    )
++
++    private fun updateStyleRow() {
++        styleValue?.text = styleLabel(config.automixArtStyle)
++        styleRow?.alpha = if (config.automixArtTransition) 1f else 0.4f
++    }
++
++    private fun pickStyle() {
++        val items = arrayListOf(
++            RadioItem(AUTOMIX_ART_WHOLE, styleLabel(AUTOMIX_ART_WHOLE)),
++            RadioItem(AUTOMIX_ART_AFTER, styleLabel(AUTOMIX_ART_AFTER)),
++        )
++        RadioGroupDialog(this, items, config.automixArtStyle, R.string.automix_art_style) {
++            config.automixArtStyle = it as Int
++            updateStyleRow()
++        }
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt
+index 90439ec..2f2e7da 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/SettingsActivity.kt
+@@ -55,6 +55,7 @@ class SettingsActivity : SimpleControllerActivity() {
+         setupAiku()
+         setupAikuSpace()
+         setupAutomix()
++        setupAutomixAppearance()
+         setupUseEnglish()
+         setupLanguage()
+         setupManageExcludedFolders()
+@@ -102,18 +103,6 @@ class SettingsActivity : SimpleControllerActivity() {
+             if (enabled) AutomixModels.download(applicationContext)
+         }
+ 
+-        settingsAutomixArt.isChecked = config.automixArtTransition
+-        settingsAutomixArtHolder.setOnClickListener {
+-            settingsAutomixArt.toggle()
+-            config.automixArtTransition = settingsAutomixArt.isChecked
+-        }
+-
+-        settingsAutomixMiniArt.isChecked = config.automixMiniArtTransition
+-        settingsAutomixMiniArtHolder.setOnClickListener {
+-            settingsAutomixMiniArt.toggle()
+-            config.automixMiniArtTransition = settingsAutomixMiniArt.isChecked
+-        }
+-
+         // Placeholder: switched on once the app can show synced lyrics.
+         settingsAutomixLyrics.isChecked = false
+         settingsAutomixLyrics.isEnabled = false
+@@ -123,8 +112,6 @@ class SettingsActivity : SimpleControllerActivity() {
+ 
+         arrayOf(
+             settingsAutomixSubtitle,
+-            settingsAutomixArtSubtitle,
+-            settingsAutomixMiniArtSubtitle,
+             settingsAutomixLyricsSubtitle
+         ).forEach { it.alpha = 0.6f }
+ 
+@@ -245,6 +232,12 @@ class SettingsActivity : SimpleControllerActivity() {
+         }
+     }
+ 
++    private fun setupAutomixAppearance() {
++        binding.settingsAutomixAppearanceHolder.setOnClickListener {
++            startActivity(Intent(this, AutomixAppearanceActivity::class.java))
++        }
++    }
++
+     private fun setupArtistPage() {
+         binding.settingsArtistPageHolder.setOnClickListener {
+             startActivity(Intent(this, ArtistPageSettingsActivity::class.java))
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+index 74cb282..f520ecf 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+@@ -1,5 +1,6 @@
+ package org.fossify.musicplayer.activities
+ 
++import org.fossify.musicplayer.helpers.AutomixPlayerUi
+ import org.fossify.musicplayer.helpers.ColorfulX
+ import org.fossify.musicplayer.helpers.CxSettings
+ import org.fossify.musicplayer.helpers.CxSongs
+@@ -125,6 +126,25 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+     private lateinit var nextTrackPlaceholder: Drawable
+ 
+     private val handler = Handler(Looper.getMainLooper())
++    private var speedShown = true
++
++    private val automixUi by lazy {
++        AutomixPlayerUi(
++            context = this,
++            overlay = binding.activityTrackMixOverlay,
++            label = binding.activityTrackMixLabel,
++            speedViews = listOf(binding.activityTrackSpeed, binding.activityTrackSpeedIcon, binding.activityTrackSpeedClickArea),
++            speedShown = { speedShown },
++            baseImage = binding.activityTrackImage,
++            blendImage = binding.activityTrackImageBlend,
++            progressBar = binding.activityTrackProgressbar,
++            currentMediaId = { currentMediaIdForAutomix },
++            loadNextCover = ::loadBlendCover,
++        )
++    }
++
++    @Volatile
++    private var currentMediaIdForAutomix: String? = null
+ 
+     private val seekHandler = Handler(Looper.getMainLooper())
+     private val seekWindowEndRunnable = Runnable {
+@@ -358,10 +378,12 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+         registerVolumeObserver()
+         updatePlayerState()
+         updateTrackInfo()
++        automixUi.start()
+     }
+ 
+     override fun onPause() {
+         super.onPause()
++        automixUi.stop()
+         unregisterVolumeObserver()
+         cxView?.stop()
+         cancelProgressUpdate()
+@@ -388,6 +410,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+ 
+     private fun setupTrackInfo(item: MediaItem?) {
+         val track = item?.toTrack() ?: return
++        currentMediaIdForAutomix = item?.mediaId
+ 
+         setupTopArt(track)
+         updateLikeButton(item?.mediaId)
+@@ -716,6 +739,12 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+             activityTrackProgressCurrent.moveBy(s["time_current_x"], s["time_current_y"])
+             activityTrackProgressMax.moveBy(s["time_total_x"], s["time_total_y"])
+             val showSpeed = s["show_speed"] == 1
++            speedShown = showSpeed
++            activityTrackMixOverlay.thickness = barThickness.toFloat()
++            activityTrackMixOverlay.markColor = playerText()
++            activityTrackMixOverlay.translationX = activityTrackProgressbar.translationX
++            activityTrackMixOverlay.translationY = activityTrackProgressbar.translationY
++            activityTrackMixLabel.setTextColor(playerText())
+             activityTrackSpeed.beVisibleIf(showSpeed)
+             activityTrackSpeedIcon.beVisibleIf(showSpeed)
+             activityTrackSpeedClickArea.beVisibleIf(showSpeed)
+@@ -973,6 +1002,24 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+         }
+     }
+ 
++    /** Loads the next song's cover at full size, for the dissolve that starts before the song switches. */
++    private fun loadBlendCover(onReady: (Drawable) -> Unit) {
++        withPlayer {
++            val next = nextMediaItem?.toTrack() ?: return@withPlayer
++            val albumSize = binding.activityTrackAlbumCard.layoutParams.width
++            val wantedSize = if (albumSize > 0) albumSize else min(resources.getCoverArtHeight(), realScreenSize.x)
++            getTrackCoverArt(next) { coverArt ->
++                loadGlideResource(
++                    model = coverArt,
++                    options = RequestOptions().centerCrop(),
++                    size = Size(wantedSize, wantedSize),
++                    onLoadFailed = {},
++                    onResourceReady = { drawable -> runOnUiThread { onReady(drawable) } }
++                )
++            }
++        }
++    }
++
+     private fun setupTopArt(track: Track) {
+         val requestId = ++coverRequestId
+         getTrackCoverArt(track) { coverArt ->
+@@ -1005,6 +1052,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+                     runOnUiThread {
+                         if (requestId == coverRequestId) {
+                             binding.activityTrackImage.scaleType = ImageView.ScaleType.CENTER_CROP
++                            automixUi.beforeCoverChange()
+                             binding.activityTrackImage.setImageDrawable(it)
+                             onCoverReady(track, it)
+                         }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixLive.kt b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixLive.kt
+index 41ab364..bfc8c03 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixLive.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/automix/AutomixLive.kt
+@@ -18,4 +18,13 @@ object AutomixLive {
+     @Volatile var ramping = false
+     @Volatile var rampAt = 0L
+     @Volatile var phaseErrorMs = 0.0
++
++    // For the player screen: where the blend sits on the song, and how far along it is.
++    @Volatile var markMediaId = ""
++    @Volatile var markStartMs = 0L
++    @Volatile var markEndMs = 0L
++    @Volatile var rampProgress = 0f
++    @Volatile var swapped = false
++    @Volatile var fromId = ""
++    @Volatile var toId = ""
+ }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/AutomixPlayerUi.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AutomixPlayerUi.kt
+new file mode 100644
+index 0000000..ad076af
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AutomixPlayerUi.kt
+@@ -0,0 +1,152 @@
++package org.fossify.musicplayer.helpers
++
++import android.content.Context
++import android.graphics.drawable.Drawable
++import android.os.Handler
++import android.os.Looper
++import android.view.View
++import android.widget.ImageView
++import android.widget.SeekBar
++import org.fossify.musicplayer.automix.AutomixLive
++import org.fossify.musicplayer.extensions.config
++import org.fossify.musicplayer.views.AutomixBarOverlay
++import kotlin.math.PI
++import kotlin.math.cos
++import kotlin.math.max
++import kotlin.math.sin
++
++/**
++ * What the full-screen player shows while Automix blends two songs: the mark on the progress bar,
++ * its pulse, "Mixing" in the middle, and the cover dissolving into the next cover. It only reads
++ * [AutomixLive]; the playback service does the work.
++ */
++class AutomixPlayerUi(
++    private val context: Context,
++    private val overlay: AutomixBarOverlay,
++    private val label: View,
++    private val speedViews: List<View>,
++    private val speedShown: () -> Boolean,
++    private val baseImage: ImageView,
++    private val blendImage: ImageView,
++    private val progressBar: SeekBar,
++    private val currentMediaId: () -> String?,
++    private val loadNextCover: ((Drawable) -> Unit) -> Unit,
++) {
++    private val handler = Handler(Looper.getMainLooper())
++    private var running = false
++    private var labelShown = false
++
++    // The cover layer on top of the real cover during a blend.
++    private var holdsOld = false
++    private var nextReady = false
++    private var loadKey = ""
++
++    private val tickRunnable = object : Runnable {
++        override fun run() {
++            tick()
++            if (running) handler.postDelayed(this, TICK_MS)
++        }
++    }
++
++    fun start() {
++        if (running) return
++        running = true
++        handler.post(tickRunnable)
++    }
++
++    fun stop() {
++        running = false
++        handler.removeCallbacks(tickRunnable)
++        overlay.setState(0f, 0f, 0f, false)
++        setLabel(false)
++        hideBlend()
++    }
++
++    /** Called just before the real cover is replaced: the old cover goes on top, fading out. */
++    fun beforeCoverChange() {
++        val config = context.config
++        if (!config.automixEnabled || !config.automixArtTransition) return
++        if (!AutomixLive.ramping || !AutomixLive.swapped || holdsOld) return
++        val old = baseImage.drawable ?: return
++        blendImage.setImageDrawable(old.constantState?.newDrawable()?.mutate() ?: old)
++        blendImage.visibility = View.VISIBLE
++        holdsOld = true
++        nextReady = false
++    }
++
++    private fun tick() {
++        val config = context.config
++        val live = AutomixLive
++        val enabled = config.automixEnabled
++        val indicatorOn = enabled && config.automixMiniArtTransition
++        val artOn = enabled && config.automixArtTransition
++        val mixing = enabled && live.ramping
++
++        // The mark, the pulse and the label.
++        val seconds = max(progressBar.max, 1)
++        var markStart = 0f
++        var markEnd = 0f
++        if (indicatorOn && live.markMediaId.isNotEmpty() && live.markMediaId == currentMediaId()) {
++            markStart = (live.markStartMs / 1000f / seconds).coerceIn(0f, 1f)
++            markEnd = (live.markEndMs / 1000f / seconds).coerceIn(0f, 1f)
++        }
++        overlay.setState(markStart, markEnd, progressBar.progress.toFloat() / seconds, indicatorOn && mixing)
++        setLabel(indicatorOn && mixing)
++
++        // The covers.
++        if (!artOn || !mixing) {
++            hideBlend()
++            return
++        }
++        val p = live.rampProgress.toDouble().coerceIn(0.0, 1.0)
++        val whole = config.automixArtStyle == AUTOMIX_ART_WHOLE
++        if (!live.swapped && whole) ensureNextCover(live.fromId + ">" + live.toId)
++        val alpha = when {
++            live.swapped && holdsOld -> if (whole) cos(p * PI / 2) else 1.0 - smooth(((p - 0.5) / 0.5).coerceIn(0.0, 1.0))
++            whole && nextReady -> sin(p * PI / 2)
++            else -> -1.0
++        }
++        if (alpha >= 0.0) {
++            blendImage.visibility = View.VISIBLE
++            blendImage.alpha = alpha.toFloat()
++        }
++    }
++
++    private fun smooth(x: Double) = x * x * (3 - 2 * x)
++
++    private fun ensureNextCover(key: String) {
++        if (loadKey == key) return
++        loadKey = key
++        nextReady = false
++        loadNextCover { drawable ->
++            if (loadKey == key && !holdsOld) {
++                blendImage.setImageDrawable(drawable)
++                blendImage.alpha = 0f
++                nextReady = true
++            }
++        }
++    }
++
++    private fun hideBlend() {
++        if (blendImage.visibility != View.GONE) {
++            blendImage.visibility = View.GONE
++            blendImage.setImageDrawable(null)
++        }
++        holdsOld = false
++        nextReady = false
++        loadKey = ""
++    }
++
++    private fun setLabel(show: Boolean) {
++        if (show == labelShown) return
++        labelShown = show
++        label.visibility = if (show) View.VISIBLE else View.GONE
++        speedViews.forEach {
++            it.visibility = if (show) View.INVISIBLE else if (speedShown()) View.VISIBLE else View.GONE
++        }
++    }
++
++    private companion object {
++        const val TICK_MS = 60L
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+index c773e97..de5eaeb 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+@@ -32,6 +32,12 @@ class Config(context: Context) : BaseConfig(context) {
+         get() = prefs.getBoolean(AUTOMIX_ART_TRANSITION, true)
+         set(value) = prefs.edit().putBoolean(AUTOMIX_ART_TRANSITION, value).apply()
+ 
++    /** How the cover dissolves: [AUTOMIX_ART_WHOLE] over the whole blend, or [AUTOMIX_ART_AFTER] once the song switches. */
++    var automixArtStyle: Int
++        get() = prefs.getInt(AUTOMIX_ART_STYLE, AUTOMIX_ART_AFTER)
++        set(value) = prefs.edit().putInt(AUTOMIX_ART_STYLE, value).apply()
++
++    /** The progress bar mix indicator (kept under its old key so nobody has to switch it on again). */
+     var automixMiniArtTransition: Boolean
+         get() = prefs.getBoolean(AUTOMIX_MINI_ART_TRANSITION, true)
+         set(value) = prefs.edit().putBoolean(AUTOMIX_MINI_ART_TRANSITION, value).apply()
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Constants.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Constants.kt
+index 92b24b3..6975211 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Constants.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Constants.kt
+@@ -56,6 +56,9 @@ const val SWAP_PREV_NEXT = "swap_prev_next"
+ const val AUTOMIX_ENABLED = "automix_enabled"
+ const val AUTOMIX_ART_TRANSITION = "automix_art_transition"
+ const val AUTOMIX_MINI_ART_TRANSITION = "automix_mini_art_transition"
++const val AUTOMIX_ART_STYLE = "automix_art_style"
++const val AUTOMIX_ART_WHOLE = 0
++const val AUTOMIX_ART_AFTER = 1
+ const val AUTOMIX_PERFORMANCE = "automix_performance"
+ 
+ // Automix analysis CPU budget (inference threads: 1, 2, 4).
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/playback/AutomixCrossfader.kt b/app/src/main/kotlin/org/fossify/musicplayer/playback/AutomixCrossfader.kt
+index fbeb2a0..004583f 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/playback/AutomixCrossfader.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/playback/AutomixCrossfader.kt
+@@ -178,6 +178,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         val player = active
+         if (!player.isPlaying || player.repeatMode == Player.REPEAT_MODE_ONE) return
+         val current = player.currentMediaItem ?: return
++        if (AutomixLive.markMediaId != current.mediaId) AutomixLive.markMediaId = ""
+         val nextIndex = player.nextMediaItemIndex
+         if (nextIndex == C.INDEX_UNSET || nextIndex == player.currentMediaItemIndex) return
+         val next = player.getMediaItemAt(nextIndex)
+@@ -212,6 +213,9 @@ class AutomixCrossfader(private val service: PlaybackService) {
+             return
+         }
+         val startOut = leave - (preroll * speed).toLong()
++        AutomixLive.markMediaId = current.mediaId
++        AutomixLive.markStartMs = leave
++        AutomixLive.markEndMs = leave + overlapMs
+         val position = player.currentPosition
+         if (position < startOut - ARM_LEAD_MS || position > startOut + 1000L) return
+         arm(player, current, next, pairKey, found, leave, preroll, startOut)
+@@ -310,6 +314,10 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         AutomixLive.phase = "armed"
+         AutomixLive.beatMatched = beat
+         AutomixLive.ramping = false
++        AutomixLive.swapped = false
++        AutomixLive.rampProgress = 0f
++        AutomixLive.fromId = current.mediaId
++        AutomixLive.toId = next.mediaId
+         AnalysisLog.note(
+             "Blend armed (${if (beat) "beat-matched, new song at %.3fx".format(speedT / baseSpeed) else "plain"}): " +
+                 "${current.mediaId} -> ${next.mediaId}, start at $startOutMs ms, leave at $leaveMs ms, enter at $enterMs ms"
+@@ -412,6 +420,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         into.volume = sin(p * PI / 2).toFloat()
+         AutomixLive.outgoing = out.volume
+         AutomixLive.incoming = into.volume
++        AutomixLive.rampProgress = p.toFloat()
+         if (!swapped && p >= SWAP_AT) swapRoles()
+         if (p >= 1.0 || out.playbackState == Player.STATE_ENDED) finish()
+     }
+@@ -477,6 +486,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         standbyEqualizer = null
+         if (copy != null) SimpleEqualizer.adopt(copy) else SimpleEqualizer.setupEqualizer(app, new)
+         swapped = true
++        AutomixLive.swapped = true
+         AnalysisLog.note("Blend: roles swapped, the new song is now the session's player")
+         service.updatePlaybackState()
+     }
+@@ -491,6 +501,8 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         AutomixLive.finished++
+         AutomixLive.phase = "idle"
+         AutomixLive.ramping = false
++        AutomixLive.swapped = false
++        AutomixLive.rampProgress = 0f
+         AnalysisLog.note("Blend finished")
+     }
+ 
+@@ -500,6 +512,8 @@ class AutomixCrossfader(private val service: PlaybackService) {
+         AutomixLive.lastCancel = reason
+         AutomixLive.phase = "idle"
+         AutomixLive.ramping = false
++        AutomixLive.swapped = false
++        AutomixLive.rampProgress = 0f
+         if (swapped) {
+             // The new deck is the session's player now; the old one is only fading out.
+             runCatching { outgoing?.release() }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/AutomixBarOverlay.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/AutomixBarOverlay.kt
+new file mode 100644
+index 0000000..1921f94
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/AutomixBarOverlay.kt
+@@ -0,0 +1,121 @@
++package org.fossify.musicplayer.views
++
++import android.animation.ValueAnimator
++import android.content.Context
++import android.graphics.Canvas
++import android.graphics.Color
++import android.graphics.Paint
++import android.graphics.RectF
++import android.util.AttributeSet
++import android.view.View
++import androidx.core.graphics.ColorUtils
++import kotlin.math.max
++
++/**
++ * Sits exactly over the player's progress bar and draws the Automix extras on top of it: a band
++ * where the blend will happen, and a soft pulse over the played part while it is happening.
++ * It never takes touches.
++ */
++class AutomixBarOverlay @JvmOverloads constructor(
++    context: Context,
++    attrs: AttributeSet? = null,
++) : View(context, attrs) {
++
++    /** Same thickness as the bar's own track, in pixels. */
++    var thickness = 0f
++        set(value) {
++            field = value
++            invalidate()
++        }
++
++    var markColor = Color.WHITE
++        set(value) {
++            field = value
++            markPaint.color = ColorUtils.setAlphaComponent(value, MARK_ALPHA)
++            pulsePaint.color = value
++            invalidate()
++        }
++
++    private val markPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ColorUtils.setAlphaComponent(Color.WHITE, MARK_ALPHA) }
++    private val pulsePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
++    private val rect = RectF()
++
++    private var markStart = 0f
++    private var markEnd = 0f
++    private var progress = 0f
++    private var pulsing = false
++    private var pulse = 0.5f
++    private var animator: ValueAnimator? = null
++
++    init {
++        isClickable = false
++        isFocusable = false
++        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
++    }
++
++    /** All values are fractions of the bar, 0 to 1. */
++    fun setState(markStart: Float, markEnd: Float, progress: Float, pulsing: Boolean) {
++        val changed = markStart != this.markStart || markEnd != this.markEnd || progress != this.progress || pulsing != this.pulsing
++        this.markStart = markStart
++        this.markEnd = markEnd
++        this.progress = progress
++        if (pulsing != this.pulsing) {
++            this.pulsing = pulsing
++            if (pulsing) startPulse() else stopPulse()
++        }
++        if (changed) invalidate()
++    }
++
++    private fun startPulse() {
++        if (!ValueAnimator.areAnimatorsEnabled()) {
++            pulse = 0.5f
++            return
++        }
++        animator?.cancel()
++        animator = ValueAnimator.ofFloat(0f, 1f).apply {
++            duration = PULSE_MS
++            repeatCount = ValueAnimator.INFINITE
++            repeatMode = ValueAnimator.REVERSE
++            addUpdateListener {
++                pulse = it.animatedValue as Float
++                invalidate()
++            }
++            start()
++        }
++    }
++
++    private fun stopPulse() {
++        animator?.cancel()
++        animator = null
++        invalidate()
++    }
++
++    override fun onDetachedFromWindow() {
++        animator?.cancel()
++        animator = null
++        super.onDetachedFromWindow()
++    }
++
++    override fun onDraw(canvas: Canvas) {
++        if (thickness <= 0f) return
++        val w = width.toFloat()
++        val radius = thickness / 2f
++        val top = height / 2f - radius
++        if (markEnd > markStart) {
++            rect.set(w * markStart, top, w * markEnd, top + thickness)
++            canvas.drawRoundRect(rect, radius, radius, markPaint)
++        }
++        if (pulsing && progress > 0f) {
++            rect.set(0f, top, max(w * progress, thickness), top + thickness)
++            pulsePaint.alpha = (PULSE_MIN_ALPHA + (PULSE_MAX_ALPHA - PULSE_MIN_ALPHA) * pulse).toInt()
++            canvas.drawRoundRect(rect, radius, radius, pulsePaint)
++        }
++    }
++
++    private companion object {
++        const val MARK_ALPHA = 110
++        const val PULSE_MS = 650L
++        const val PULSE_MIN_ALPHA = 20
++        const val PULSE_MAX_ALPHA = 150
++    }
++}
+diff --git a/app/src/main/res/layout/activity_settings.xml b/app/src/main/res/layout/activity_settings.xml
+index 3342761..a079691 100644
+--- a/app/src/main/res/layout/activity_settings.xml
++++ b/app/src/main/res/layout/activity_settings.xml
+@@ -206,6 +206,23 @@
+ 
+             </androidx.constraintlayout.widget.ConstraintLayout>
+ 
++            <androidx.constraintlayout.widget.ConstraintLayout
++                android:id="@+id/settings_automix_appearance_holder"
++                style="@style/SettingsHolderTextViewOneLinerStyle"
++                android:layout_width="match_parent"
++                android:layout_height="wrap_content">
++
++                <org.fossify.commons.views.MyTextView
++                    android:id="@+id/settings_automix_appearance_label"
++                    style="@style/SettingsTextLabelStyle"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:text="@string/automix_appearance"
++                    app:layout_constraintStart_toStartOf="parent"
++                    app:layout_constraintTop_toTopOf="parent" />
++
++            </androidx.constraintlayout.widget.ConstraintLayout>
++
+             <include
+                 android:id="@+id/settings_appearance_divider"
+                 layout="@layout/divider" />
+@@ -284,58 +301,6 @@
+                 android:orientation="vertical"
+                 android:visibility="gone">
+ 
+-            <RelativeLayout
+-                android:id="@+id/settings_automix_art_holder"
+-                style="@style/SettingsHolderSwitchStyle"
+-                android:layout_width="match_parent"
+-                android:layout_height="wrap_content">
+-
+-                <org.fossify.commons.views.MyMaterialSwitch
+-                    android:id="@+id/settings_automix_art"
+-                    style="@style/SettingsSwitchStyle"
+-                    android:layout_width="match_parent"
+-                    android:layout_height="wrap_content"
+-                    android:text="@string/automix_art_transition" />
+-
+-                <org.fossify.commons.views.MyTextView
+-                    android:id="@+id/settings_automix_art_subtitle"
+-                    android:layout_width="match_parent"
+-                    android:layout_height="wrap_content"
+-                    android:layout_below="@+id/settings_automix_art"
+-                    android:paddingStart="16dp"
+-                    android:paddingEnd="16dp"
+-                    android:paddingBottom="12dp"
+-                    android:text="@string/automix_art_transition_subtitle"
+-                    android:textSize="12sp" />
+-
+-            </RelativeLayout>
+-
+-            <RelativeLayout
+-                android:id="@+id/settings_automix_mini_art_holder"
+-                style="@style/SettingsHolderSwitchStyle"
+-                android:layout_width="match_parent"
+-                android:layout_height="wrap_content">
+-
+-                <org.fossify.commons.views.MyMaterialSwitch
+-                    android:id="@+id/settings_automix_mini_art"
+-                    style="@style/SettingsSwitchStyle"
+-                    android:layout_width="match_parent"
+-                    android:layout_height="wrap_content"
+-                    android:text="@string/automix_mini_art_transition" />
+-
+-                <org.fossify.commons.views.MyTextView
+-                    android:id="@+id/settings_automix_mini_art_subtitle"
+-                    android:layout_width="match_parent"
+-                    android:layout_height="wrap_content"
+-                    android:layout_below="@+id/settings_automix_mini_art"
+-                    android:paddingStart="16dp"
+-                    android:paddingEnd="16dp"
+-                    android:paddingBottom="12dp"
+-                    android:text="@string/automix_mini_art_transition_subtitle"
+-                    android:textSize="12sp" />
+-
+-            </RelativeLayout>
+-
+             <RelativeLayout
+                 android:id="@+id/settings_automix_lyrics_holder"
+                 style="@style/SettingsHolderSwitchStyle"
+diff --git a/app/src/main/res/layout/activity_track.xml b/app/src/main/res/layout/activity_track.xml
+index 50d1b35..9c61ebc 100644
+--- a/app/src/main/res/layout/activity_track.xml
++++ b/app/src/main/res/layout/activity_track.xml
+@@ -43,6 +43,14 @@
+                     android:scaleType="centerCrop"
+                     android:src="@drawable/ic_headset" />
+ 
++                <ImageView
++                    android:id="@+id/activity_track_image_blend"
++                    android:layout_width="match_parent"
++                    android:layout_height="match_parent"
++                    android:importantForAccessibility="no"
++                    android:scaleType="centerCrop"
++                    android:visibility="gone" />
++
+             </FrameLayout>
+ 
+             <androidx.constraintlayout.widget.ConstraintLayout
+@@ -128,6 +136,28 @@
+                     app:layout_constraintStart_toStartOf="parent"
+                     app:layout_constraintTop_toTopOf="parent" />
+ 
++                <org.fossify.musicplayer.views.AutomixBarOverlay
++                    android:id="@+id/activity_track_mix_overlay"
++                    android:layout_width="0dp"
++                    android:layout_height="0dp"
++                    app:layout_constraintBottom_toBottomOf="@+id/activity_track_progressbar"
++                    app:layout_constraintEnd_toEndOf="@+id/activity_track_progressbar"
++                    app:layout_constraintStart_toStartOf="@+id/activity_track_progressbar"
++                    app:layout_constraintTop_toTopOf="@+id/activity_track_progressbar" />
++
++                <org.fossify.commons.views.MyTextView
++                    android:id="@+id/activity_track_mix_label"
++                    android:layout_width="wrap_content"
++                    android:layout_height="wrap_content"
++                    android:paddingTop="@dimen/normal_margin"
++                    android:paddingBottom="@dimen/normal_margin"
++                    android:text="@string/automix_mixing"
++                    android:textStyle="bold"
++                    android:visibility="gone"
++                    app:layout_constraintEnd_toEndOf="parent"
++                    app:layout_constraintStart_toStartOf="parent"
++                    app:layout_constraintTop_toBottomOf="@+id/activity_track_progressbar" />
++
+                 <org.fossify.commons.views.MyTextView
+                     android:id="@+id/activity_track_progress_current"
+                     android:layout_width="wrap_content"
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 320c47d..a134f8b 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -457,9 +457,14 @@
+     <string name="automix_enabled_subtitle">Times and blends every transition from the tracks themselves. Turn it off if the phone gets hot or playback stutters.</string>
+     <string name="automix_disabled_subtitle">Times and blends transitions automatically, without a slider. Performance may vary on slower devices.</string>
+     <string name="automix_art_transition">Art transition</string>
+-    <string name="automix_art_transition_subtitle">Smoothly blends cover art between tracks during Automix.</string>
+-    <string name="automix_mini_art_transition">Mini-player art transition</string>
+-    <string name="automix_mini_art_transition_subtitle">Shows artwork transitions in the mini-player during Automix.</string>
++    <string name="automix_art_transition_subtitle">The cover dissolves into the next song\'s cover during a blend.</string>
++    <string name="automix_mini_art_transition">Progress bar mix indicator</string>
++    <string name="automix_mini_art_transition_subtitle">Marks the blend on the progress bar, pulses while it plays and shows \"Mixing\".</string>
++    <string name="automix_appearance">Automix</string>
++    <string name="automix_art_style">Art style</string>
++    <string name="automix_art_style_whole">Dissolve during the whole blend</string>
++    <string name="automix_art_style_after">Dissolve after the song switches (like BitChord)</string>
++    <string name="automix_mixing">Mixing</string>
+     <string name="automix_lyrics_loops">Lyrics-assisted loops</string>
+     <string name="automix_lyrics_loops_subtitle">Uses synced lyrics so a loop never cuts a sung line. Needs lyrics support, which this app doesn\'t have yet, so it\'s off for now. Loops use the vocal mask instead.</string>
+     <string name="automix_model">Automix model</string>
