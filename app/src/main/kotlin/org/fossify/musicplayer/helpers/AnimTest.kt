@@ -31,6 +31,10 @@ object AnimTest {
     @Volatile
     var requested = false
 
+    /** Set by the settings screen for the script test (the steps you chose). */
+    @Volatile
+    var requestedScript = false
+
     /** The open player screen, so the test can close it. */
     @Volatile
     var player: WeakReference<Activity>? = null
@@ -55,6 +59,118 @@ object AnimTest {
                 running = false
             }
         }
+    }
+
+    fun startScript(activity: MainActivity) {
+        if (running) {
+            return
+        }
+
+        requestedScript = false
+        running = true
+        CoroutineScope(Dispatchers.Main + SupervisorJob()).launch {
+            val results = ArrayList<String>()
+            var failed = false
+            try {
+                failed = !runScript(activity, results)
+            } catch (e: Exception) {
+                AnimProbe.end()
+                results.add("TEST STOPPED: ${e.javaClass.simpleName} ${e.message}")
+                failed = true
+            } finally {
+                AnimMonitor.stop()
+                running = false
+            }
+            finishScript(activity, results, failed)
+        }
+    }
+
+    /** Runs the steps you chose. Returns false when a step could not be done (the test stops there). */
+    private suspend fun runScript(a: MainActivity, results: ArrayList<String>): Boolean {
+        val script = AnimScript.steps(a)
+        if (script.isEmpty()) {
+            results.add("The script has no steps. Add steps in the settings first.")
+            return false
+        }
+
+        AnimProbe.clear()
+        WindowAnimLog.clear()
+        Toast.makeText(a, "Script test starts. Do not touch the screen.", Toast.LENGTH_LONG).show()
+        delay(900)
+
+        val startError = a.animTestPrepareStart()
+        if (startError != null) {
+            results.add("FAILED at the starting window: $startError")
+            return false
+        }
+        delay(1500)
+
+        val pause = AnimScript.pauseMs(a).toLong()
+        AnimMonitor.start(a)
+        for ((index, step) in script.withIndex()) {
+            val number = index + 1
+            val label = AnimScript.label(step)
+            val name = "Step $number: $label"
+            val kind = step.firstOrNull()
+            val value = step.drop(1).toIntOrNull() ?: 0
+            val closing = kind == 'B'
+            val depthBefore = a.animTestDepth()
+            var follow: () -> Float = if (closing) a.animTestFollowTop() else { { 0f } }
+
+            AnimProbe.begin(name)
+            AnimMonitor.mark(name)
+            val error = when (kind) {
+                'A' -> a.animTestOpenArtist(value)
+                'L' -> a.animTestOpenAlbum(value)
+                'B' -> a.animTestBack()
+                else -> "unknown step '$step'"
+            }
+            val expectedDepth = if (closing) depthBefore - 1 else depthBefore + 1
+            val problem = error ?: if (a.animTestDepth() != expectedDepth) "the tap did not open or close a page" else null
+            if (problem != null) {
+                AnimProbe.end()
+                AnimMonitor.pause()
+                results.add("$number. $label: FAILED - $problem")
+                return false
+            }
+
+            if (!closing) {
+                follow = a.animTestFollowTop()
+            }
+            watch(name, if (closing) 0f else 1f, 3500) { follow() }
+            AnimMonitor.pause()
+            results.add("$number. $label: ok")
+
+            delay(pause)
+            var waited = 0
+            while (a.animTestBusy() && waited < 3000) {
+                delay(100)
+                waited += 100
+            }
+        }
+        return true
+    }
+
+    private fun finishScript(a: Activity, results: List<String>, failed: Boolean) {
+        val steps = AnimScript.steps(a).joinToString(", ") { AnimScript.label(it) }
+        val text = buildString {
+            append("ANIMATION SCRIPT TEST - my app (Fossify fork)\n")
+            append(if (failed) "RESULT: FAILED\n" else "RESULT: all steps done\n")
+            append("Starting window: Artist page. Pause after each step: ${AnimScript.pauseMs(a)} ms\n")
+            append("Script: $steps\n\n")
+            results.forEach { append(it).append('\n') }
+            append('\n')
+            append(AnimProbe.deviceInfo(a))
+            append("Curve times are in ms from the moment the step was triggered.\n\n")
+            append(AnimProbe.report())
+            append(AnimMonitor.report())
+            append("\n---- window animation log ----\n")
+            append(WindowAnimLog.dump(a))
+        }
+        val clipboard = a.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("animation script test", text))
+        val message = if (failed) "Test FAILED (see the first lines). Result copied." else "Test finished. Result copied."
+        Toast.makeText(a, "$message Paste it in the chat.", Toast.LENGTH_LONG).show()
     }
 
     private suspend fun nextFrame() = suspendCancellableCoroutine<Unit> { cont ->

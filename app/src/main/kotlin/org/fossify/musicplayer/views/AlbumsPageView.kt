@@ -134,6 +134,14 @@ class AlbumsPageView(
         }
     }
 
+    /** For the automatic animation test: taps the n-th album of this page. Returns null if it worked, otherwise why not. */
+    fun animTestOpenAlbum(n: Int): String? {
+        val albums = ui.items.filterIsInstance<ArtistItem.AlbumEntry>()
+        val item = albums.getOrNull(n - 1) ?: return "there is no album $n on this page (it has ${albums.size})"
+        onItemClick(item)
+        return null
+    }
+
     private fun playTrack(track: Track) {
         host.handleNotificationPermission { granted ->
             if (granted) {

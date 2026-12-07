@@ -181,6 +181,17 @@ class ArtistsFragment(context: Context, attributeSet: AttributeSet) : MyViewPage
         (activity as MainActivity).openAlbumsPage(selected)
     }
 
+    /** For the automatic animation test: taps the n-th artist of the list on screen. Returns null if it worked, otherwise why not. */
+    fun animTestOpen(n: Int): String? {
+        if (!loaded) {
+            return "the artist list is not loaded yet"
+        }
+
+        val item = ui.items.getOrNull(n - 1) ?: return "there is no artist $n (the list has ${ui.items.size})"
+        onItemClick(item)
+        return null
+    }
+
     private fun onItemLongClick(item: ArtistItem) {
         if (item.selectionKey() == null) {
             return

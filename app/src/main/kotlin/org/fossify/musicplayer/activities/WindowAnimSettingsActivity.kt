@@ -156,8 +156,10 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
         }
         holder.addView(clearDebug)
 
+        addScriptSection(holder, pad)
+
         val autoTest = Button(this).apply {
-            text = "Run auto test (page, pop-up, player)"
+            text = "Run old quick test (album page, pop-up, player)"
             setOnClickListener {
                 AnimTest.requested = true
                 android.widget.Toast.makeText(
@@ -174,6 +176,86 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
         holder.addView(autoTest)
 
         updateTextColors(holder)
+    }
+
+    private fun infoText(text: String, pad: Int) = TextView(this).apply {
+        this.text = text
+        setTextColor(getProperTextColor())
+        setPadding(pad, pad / 4, pad, pad / 4)
+    }
+
+    private fun scriptButton(text: String, onClick: () -> Unit) = Button(this).apply {
+        this.text = text
+        isAllCaps = false
+        setOnClickListener { onClick() }
+    }
+
+    private fun pickNumber(onPicked: (Int) -> Unit) {
+        val items = ArrayList((1..12).map { RadioItem(it, "$it") })
+        RadioGroupDialog(this, items, 1) { onPicked(it as Int) }
+    }
+
+    /** The steps of the automatic test: you build the list, then run it. */
+    private fun addScriptSection(holder: android.view.ViewGroup, pad: Int) {
+        val title = TextView(this).apply {
+            text = "Auto test script"
+            textSize = 18f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(getProperPrimaryColor())
+            setPadding(pad, pad, pad, pad / 2)
+        }
+        holder.addView(title)
+        holder.addView(infoText("Starting window: Artist page (the Artists tab, no page open).", pad))
+
+        val steps = AnimScript.steps(this)
+        val list = if (steps.isEmpty()) {
+            "No steps yet. Add some with the buttons below."
+        } else {
+            steps.mapIndexed { i, s -> "${i + 1}. ${AnimScript.label(s)}" }.joinToString("\n")
+        }
+        holder.addView(infoText(list, pad))
+
+        holder.addView(scriptButton("+ Open artist (from the artist list)") {
+            pickNumber { AnimScript.save(this, AnimScript.steps(this) + "A$it"); buildRows() }
+        })
+        holder.addView(scriptButton("+ Open album (on an artist page)") {
+            pickNumber { AnimScript.save(this, AnimScript.steps(this) + "L$it"); buildRows() }
+        })
+        holder.addView(scriptButton("+ Back (close the top page)") {
+            AnimScript.save(this, AnimScript.steps(this) + "B")
+            buildRows()
+        })
+        holder.addView(scriptButton("Remove last step") {
+            AnimScript.save(this, AnimScript.steps(this).dropLast(1))
+            buildRows()
+        })
+        holder.addView(scriptButton("Clear all steps") {
+            AnimScript.save(this, emptyList())
+            buildRows()
+        })
+        holder.addView(scriptButton("Use the example script again") {
+            AnimScript.reset(this)
+            buildRows()
+        })
+        holder.addView(scriptButton("Pause after each step: ${AnimScript.pauseMs(this)} ms (tap to change)") {
+            val items = ArrayList(listOf(300, 600, 900, 1500, 2500).map { RadioItem(it, "$it ms") })
+            RadioGroupDialog(this, items, AnimScript.pauseMs(this)) {
+                AnimScript.setPauseMs(this, it as Int)
+                buildRows()
+            }
+        })
+        holder.addView(scriptButton("RUN SCRIPT TEST") {
+            AnimTest.requestedScript = true
+            android.widget.Toast.makeText(
+                this,
+                "Going to the library. The test starts by itself and copies the result when it ends.",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            )
+        })
     }
 
     private fun addCurveRows(prefix: String, labelRes: Int) {

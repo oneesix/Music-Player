@@ -39,6 +39,7 @@ import org.fossify.musicplayer.dialogs.NewPlaylistDialog
 import org.fossify.musicplayer.dialogs.SelectPlaylistDialog
 import org.fossify.musicplayer.dialogs.SleepTimerCustomDialog
 import org.fossify.musicplayer.extensions.*
+import org.fossify.musicplayer.fragments.ArtistsFragment
 import org.fossify.musicplayer.fragments.MyViewPagerFragment
 import org.fossify.musicplayer.helpers.*
 import org.fossify.musicplayer.helpers.M3uImporter.ImportResult
@@ -119,6 +120,10 @@ class MainActivity : SimpleMusicActivity() {
         super.onResume()
         if (AnimTest.requested) {
             AnimTest.start(this)
+        }
+
+        if (AnimTest.requestedScript) {
+            AnimTest.startScript(this)
         }
 
         handleNotificationIntent(intent)
@@ -914,6 +919,62 @@ class MainActivity : SimpleMusicActivity() {
 
     /** The slide value of the top page (0 to 1), for the automatic animation test. */
     fun animTestPageProgress(): Float = pageStack.entries.lastOrNull()?.progress?.value ?: 0f
+
+    /** Animation test: goes to the Artists tab with no page open. Returns null if it worked, otherwise why not. */
+    fun animTestPrepareStart(): String? {
+        clearSubPages()
+        if (currentNav != NAV_LIBRARY) {
+            showNav(NAV_LIBRARY)
+        }
+
+        val index = getVisibleTabs().indexOf(TAB_ARTISTS)
+        if (index < 0) {
+            return "the Artists tab is switched off in settings"
+        }
+
+        binding.viewPager.setCurrentItem(index, false)
+        return null
+    }
+
+    /** Animation test: taps the n-th artist. Returns null if it worked, otherwise why not. */
+    fun animTestOpenArtist(n: Int): String? {
+        if (subPages.isNotEmpty()) {
+            return "an artist can only be opened from the artist list, but a page is open"
+        }
+
+        val fragment = getAllFragments().filterIsInstance<ArtistsFragment>().firstOrNull()
+            ?: return "the artist list was not found"
+        return fragment.animTestOpen(n)
+    }
+
+    /** Animation test: taps the n-th album of the open artist page. Returns null if it worked, otherwise why not. */
+    fun animTestOpenAlbum(n: Int): String? {
+        val page = subPages.lastOrNull() as? AlbumsPageView
+            ?: return "an album can only be opened from an artist page"
+        return page.animTestOpenAlbum(n)
+    }
+
+    /** Animation test: the back button. Returns null if it worked, otherwise why not. */
+    fun animTestBack(): String? {
+        if (subPages.isEmpty()) {
+            return "there is no page to close"
+        }
+
+        onBackPressedCompat()
+        return null
+    }
+
+    fun animTestDepth(): Int = subPages.size
+
+    /** Animation test: a function that reads the slide value (0 to 1) of the top page, and keeps following that page while it closes. */
+    fun animTestFollowTop(): () -> Float {
+        val entry = pageStack.entries.lastOrNull { !it.closing } ?: return { 0f }
+        return { if (pageStack.entries.contains(entry)) entry.progress.value else 0f }
+    }
+
+    /** Animation test: true while a page is still sliding in or out. */
+    fun animTestBusy(): Boolean =
+        pageStack.entries.any { it.closing || it.progress.isRunning || it.progress.value < 0.999f }
 
     /** Does what the back button does, for the automatic animation test. */
     fun animTestGoBack() {
