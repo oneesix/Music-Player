@@ -1,0 +1,99 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt
+index 91e9337..94e2000 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt
+@@ -93,25 +93,25 @@ class ThemeColorsActivity : SimpleControllerActivity() {
+ 
+     private fun themeColorValue(key: String): Int? {
+         val song = currentSong()
+-        val own = when (key) {
+-            "text" -> song?.text
+-            "primary" -> song?.primary
+-            else -> song?.second
++        if (key == "primary") {
++            return song?.primary ?: song?.text ?: config.getCxColor("primary") ?: config.getCxColor("text")
+         }
+-        return own ?: config.getCxColor(key)
++        return song?.second ?: config.getCxColor(key)
+     }
+ 
+     private fun setThemeColor(key: String, color: Int?) {
+         val song = currentSong()
+         if (song != null) {
+-            when (key) {
+-                "text" -> song.text = color
+-                "primary" -> song.primary = color
+-                else -> song.second = color
++            if (key == "primary") {
++                song.primary = color
++                song.text = null
++            } else {
++                song.second = color
+             }
+             saveSong(song)
+         } else {
+             config.setCxColor(key, color)
++            if (key == "primary") config.setCxColor("text", null)
+         }
+     }
+ 
+@@ -225,15 +225,10 @@ class ThemeColorsActivity : SimpleControllerActivity() {
+ 
+         addSection(R.string.tc_theme_section)
+         listOf(
+-            "text" to R.string.tc_text,
+             "primary" to R.string.tc_primary,
+             "second" to R.string.tc_second
+         ).forEach { (key, label) ->
+-            val color = when (key) {
+-                "text" -> resolved.theme.text
+-                "primary" -> resolved.theme.primary
+-                else -> resolved.theme.second
+-            }
++            val color = if (key == "primary") resolved.theme.primary else resolved.theme.second
+             val custom = themeColorValue(key) != null
+             addClickRow(getString(label), getString(if (custom) R.string.tc_custom else R.string.tc_auto), color) {
+                 CxShadeDialog(
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/ColorfulX.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/ColorfulX.kt
+index 467176a..31014cc 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/ColorfulX.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/ColorfulX.kt
+@@ -76,8 +76,7 @@ class CxSong(
+         val parts = ArrayList<String>()
+         val colors = palette.count { it != null }
+         if (colors > 0) parts.add("$colors colors")
+-        if (text != null) parts.add("text")
+-        if (primary != null) parts.add("primary")
++        if (text != null || primary != null) parts.add("primary")
+         if (second != null) parts.add("second text")
+         if (adj != null) parts.add("adjustments")
+         return parts.joinToString(", ")
+@@ -245,9 +244,13 @@ object ColorfulX {
+         val adj = CxAdjust(song?.adj ?: globalAdjust(context))
+         val shown = edited.map { adjust(it, adj) }
+         val auto = autoTheme(shown, cfg.cxAutoText)
++        // Text and primary are one color now. Old saved text colors are used if no primary was saved.
++        val primary = song?.primary ?: song?.text
++            ?: cfg.getCxColor("primary") ?: cfg.getCxColor("text")
++            ?: auto.text
+         val theme = CxTheme(
+-            song?.text ?: cfg.getCxColor("text") ?: auto.text,
+-            song?.primary ?: cfg.getCxColor("primary") ?: auto.primary,
++            primary,
++            primary,
+             song?.second ?: cfg.getCxColor("second") ?: auto.second
+         )
+         return CxResolved(shown, theme)
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index a134f8b..666e638 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -435,7 +435,7 @@
+     <string name="tc_adj_hue">Hue shift</string>
+     <string name="tc_theme_section">Theme colors</string>
+     <string name="tc_text">Text color (title)</string>
+-    <string name="tc_primary">Primary color (buttons, progress)</string>
++    <string name="tc_primary">Primary color (title, buttons, progress)</string>
+     <string name="tc_second">Second text color (artist)</string>
+     <string name="tc_auto">Auto</string>
+     <string name="tc_custom">Custom</string>
