@@ -146,7 +146,7 @@
     <string name="bb_sample_artist">Artist name</string>
     <string name="tb_top_bar">Top bar</string>
     <string name="wa_title">Window animation</string>
-    <string name="wa_note">How windows open and close: the player, album and other pages, and pop-ups. Tap Preview to try your changes. Blur needs Android 12 or newer.</string>
+    <string name="wa_note">How windows open and close, with the same springs and numbers as SPICaMusic: pages, the player, pop-ups, list items and the press effect. Tap Preview to try your changes. Blur needs Android 12 or newer.</string>
     <string name="wa_group_general">General</string>
     <string name="wa_group_timing">Duration and curves</string>
     <string name="wa_group_new">New window</string>
@@ -191,6 +191,24 @@
     <string name="wa_debug_cleared">Debug info cleared</string>
     <string name="wa_preview_back">Library</string>
     <string name="wa_preview_front">Album</string>
+    <string name="wa_group_page">New window (spring)</string>
+    <string name="wa_group_entrance">List item entrance</string>
+    <string name="wa_group_press">Press effect</string>
+    <string name="wa_group_player">Player (spring)</string>
+    <string name="wa_group_more">More settings</string>
+    <string name="wa_more">Show more settings</string>
+    <string name="wa_page_stiffness">Spring stiffness</string>
+    <string name="wa_page_damping">Spring damping (100% = no bounce)</string>
+    <string name="wa_radius_power">Corners stay round until the end (power)</string>
+    <string name="wa_shadow_px">Shadow</string>
+    <string name="wa_page_wait">Wait for the page list before sliding</string>
+    <string name="wa_back_size_more">Window behind: size (100% = no shrink, like SPICaMusic)</string>
+    <string name="wa_popup_close_ms">Pop-up close duration</string>
+    <string name="wa_entrance_stagger">Delay between items</string>
+    <string name="wa_entrance_rise">Rise distance</string>
+    <string name="wa_spring_stiffness">Spring stiffness</string>
+    <string name="wa_spring_damping">Spring damping (100% = no bounce)</string>
+    <string name="wa_press_scale">Size while pressed</string>
     <string name="hz_title">Haze blur</string>
     <string name="hz_group_bottom">Bottom haze blur</string>
     <string name="hz_group_progressive">Progressive blur</string>

@@ -122,8 +122,14 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
         }
         holder.addView(note)
 
+        WindowAnim.migrate(config)
+        val moreOn = config.getWindowAnimValue(WindowAnim.KEY_MORE, 0) == 1
         var lastGroup = 0
         WindowAnim.settings.forEach { setting ->
+            if (setting.group == R.string.wa_group_more && setting.key != WindowAnim.KEY_MORE && !moreOn) {
+                return@forEach
+            }
+
             if (setting.group != lastGroup) {
                 lastGroup = setting.group
                 addSection(setting.group)
@@ -277,8 +283,8 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
     }
 
     private fun addBackdropRow() {
-        val current = config.getWindowAnimValue(WindowAnim.KEY_BACKDROP, WindowAnim.BACKDROP_DIM)
-        val currentLabel = WindowAnim.backdrops.firstOrNull { it.first == current }?.second ?: R.string.wa_backdrop_dim
+        val current = config.getWindowAnimValue(WindowAnim.KEY_BACKDROP, WindowAnim.BACKDROP_THEME)
+        val currentLabel = WindowAnim.backdrops.firstOrNull { it.first == current }?.second ?: R.string.wa_backdrop_theme
         binding.waSettingsHolder.addView(buildChoiceRow(getString(R.string.wa_backdrop), getString(currentLabel)) {
             val items = ArrayList(WindowAnim.backdrops.map { RadioItem(it.first, getString(it.second)) })
             RadioGroupDialog(this, items, current) {
@@ -314,6 +320,9 @@ class WindowAnimSettingsActivity : SimpleControllerActivity() {
             setPadding(pad, pad / 2, pad, pad / 2)
             setOnCheckedChangeListener { _, checked ->
                 config.setWindowAnimValue(setting.key, if (checked) 1 else 0)
+                if (setting.key == WindowAnim.KEY_MORE) {
+                    buildRows()
+                }
             }
         }
     }

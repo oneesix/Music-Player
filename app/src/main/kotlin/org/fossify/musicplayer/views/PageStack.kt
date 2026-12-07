@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.widget.FrameLayout
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -58,7 +59,12 @@ class PageStackModel {
     var backdropColor by mutableIntStateOf(0)
 }
 
-private fun easingOf(c: FloatArray) = CubicBezierEasing(c[0].coerceIn(0f, 1f), c[1], c[2].coerceIn(0f, 1f), c[3])
+/** The spring of a page: the same one for sliding in and out, like SPICaMusic. */
+private fun pageSpring(s: WindowAnimStyle) = spring<Float>(
+    dampingRatio = s.pageDamping,
+    stiffness = s.pageStiffness,
+    visibilityThreshold = WindowAnim.SPRING_THRESHOLD,
+)
 
 /** The window behind another one: it shrinks, shifts left and blurs while [p] goes from 0 to 1. */
 private fun GraphicsLayerScope.applyBack(s: WindowAnimStyle, p: Float, frontScale: Float, frontShift: Float) {
@@ -67,13 +73,13 @@ private fun GraphicsLayerScope.applyBack(s: WindowAnimStyle, p: Float, frontScal
     scaleX = scale
     scaleY = scale
     translationX = frontShift - s.backShift * size.width * q
-    if (q > 0f) {
+    if (q > 0f && s.backSize < 1f) {
         clip = true
         shape = RoundedCornerShape(s.radiusPx * q)
     }
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && s.blurOn && s.backBlurPx > 0f) {
-        // The blur only changes in steps, so it is not rebuilt on every single frame.
-        val r = Math.round(q * 16f) / 16f * s.backBlurPx
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && s.backBlurPx > 0f) {
+        // Like SPICaMusic: the blur follows the slide on every frame.
+        val r = s.backBlurPx * q
         renderEffect = if (r > 0.5f) BlurEffect(r, r, TileMode.Clamp) else null
     }
 }
@@ -117,16 +123,20 @@ private fun PageLayer(model: PageStackModel, entry: PageEntry, index: Int) {
         }
 
         val startedAt = SystemClock.uptimeMillis()
-        val ready = withTimeoutOrNull(WindowAnim.PAGE_WAIT_MS) { snapshotFlow { entry.ready }.first { it } } != null
+        val ready = if (s.pageWaitMs > 0L) {
+            withTimeoutOrNull(s.pageWaitMs) { snapshotFlow { entry.ready }.first { it } } != null
+        } else {
+            true
+        }
         if (entry.closing) {
             return@LaunchedEffect
         }
 
         val waited = SystemClock.uptimeMillis() - startedAt
-        entry.progress.animateTo(1f, tween(s.openMs.toInt(), easing = easingOf(s.openCurve)))
+        entry.progress.animateTo(1f, pageSpring(s))
         WindowAnimLog.add(
             "PAGE OPEN ${entry.page.javaClass.simpleName} '${entry.page.title}' | waited ${waited}ms for the list " +
-                "(${if (ready) "ready" else "timeout"}) | slide ${s.openMs}ms done"
+                "(${if (ready) "ready" else "timeout"}) | spring ${s.pageStiffness}/${s.pageDamping} done"
         )
     }
 
@@ -142,9 +152,9 @@ private fun PageLayer(model: PageStackModel, entry: PageEntry, index: Int) {
             return@LaunchedEffect
         }
 
-        entry.progress.animateTo(0f, tween(s.closeMs.toInt(), easing = easingOf(s.closeCurve)))
+        entry.progress.animateTo(0f, pageSpring(s))
         model.entries.remove(entry)
-        WindowAnimLog.add("PAGE CLOSE ${entry.page.javaClass.simpleName} '${entry.page.title}' | slide ${s.closeMs}ms done")
+        WindowAnimLog.add("PAGE CLOSE ${entry.page.javaClass.simpleName} '${entry.page.title}' | spring ${s.pageStiffness}/${s.pageDamping} done")
     }
 
     Box(
@@ -167,8 +177,7 @@ private fun PageLayer(model: PageStackModel, entry: PageEntry, index: Int) {
 
                 if (full < 1f || s.keepCorners) {
                     clip = true
-                    val radius = if (s.keepCorners) s.radiusPx else s.radiusPx * (1f - full)
-                    shape = RoundedCornerShape(radius)
+                    shape = RoundedCornerShape(s.cornerPx(full))
                     shadowElevation = s.shadowPx * (1f - full)
                 }
             }

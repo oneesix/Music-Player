@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -182,8 +183,8 @@ private fun AlbumRow(
     val entrance = remember { Animatable(if (animate) 0f else 1f) }
     LaunchedEffect(Unit) {
         if (animate) {
-            delay(index.coerceAtMost(10) * 40L)
-            entrance.animateTo(1f, tween(250))
+            delay(index.coerceAtMost(10) * ui.style.staggerMs.toLong())
+            entrance.animateTo(1f, spring(dampingRatio = ui.style.entranceDamping, stiffness = ui.style.entranceStiffness))
         }
     }
 
@@ -208,8 +209,8 @@ private fun AlbumRow(
         Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                alpha = entrance.value
-                translationY = (1f - entrance.value) * 24.dp.toPx()
+                alpha = entrance.value.coerceIn(0f, 1f)
+                translationY = (1f - entrance.value) * ui.style.riseDp.dp.toPx()
             }
             .padding(bottom = tinyMargin)
             .background(if (selected) primary.copy(alpha = 0.25f) else Color.Transparent)

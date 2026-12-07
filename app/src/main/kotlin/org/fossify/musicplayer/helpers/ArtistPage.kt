@@ -8,19 +8,11 @@ import org.fossify.musicplayer.extensions.config
 object ArtistPage {
     const val KEY_ANIM = "anim"
     const val KEY_PRESS = "press"
-    const val KEY_DELAY_MS = "delay_ms"
-    const val KEY_ENTER_MS = "enter_ms"
-    const val KEY_STAGGER_MS = "stagger_ms"
-    const val KEY_RISE = "rise"
     const val KEY_CORNERS = "corners"
 
     val settings = listOf(
         GlassSetting(KEY_ANIM, R.string.ap_anim, 0, 1, 1, "", R.string.ap_group_anim, GlassSetting.SWITCH),
         GlassSetting(KEY_PRESS, R.string.ap_press, 0, 1, 1, "", R.string.ap_group_anim, GlassSetting.SWITCH),
-        GlassSetting(KEY_DELAY_MS, R.string.ap_delay, 0, 600, 150, "ms", R.string.ap_group_anim),
-        GlassSetting(KEY_ENTER_MS, R.string.ap_enter, 0, 1200, 420, "ms", R.string.ap_group_anim),
-        GlassSetting(KEY_STAGGER_MS, R.string.ap_stagger, 0, 100, 28, "ms", R.string.ap_group_anim),
-        GlassSetting(KEY_RISE, R.string.ap_rise, 0, 60, 22, "dp", R.string.ap_group_anim),
         GlassSetting(KEY_CORNERS, R.string.ap_corners, 0, 26, 10, "dp", R.string.ap_group_look),
     )
 
@@ -30,30 +22,39 @@ object ArtistPage {
 class ArtistPageStyle(
     val animate: Boolean,
     val press: Boolean,
-    val delayMs: Int,
-    val enterMs: Int,
+    val cornersDp: Int,
+    /** The next numbers are the Window animation settings (the same ones as SPICaMusic uses). */
     val staggerMs: Int,
     val riseDp: Int,
-    val cornersDp: Int,
+    val entranceStiffness: Float,
+    val entranceDamping: Float,
+    val pressScale: Float,
+    val pressStiffness: Float,
+    val pressDamping: Float,
 ) {
     /** How long the entrance of the first items lasts, with a little extra. */
     val totalMs: Long
-        get() = delayMs + enterMs + staggerMs * 12L + 150L
+        get() = staggerMs * 10L + SpringCurve(entranceStiffness, entranceDamping, 0.01f).durationMs + 150L
 
     companion object {
-        val DEFAULT = ArtistPageStyle(true, true, 150, 420, 28, 22, 10)
+        val DEFAULT = ArtistPageStyle(true, true, 10, 55, 28, 380f, 0.75f, 0.95f, 1100f, 0.5f)
 
         fun from(context: Context): ArtistPageStyle {
             val config = context.config
+            WindowAnim.migrate(config)
             fun int(key: String) = config.getArtistPageValue(key, ArtistPage.setting(key).def)
+            fun wa(key: String) = config.getWindowAnimValue(key, WindowAnim.setting(key).def)
             return ArtistPageStyle(
                 animate = int(ArtistPage.KEY_ANIM) == 1,
                 press = int(ArtistPage.KEY_PRESS) == 1,
-                delayMs = int(ArtistPage.KEY_DELAY_MS),
-                enterMs = int(ArtistPage.KEY_ENTER_MS),
-                staggerMs = int(ArtistPage.KEY_STAGGER_MS),
-                riseDp = int(ArtistPage.KEY_RISE),
                 cornersDp = int(ArtistPage.KEY_CORNERS),
+                staggerMs = wa(WindowAnim.KEY_ENTRANCE_STAGGER),
+                riseDp = wa(WindowAnim.KEY_ENTRANCE_RISE),
+                entranceStiffness = wa(WindowAnim.KEY_ENTRANCE_STIFFNESS).toFloat(),
+                entranceDamping = wa(WindowAnim.KEY_ENTRANCE_DAMPING) / 100f,
+                pressScale = wa(WindowAnim.KEY_PRESS_SCALE) / 100f,
+                pressStiffness = wa(WindowAnim.KEY_PRESS_STIFFNESS).toFloat(),
+                pressDamping = wa(WindowAnim.KEY_PRESS_DAMPING) / 100f,
             )
         }
     }

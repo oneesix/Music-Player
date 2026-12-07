@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -283,8 +284,8 @@ private fun rememberEntrance(ui: ArtistUiState, index: Int): State<Float> {
     val entrance = remember { Animatable(if (animate) 0f else 1f) }
     LaunchedEffect(Unit) {
         if (animate) {
-            delay(style.delayMs + index.coerceAtMost(12) * style.staggerMs.toLong())
-            entrance.animateTo(1f, tween(style.enterMs, easing = EnterEasing))
+            delay(index.coerceAtMost(10) * style.staggerMs.toLong())
+            entrance.animateTo(1f, spring(dampingRatio = style.entranceDamping, stiffness = style.entranceStiffness))
         }
     }
     return entrance.asState()
@@ -299,7 +300,7 @@ private fun SectionRow(item: ArtistItem.Section, index: Int, ui: ArtistUiState) 
         modifier = Modifier
             .fillMaxWidth()
             .graphicsLayer {
-                alpha = entrance.value
+                alpha = entrance.value.coerceIn(0f, 1f)
                 translationY = (1f - entrance.value) * rise.dp.toPx()
             }
             .padding(dimensionResource(org.fossify.commons.R.dimen.activity_margin)),
@@ -327,7 +328,11 @@ private fun RowFrame(
     val entrance = rememberEntrance(ui, index)
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(if (pressed && style.press) 0.97f else 1f, tween(120), label = "artist_row_press")
+    val pressScale by animateFloatAsState(
+        if (pressed && style.press) style.pressScale else 1f,
+        spring(dampingRatio = style.pressDamping, stiffness = style.pressStiffness),
+        label = "artist_row_press"
+    )
     val tinyMargin = dimensionResource(org.fossify.commons.R.dimen.tiny_margin)
     val primary = Color(ui.primaryColor)
 
@@ -337,8 +342,8 @@ private fun RowFrame(
             .zIndex(if (dragging) 1f else 0f)
             .graphicsLayer {
                 val e = entrance.value
-                val s = pressScale * (0.97f + 0.03f * e)
-                alpha = e
+                val s = pressScale
+                alpha = e.coerceIn(0f, 1f)
                 translationY = (1f - e) * style.riseDp.dp.toPx() + dragOffset()
                 scaleX = s
                 scaleY = s

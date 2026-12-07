@@ -249,7 +249,7 @@ object AnimTest {
         } else {
             AnimProbe.begin("PLAYER open")
             a.startPlayer(Intent(a, TrackActivity::class.java))
-            delay(style.openMs + 2000)
+            delay(style.playerMs + 2000)
             AnimProbe.end()
 
             val opened = player?.get()
@@ -258,7 +258,7 @@ object AnimTest {
             } else {
                 AnimProbe.begin("PLAYER close")
                 opened.finish()
-                delay(style.closeMs + 1500)
+                delay(style.playerMs + 1500)
                 AnimProbe.end()
             }
         }
