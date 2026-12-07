@@ -1,0 +1,43 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/fragments/AlbumsFragment.kt b/app/src/main/kotlin/org/fossify/musicplayer/fragments/AlbumsFragment.kt
+index 7ac977c..f19a0d9 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/fragments/AlbumsFragment.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/fragments/AlbumsFragment.kt
+@@ -24,6 +24,7 @@ import org.fossify.musicplayer.extensions.config
+ import org.fossify.musicplayer.extensions.mediaScanner
+ import org.fossify.musicplayer.extensions.shareFiles
+ import org.fossify.musicplayer.extensions.viewBinding
++import org.fossify.musicplayer.helpers.ArtistPageStyle
+ import org.fossify.musicplayer.helpers.TAB_ALBUMS
+ import org.fossify.musicplayer.models.Album
+ import org.fossify.musicplayer.models.sortSafely
+@@ -83,8 +84,9 @@ class AlbumsFragment(context: Context, attributeSet: AttributeSet) : MyViewPager
+         }
+ 
+         if (firstLoad && albums.isNotEmpty() && context.areSystemAnimationsEnabled) {
++            ui.style = ArtistPageStyle.from(context)
+             ui.animateEntrance = true
+-            postDelayed({ ui.animateEntrance = false }, 800L)
++            postDelayed({ ui.animateEntrance = false }, ui.style.totalMs)
+         }
+     }
+ 
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt
+index fe36134..46d3c6a 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/AlbumsScreen.kt
+@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalDensity
+ import androidx.compose.ui.res.dimensionResource
+ import androidx.compose.ui.text.SpanStyle
+ import androidx.compose.ui.text.TextStyle
++import org.fossify.musicplayer.helpers.ArtistPageStyle
+ import org.fossify.musicplayer.helpers.rememberAppFontFamily
+ import androidx.compose.ui.text.buildAnnotatedString
+ import androidx.compose.ui.text.font.FontStyle
+@@ -92,6 +93,7 @@ class AlbumsUiState {
+     var sorting by mutableIntStateOf(0)
+     var selected by mutableStateOf<Set<Long>>(emptySet())
+     var animateEntrance by mutableStateOf(false)
++    var style by mutableStateOf(ArtistPageStyle.DEFAULT)
+     var loadedOnce = false
+ }
+ 
