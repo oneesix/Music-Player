@@ -53,6 +53,9 @@ class ColorfulXView(context: Context) : View(context) {
     private var running = false
     private var lastNs = 0L
     private var acc = 0f
+
+    /** When above 0, the current palette change takes exactly 1 / this many seconds (set by [setPalette]). */
+    private var rateOverride = 0f
     private var agsl: Any? = null
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
@@ -97,7 +100,13 @@ class ColorfulXView(context: Context) : View(context) {
         }
     }
 
-    fun setPalette(newColors: List<Int>) {
+    /**
+     * Fades to [newColors]. With [durationSeconds] above 0 this one change takes exactly that long
+     * (Automix uses it to end together with the cover art); otherwise the user's own transition
+     * setting decides, as always.
+     */
+    fun setPalette(newColors: List<Int>, durationSeconds: Float = 0f) {
+        rateOverride = if (durationSeconds > 0f && !settings.freeze) 1f / durationSeconds else 0f
         val hadColors = colors.isNotEmpty()
         colors = newColors
         if (newColors.isEmpty()) {
@@ -106,7 +115,7 @@ class ColorfulXView(context: Context) : View(context) {
             return
         }
         val used = if (settings.repeat) List(8) { newColors[it % newColors.size] } else newColors.take(8)
-        val animate = hadColors && settings.transition > 0f && !settings.freeze
+        val animate = hadColors && (settings.transition > 0f || rateOverride > 0f) && !settings.freeze
         specks.forEachIndexed { i, sp ->
             if (i < used.size) {
                 val target = cxLab(used[i])
@@ -159,7 +168,8 @@ class ColorfulXView(context: Context) : View(context) {
             if (!sp.active) {
                 continue
             }
-            sp.k = if (settings.transition > 0f && !settings.freeze) min(1f, sp.k + dt * settings.transition * 0.35f) else 1f
+            val rate = if (rateOverride > 0f) rateOverride else settings.transition * 0.35f
+            sp.k = if (rate > 0f && !settings.freeze) min(1f, sp.k + dt * rate) else 1f
             if (move > 0f) {
                 val f = min(1f, move * 1.2f)
                 sp.px += (sp.tx - sp.px) * f
@@ -169,6 +179,9 @@ class ColorfulXView(context: Context) : View(context) {
                 sp.tx = random.nextFloat()
                 sp.ty = random.nextFloat()
             }
+        }
+        if (rateOverride > 0f && specks.none { it.active && it.k < 1f }) {
+            rateOverride = 0f
         }
     }
 

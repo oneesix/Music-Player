@@ -28,6 +28,8 @@ class AutomixPlayerUi(
     private val progressBar: SeekBar,
     private val currentMediaId: () -> String?,
     private val loadNextCover: ((Drawable) -> Unit) -> Unit,
+    private val onNextCoverReady: (Drawable, Float) -> Unit,
+    private val onColorBlendCancelled: () -> Unit,
 ) {
     private val handler = Handler(Looper.getMainLooper())
     private var running = false
@@ -37,6 +39,7 @@ class AutomixPlayerUi(
     private var holdsOld = false
     private var nextReady = false
     private var loadKey = ""
+    private var colorBlendStarted = false
 
     private val tickRunnable = object : Runnable {
         override fun run() {
@@ -123,11 +126,18 @@ class AutomixPlayerUi(
                 blendImage.setImageDrawable(drawable)
                 blendImage.alpha = 0f
                 nextReady = true
+                // The background colors start fading to the next cover now and end with the dissolve.
+                colorBlendStarted = true
+                val seconds = max(AutomixLive.rampMs * (1f - AutomixLive.rampProgress) / 1000f, MIN_COLOR_SECONDS)
+                onNextCoverReady(drawable, seconds)
             }
         }
     }
 
     private fun hideBlend() {
+        // The blend ended before the song switched (a skip, a seek): put the real colors back.
+        if (colorBlendStarted && !holdsOld) onColorBlendCancelled()
+        colorBlendStarted = false
         if (blendImage.visibility != View.GONE) {
             blendImage.visibility = View.GONE
             blendImage.setImageDrawable(null)
@@ -148,5 +158,6 @@ class AutomixPlayerUi(
 
     private companion object {
         const val TICK_MS = 60L
+        const val MIN_COLOR_SECONDS = 0.3f
     }
 }

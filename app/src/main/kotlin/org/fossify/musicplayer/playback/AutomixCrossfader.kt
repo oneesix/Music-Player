@@ -439,6 +439,7 @@ class AutomixCrossfader(private val service: PlaybackService) {
             ramp = min(ramp, max(left - 150.0, 500.0))
         }
         rampMs = max(ramp, MIN_RAMP_MS)
+        AutomixLive.rampMs = rampMs.toLong()
         AutomixLive.ramping = true
         AutomixLive.rampAt = now
         AnalysisLog.note("Blend: fade begins, %.1f s long".format(rampMs / 1000))

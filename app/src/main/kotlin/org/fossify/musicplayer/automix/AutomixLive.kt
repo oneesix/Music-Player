@@ -24,6 +24,7 @@ object AutomixLive {
     @Volatile var markStartMs = 0L
     @Volatile var markEndMs = 0L
     @Volatile var rampProgress = 0f
+    @Volatile var rampMs = 0L
     @Volatile var swapped = false
     @Volatile var fromId = ""
     @Volatile var toId = ""

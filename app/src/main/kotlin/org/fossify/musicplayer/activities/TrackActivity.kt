@@ -1,5 +1,6 @@
 package org.fossify.musicplayer.activities
 
+import org.fossify.musicplayer.automix.AutomixLive
 import org.fossify.musicplayer.helpers.AutomixPlayerUi
 import org.fossify.musicplayer.helpers.ColorfulX
 import org.fossify.musicplayer.helpers.CxSettings
@@ -141,11 +142,15 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             progressBar = binding.activityTrackProgressbar,
             currentMediaId = { currentMediaIdForAutomix },
             loadNextCover = ::loadBlendCover,
+            onNextCoverReady = ::startColorBlend,
+            onColorBlendCancelled = ::applyColorfulXPalette,
         )
     }
 
     @Volatile
     private var currentMediaIdForAutomix: String? = null
+
+    private var blendNextTrack: Track? = null
 
     private val seekHandler = Handler(Looper.getMainLooper())
     private val seekWindowEndRunnable = Runnable {
@@ -235,11 +240,38 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         val song = cxTrack?.let { CxSongs.get(this, CxSongs.key(it)) }
         val extracted = cxCover?.let { ColorfulX.extractPalette(it, config.cxColorCount) }
         val resolved = ColorfulX.resolve(this, extracted, song)
-        view.setPalette(resolved.palette)
+        view.setPalette(resolved.palette, blendColorSeconds())
         cxText = resolved.theme.text
         cxPrimary = resolved.theme.primary
         cxSecond = resolved.theme.second
         applyPlayerColors()
+    }
+
+    /**
+     * During an Automix blend with the art transition on, the background colors take exactly as long
+     * as what is left of the cover dissolve. Returns 0 when there is no blend, so the user's own
+     * ColorfulX transition setting applies.
+     */
+    private fun blendColorSeconds(): Float {
+        if (!config.automixEnabled || !config.automixArtTransition) return 0f
+        val live = AutomixLive
+        if (!live.ramping || !live.swapped) return 0f
+        return max(live.rampMs * (1f - live.rampProgress) / 1000f, 0.3f)
+    }
+
+    /** Starts fading the background to the next song's colors, before the song has switched. */
+    private fun startColorBlend(drawable: Drawable, seconds: Float) {
+        if (!config.colorfulXEnabled) return
+        val view = cxView ?: return
+        val track = blendNextTrack ?: return
+        val bitmap = try {
+            drawable.toBitmap(96, 96, Bitmap.Config.ARGB_8888)
+        } catch (e: Exception) {
+            return
+        }
+        val song = CxSongs.get(this, CxSongs.key(track))
+        val resolved = ColorfulX.resolve(this, ColorfulX.extractPalette(bitmap, config.cxColorCount), song)
+        view.setPalette(resolved.palette, seconds)
     }
 
     private fun applyPlayerColors() {
@@ -1008,6 +1040,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private fun loadBlendCover(onReady: (Drawable) -> Unit) {
         withPlayer {
             val next = nextMediaItem?.toTrack() ?: return@withPlayer
+            blendNextTrack = next
             val albumSize = binding.activityTrackAlbumCard.layoutParams.width
             val wantedSize = if (albumSize > 0) albumSize else min(resources.getCoverArtHeight(), realScreenSize.x)
             getTrackCoverArt(next) { coverArt ->
