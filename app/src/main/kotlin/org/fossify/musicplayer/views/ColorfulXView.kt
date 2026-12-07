@@ -2,6 +2,10 @@ package org.fossify.musicplayer.views
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.graphics.drawable.Drawable
 import android.graphics.Paint
 import android.graphics.RadialGradient
 import android.graphics.RenderNode
@@ -61,6 +65,18 @@ class ColorfulXView(context: Context) : View(context) {
     var lastChangeSeconds = 0f
         private set
     private var agsl: Any? = null
+
+    /** Called on every redraw request. Used when the view is drawn as a background by [ColorfulXDrawable]. */
+    var frameListener: (() -> Unit)? = null
+
+    /** True once the view has colors to show. */
+    val hasColors: Boolean get() = colors.isNotEmpty()
+
+    override fun invalidate() {
+        super.invalidate()
+        frameListener?.invoke()
+    }
+
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
 
     private val frameCallback = object : Choreographer.FrameCallback {
@@ -334,4 +350,43 @@ half4 main(float2 fc) {
 """
         }
     }
+}
+
+/**
+ * Draws a [ColorfulXView] as the background of another view. The background then moves, scales and
+ * is clipped together with that view, so it follows the player during the open and close animation.
+ */
+class ColorfulXDrawable(private val view: ColorfulXView, private val emptyColor: Int) : Drawable() {
+
+    init {
+        view.frameListener = { invalidateSelf() }
+    }
+
+    override fun onBoundsChange(bounds: Rect) {
+        if (bounds.width() > 0 && bounds.height() > 0) {
+            view.measure(
+                View.MeasureSpec.makeMeasureSpec(bounds.width(), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(bounds.height(), View.MeasureSpec.EXACTLY)
+            )
+            view.layout(0, 0, bounds.width(), bounds.height())
+        }
+    }
+
+    override fun draw(canvas: Canvas) {
+        if (bounds.isEmpty) {
+            return
+        }
+        if (view.hasColors) {
+            view.draw(canvas)
+        } else {
+            canvas.drawColor(emptyColor)
+        }
+    }
+
+    override fun setAlpha(alpha: Int) {}
+
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
+
+    @Deprecated("Deprecated in Java")
+    override fun getOpacity(): Int = PixelFormat.OPAQUE
 }

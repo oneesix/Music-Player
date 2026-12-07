@@ -7,6 +7,7 @@ import org.fossify.musicplayer.helpers.CxSettings
 import org.fossify.musicplayer.helpers.CxSongs
 import org.fossify.musicplayer.helpers.CxTheme
 import org.fossify.musicplayer.helpers.applySecondText
+import org.fossify.musicplayer.views.ColorfulXDrawable
 import org.fossify.musicplayer.views.ColorfulXView
 import androidx.core.graphics.drawable.toBitmap
 import android.graphics.Bitmap
@@ -213,9 +214,9 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private fun refreshColorfulX() {
         if (!config.colorfulXEnabled) {
             stopColorFade()
-            cxView?.let {
-                it.stop()
-                (it.parent as? ViewGroup)?.removeView(it)
+            cxView?.stop()
+            if (binding.root.background is ColorfulXDrawable) {
+                binding.root.background = null
             }
             cxView = null
             if (cxText != null || cxPrimary != null || cxSecond != null) {
@@ -227,19 +228,22 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             return
         }
 
-        var view = cxView
-        if (view == null) {
-            view = ColorfulXView(this)
-            val parent = binding.root.parent as? ViewGroup
-            if (parent == null) {
-                return
-            }
-            parent.addView(view, 0, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            cxView = view
-        }
+        val view = installColorfulX()
         view.configure(CxSettings.from(config))
         applyColorfulXPalette()
         view.start()
+    }
+
+    /**
+     * The background is drawn as the background of the player window itself, so it slides, scales and
+     * is clipped together with the player. It has to exist before the open animation is created.
+     */
+    private fun installColorfulX(): ColorfulXView {
+        cxView?.let { return it }
+        val view = ColorfulXView(this)
+        binding.root.background = ColorfulXDrawable(view, getProperBackgroundColor())
+        cxView = view
+        return view
     }
 
     private fun applyColorfulXPalette() {
@@ -411,6 +415,9 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         super.onCreate(savedInstanceState)
         AnimTest.player = java.lang.ref.WeakReference(this)
         setContentView(binding.root)
+        if (config.colorfulXEnabled) {
+            installColorfulX()
+        }
         if (savedInstanceState == null) {
             startOpenAnimation()
         }
