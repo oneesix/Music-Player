@@ -28,6 +28,7 @@ import org.fossify.musicplayer.databinding.ActivityWindowAnimSettingsBinding
 import org.fossify.musicplayer.databinding.ItemBarSectionBinding
 import org.fossify.musicplayer.databinding.ItemBarSettingBinding
 import org.fossify.musicplayer.extensions.config
+import org.fossify.musicplayer.helpers.AnimScript
 import org.fossify.musicplayer.helpers.AnimTest
 import org.fossify.musicplayer.helpers.GlassSetting
 import org.fossify.musicplayer.helpers.WindowAnim
