@@ -200,7 +200,6 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private var cxTrack: Track? = null
     private var cxColorAnim: android.animation.ValueAnimator? = null
     private var cxAnimTarget: IntArray? = null
-    private var cxColorLastApply = 0L
 
     // Buttons, icons, times and progress use the "primary" theme color. The title uses the text color.
     private fun playerText(): Int = cxPrimary ?: getProperTextColor()
@@ -272,7 +271,6 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             return
         }
         cxAnimTarget = target
-        cxColorLastApply = 0L
         cxColorAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
             duration = (seconds * 1000f).toLong()
             interpolator = android.view.animation.LinearInterpolator()
@@ -281,10 +279,9 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                 cxText = ColorUtils.blendARGB(fromText, target[0], f)
                 cxPrimary = ColorUtils.blendARGB(fromPrimary, target[1], f)
                 cxSecond = ColorUtils.blendARGB(fromSecond, target[2], f)
-                val now = android.os.SystemClock.uptimeMillis()
-                // Restyling the whole player is heavy, so do it about 20 times a second.
-                if (f >= 1f || now - cxColorLastApply >= 50L) {
-                    cxColorLastApply = now
+                // Only colors change on every frame (cheap). The full restyle runs once, at the end.
+                applyPlayerColorsLight()
+                if (f >= 1f) {
                     applyPlayerColors()
                 }
             }
@@ -323,6 +320,37 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         val resolved = ColorfulX.resolve(this, ColorfulX.extractPalette(bitmap, config.cxColorCount), song)
         view.setPalette(resolved.palette, seconds)
         fadePlayerColors(resolved.theme, view.lastChangeSeconds)
+    }
+
+    /** Only sets colors (no layout, no icon files), so it is cheap enough to run on every frame of a fade. */
+    private fun applyPlayerColorsLight() {
+        val main = cxPrimary ?: return
+        binding.apply {
+            activityTrackTitle.setTextColor(cxText ?: main)
+            activityTrackArtist.setTextColor(cxSecond ?: main)
+            activityTrackArtist.alpha = 1f
+            activityTrackProgressCurrent.setTextColor(main)
+            activityTrackProgressMax.setTextColor(main)
+            activityTrackSpeed.setTextColor(main)
+            activityTrackMixLabel.setTextColor(main)
+            listOf(activityTrackProgressbar, activityTrackVolume).forEach {
+                (it.progressDrawable as? RoundedBarDrawable)?.setColors(ColorUtils.setAlphaComponent(main, 70), main)
+            }
+            // Only icons that are tinted now; icons with their own colors stay as they are.
+            listOf<ImageView>(
+                activityTrackPrevious, activityTrackPlayPause, activityTrackNext, activityTrackMore,
+                activityTrackLike, activityTrackQueue, activityTrackLyricsToggle, activityTrackToggleShuffle,
+                activityTrackPlaybackSetting, activityTrackVolumeLow, activityTrackVolumeHigh, activityTrackSpeedIcon
+            ).forEach {
+                if (it.getColorFilter() != null) {
+                    it.applyColorFilter(main)
+                }
+            }
+            val fill = ColorUtils.setAlphaComponent(main, 40)
+            listOf(activityTrackLike, activityTrackMore, activityTrackPillNav, activityTrackPillMode).forEach {
+                (it.background as? GradientDrawable)?.setColor(fill)
+            }
+        }
     }
 
     private fun applyPlayerColors() {
