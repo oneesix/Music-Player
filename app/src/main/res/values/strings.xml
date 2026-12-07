@@ -435,7 +435,7 @@
     <string name="tc_adj_hue">Hue shift</string>
     <string name="tc_theme_section">Theme colors</string>
     <string name="tc_text">Text color (title)</string>
-    <string name="tc_primary">Primary color (buttons, progress)</string>
+    <string name="tc_primary">Primary color (title, buttons, progress)</string>
     <string name="tc_second">Second text color (artist)</string>
     <string name="tc_auto">Auto</string>
     <string name="tc_custom">Custom</string>

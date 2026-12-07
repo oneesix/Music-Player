@@ -76,8 +76,7 @@ class CxSong(
         val parts = ArrayList<String>()
         val colors = palette.count { it != null }
         if (colors > 0) parts.add("$colors colors")
-        if (text != null) parts.add("text")
-        if (primary != null) parts.add("primary")
+        if (text != null || primary != null) parts.add("primary")
         if (second != null) parts.add("second text")
         if (adj != null) parts.add("adjustments")
         return parts.joinToString(", ")
@@ -245,9 +244,13 @@ object ColorfulX {
         val adj = CxAdjust(song?.adj ?: globalAdjust(context))
         val shown = edited.map { adjust(it, adj) }
         val auto = autoTheme(shown, cfg.cxAutoText)
+        // Text and primary are one color now. Old saved text colors are used if no primary was saved.
+        val primary = song?.primary ?: song?.text
+            ?: cfg.getCxColor("primary") ?: cfg.getCxColor("text")
+            ?: auto.text
         val theme = CxTheme(
-            song?.text ?: cfg.getCxColor("text") ?: auto.text,
-            song?.primary ?: cfg.getCxColor("primary") ?: auto.primary,
+            primary,
+            primary,
             song?.second ?: cfg.getCxColor("second") ?: auto.second
         )
         return CxResolved(shown, theme)

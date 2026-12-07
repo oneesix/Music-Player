@@ -93,25 +93,25 @@ class ThemeColorsActivity : SimpleControllerActivity() {
 
     private fun themeColorValue(key: String): Int? {
         val song = currentSong()
-        val own = when (key) {
-            "text" -> song?.text
-            "primary" -> song?.primary
-            else -> song?.second
+        if (key == "primary") {
+            return song?.primary ?: song?.text ?: config.getCxColor("primary") ?: config.getCxColor("text")
         }
-        return own ?: config.getCxColor(key)
+        return song?.second ?: config.getCxColor(key)
     }
 
     private fun setThemeColor(key: String, color: Int?) {
         val song = currentSong()
         if (song != null) {
-            when (key) {
-                "text" -> song.text = color
-                "primary" -> song.primary = color
-                else -> song.second = color
+            if (key == "primary") {
+                song.primary = color
+                song.text = null
+            } else {
+                song.second = color
             }
             saveSong(song)
         } else {
             config.setCxColor(key, color)
+            if (key == "primary") config.setCxColor("text", null)
         }
     }
 
@@ -225,15 +225,10 @@ class ThemeColorsActivity : SimpleControllerActivity() {
 
         addSection(R.string.tc_theme_section)
         listOf(
-            "text" to R.string.tc_text,
             "primary" to R.string.tc_primary,
             "second" to R.string.tc_second
         ).forEach { (key, label) ->
-            val color = when (key) {
-                "text" -> resolved.theme.text
-                "primary" -> resolved.theme.primary
-                else -> resolved.theme.second
-            }
+            val color = if (key == "primary") resolved.theme.primary else resolved.theme.second
             val custom = themeColorValue(key) != null
             addClickRow(getString(label), getString(if (custom) R.string.tc_custom else R.string.tc_auto), color) {
                 CxShadeDialog(
