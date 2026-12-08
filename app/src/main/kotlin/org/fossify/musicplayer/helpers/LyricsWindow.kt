@@ -3,9 +3,7 @@ package org.fossify.musicplayer.helpers
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
-import android.graphics.Color
 import android.graphics.Outline
-import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -16,6 +14,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import org.fossify.musicplayer.R
@@ -40,7 +39,11 @@ class LyricsWindow(
     private var swallow = false
     private var animator: ValueAnimator? = null
     private var hideAnimator: ValueAnimator? = null
-    private var empty: TextView? = null
+    private var content: LyricsFadeLayout? = null
+    private var lyricsView: View? = null
+
+    /** Called with the space (px) the top and bottom bars cover, so lyrics can be padded to match. */
+    var onSafeArea: ((top: Int, bottom: Int) -> Unit)? = null
     private val saved = HashMap<View, FloatArray>()
     private val density = activity.resources.displayMetrics.density
     private val hide = Runnable { animateHidden(1f) }
@@ -58,22 +61,49 @@ class LyricsWindow(
     fun toggle() = if (opened) close() else open()
 
     private fun open() {
-        if (empty == null) {
-            activity.onBackPressedDispatcher.addCallback(activity, back)
-            empty = TextView(activity).apply {
-                setText(R.string.lyw_none)
-                textSize = 18f
-                alpha = 0f
-                activity.addContentView(this, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER))
-            }
-        }
+        val container = container()
+        container.visibility = View.VISIBLE
+        (container.getChildAt(0) as? TextView)?.takeIf { lyricsView == null }?.setTextColor(textColor())
         opened = true
         back.isEnabled = true
-        empty?.setTextColor(textColor())
         (binding.activityTrackHolder.parent as? View)?.scrollTo(0, 0)
         binding.activityTrackAlbumCard.setOnClickListener { close() }
         run(1f)
         restartTimer()
+    }
+
+    private fun container(): LyricsFadeLayout {
+        content?.let { return it }
+        activity.onBackPressedDispatcher.addCallback(activity, back)
+        val container = LyricsFadeLayout(activity)
+        val params = ConstraintLayout.LayoutParams(0, 0).apply {
+            topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+            bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+            startToStart = ConstraintLayout.LayoutParams.PARENT_ID
+            endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+        }
+        container.alpha = 0f
+        binding.activityTrackHolder.addView(container, 0, params)
+        content = container
+        setLyricsView(lyricsView)
+        return container
+    }
+
+    /** Puts your own lyrics view in the window. Pass null to show "No lyrics". */
+    fun setLyricsView(view: View?) {
+        lyricsView = view
+        val container = content ?: return
+        container.removeAllViews()
+        val shown = view ?: TextView(activity).apply {
+            setText(R.string.lyw_none)
+            textSize = 18f
+            gravity = Gravity.CENTER
+            setTextColor(textColor())
+        }
+        lyricsView = shown.takeIf { view != null }
+        (shown.parent as? ViewGroup)?.removeView(shown)
+        container.addView(shown, FrameLayout.LayoutParams(-1, -1))
+        resume()
     }
 
     private fun close() {
@@ -119,6 +149,7 @@ class LyricsWindow(
                     if (cancelled) return
                     progress = target
                     if (target == 0f) {
+                        content?.visibility = View.GONE
                         suspend()
                         restyle()
                     } else {
@@ -174,7 +205,6 @@ class LyricsWindow(
             if (s[3] == 1f) view.visibility = View.VISIBLE
         }
         saved.clear()
-        empty?.alpha = 0f
     }
 
     fun resume() {
@@ -238,7 +268,6 @@ class LyricsWindow(
         val top = max(0, inset - location[1]) + px("top_space")
         val side = px("side")
         val art = px("art")
-        val button = px("btn_size")
 
         binding.apply {
             val card = activityTrackAlbumCard
@@ -259,16 +288,16 @@ class LyricsWindow(
             }
 
             var right = holder.width - side
+            var buttonHeight = 0f
+            val spacing = (position(activityTrackMore).first - position(activityTrackLike).first - activityTrackLike.width)
+                .coerceAtLeast(0f)
             listOf(activityTrackMore to "more", activityTrackLike to "like").forEach { (view, name) ->
                 val shown = value(name) == 1 && view.width > 0
                 if (shown) {
-                    right -= button
-                    move(view, right, top + (max(art, button) - button) / 2 - px("u_$name"), button / view.width)
-                    right -= 8 * density
-                    view.background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL
-                        setColor(Color.argb(255 * value("circle") / 100, 255, 255, 255))
-                    }
+                    right -= view.width
+                    buttonHeight = max(buttonHeight, view.height.toFloat())
+                    move(view, right, top + (max(art, view.height.toFloat()) - view.height) / 2 - px("u_$name"), 1f)
+                    right -= spacing
                 }
                 fade(view, shown)
             }
@@ -311,6 +340,28 @@ class LyricsWindow(
             fade(activityTrackTopShadow, false)
             fade(nextTrackHolder, false)
         }
-        empty?.alpha = progress.coerceIn(0f, 1f) * 0.6f
+        updateEdges(top + max(art, buttonHeight) + 12 * density)
     }
+
+    private fun updateEdges(headerBottom: Float) {
+        val container = content ?: return
+        val seek = binding.activityTrackProgressbar
+        val seekTop = position(seek).second - px("u_seek")
+        val topEnd = headerBottom + px("top_pos")
+        val bottomStart = seekTop - 16 * density - px("bottom_pos")
+        container.alpha = progress.coerceIn(0f, 1f)
+        container.setEdges(
+            edge("top", topEnd, value("top_strength") / 100f),
+            edge("bottom", bottomStart, value("bottom_strength") / 100f * (1f - hidden))
+        )
+        onSafeArea?.invoke(
+            headerBottom.toInt(),
+            max(0f, (container.height - seekTop + 16 * density) * (1f - hidden)).toInt()
+        )
+    }
+
+    // For the bottom bar the soft edge ends where the bar starts.
+    private fun edge(bar: String, end: Float, strength: Float) = LyricsFadeLayout.Edge(
+        end, px("${bar}_fade"), strength, value("${bar}_haze") == 1, max(1f, px("${bar}_blur"))
+    )
 }

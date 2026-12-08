@@ -644,8 +644,6 @@
     <string name="lyw_u_more">3 dots up / down</string>
     <string name="lyw_like">Show like</string>
     <string name="lyw_more">Show 3 dots</string>
-    <string name="lyw_btn_size">Button size</string>
-    <string name="lyw_circle">Circle strength</string>
     <string name="lyw_keep">Keep bottom bar visible</string>
     <string name="lyw_wait">Hide after (when not kept visible)</string>
     <string name="lyw_u_seek">Seek bar up / down</string>
@@ -660,5 +658,11 @@
     <string name="lyw_group_bot">Bottom bar</string>
     <string name="lyw_group_anim">Animation</string>
     <string name="lyw_window">Lyrics window</string>
+    <string name="lyw_haze">Use haze blur instead of fade</string>
+    <string name="lyw_blur">Haze blur amount (Android 12+)</string>
+    <string name="lyw_strength">Fade strength</string>
+    <string name="lyw_top_pos">Fade position (higher = lower down)</string>
+    <string name="lyw_bottom_pos">Fade position (higher = higher up)</string>
+    <string name="lyw_fade">Fade length (soft edge)</string>
     <string name="lyw_none">No lyrics</string>
 </resources>
