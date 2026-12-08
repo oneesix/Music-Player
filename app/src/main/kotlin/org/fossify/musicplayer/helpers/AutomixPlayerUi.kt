@@ -151,8 +151,13 @@ class AutomixPlayerUi(
         if (show == labelShown) return
         labelShown = show
         label.visibility = if (show) View.VISIBLE else View.GONE
+        // When "Show speed" is off these stay GONE. INVISIBLE would still take space and push the player up.
         speedViews.forEach {
-            it.visibility = if (show) View.INVISIBLE else if (speedShown()) View.VISIBLE else View.GONE
+            it.visibility = when {
+                !speedShown() -> View.GONE
+                show -> View.INVISIBLE
+                else -> View.VISIBLE
+            }
         }
     }
 
