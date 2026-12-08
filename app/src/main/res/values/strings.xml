@@ -669,6 +669,8 @@
     <string name="lya_group_text">Text</string>
     <string name="lya_group_anim">Animation</string>
     <string name="lya_group_layout">Layout</string>
+    <string name="lya_group_engine">Engine</string>
+    <string name="lya_amll">Use AMLL renderer (test)</string>
     <string name="lya_size">Lyrics text size</string>
     <string name="lya_gap">Space between lines</string>
     <string name="lya_inactive">Brightness of other lines</string>

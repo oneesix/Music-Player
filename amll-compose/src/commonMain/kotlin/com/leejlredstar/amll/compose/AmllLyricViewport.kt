@@ -518,6 +518,7 @@ fun AmllLyricViewport(
     seekGeneration: Long = 0L,
     accessibility: AmllLyricAccessibilityLabels = AmllLyricAccessibilityLabels(),
 ) {
+    val hostStyle = LocalAmllHostStyle.current
     val density = LocalDensity.current
     /*
      * Compose documents scrollDelta as platform-specific wheel ticks. Native targets therefore map
@@ -1313,7 +1314,7 @@ fun AmllLyricViewport(
                     isNonDynamic = engine.isNonDynamic,
                     enableSpring = parameters.springEnabled,
                     enableScale = true,
-                    enableBlur = true,
+                    enableBlur = hostStyle.blur,
                     isUserScrolling = runtime.isUserScrolling,
                     // Core checks window.innerWidth, not the width of a split lyric pane.
                     isCompact = compactMode,
@@ -1806,7 +1807,8 @@ private fun AmllSubLine(
     Text(
         text = text,
         modifier = Modifier.fillMaxWidth(),
-        color = Color(0xFFE1E1E1),
+        color = LocalAmllHostStyle.current.subLineColor,
+        fontFamily = LocalAmllHostStyle.current.fontFamily,
         fontSize = fontSize,
         fontWeight = FontWeight.Normal,
         lineHeight = lineHeight,
@@ -1854,6 +1856,7 @@ private fun AmllInterludeDotsVisual(
         label = "amll-interlude-enabled-opacity",
     )
 
+    val dotColor = LocalAmllHostStyle.current.dotColor
     Layout(
         modifier = Modifier
             .graphicsLayer {
@@ -1868,7 +1871,7 @@ private fun AmllInterludeDotsVisual(
                 Box(
                     modifier = Modifier
                         .graphicsLayer { alpha = visual.dotAlphas[index].toFloat() }
-                        .background(Color.White, CircleShape),
+                        .background(dotColor, CircleShape),
                 )
             }
         },

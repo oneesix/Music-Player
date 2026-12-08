@@ -30,7 +30,7 @@ class SimpleLyricsHost(
     private val textColor: () -> Int,
     private val primaryColor: () -> Int,
     private val onSeek: (Long) -> Unit
-) {
+) : LyricsHost {
     private val density = activity.resources.displayMetrics.density
     private var lines: List<LrcLine> = emptyList()
     private var activeIndex = -1
@@ -96,7 +96,7 @@ class SimpleLyricsHost(
         visibility = View.GONE
     }
 
-    val view: FrameLayout = FrameLayout(activity).apply {
+    override val view: FrameLayout = FrameLayout(activity).apply {
         addView(list, FrameLayout.LayoutParams(-1, -1))
         addView(empty, FrameLayout.LayoutParams(-1, -1))
         addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -114,7 +114,7 @@ class SimpleLyricsHost(
     }
 
     /** Re-reads the size and gap settings and the app font. Call from onResume. */
-    fun refreshSettings() {
+    override fun refreshSettings() {
         val size = BASE_SIZE_SP * value("lya_size") / 100f
         val gap = BASE_GAP_DP * value("lya_gap") / 100f
         val face = activity.appTypeface()
@@ -129,13 +129,13 @@ class SimpleLyricsHost(
         }
     }
 
-    fun setTrack(item: MediaItem?) {
+    override fun setTrack(item: MediaItem?) {
         pendingItem = item
         loadIfNeeded()
     }
 
     /** Called with the player position about every 150 ms. */
-    fun onSample(positionMs: Long) {
+    override fun onSample(positionMs: Long) {
         lastPositionMs = positionMs
         if (!view.isShown) return
         loadIfNeeded()
@@ -143,7 +143,7 @@ class SimpleLyricsHost(
     }
 
     /** Space (px) the top and bottom bars cover. The bottom value only grows, so a hiding bar doesn't shift the lines. */
-    fun setSafeArea(top: Int, bottom: Int) {
+    override fun setSafeArea(top: Int, bottom: Int) {
         val newBottom = max(bottom, padBottom)
         if (top == padTop && newBottom == padBottom) return
         padTop = top

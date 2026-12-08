@@ -511,6 +511,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     override fun onResume() {
         super.onResume()
         updateTextColors(binding.activityTrackHolder)
+        syncLyricsEngine()
         lyricsHost.refreshSettings()
         binding.activityTrackTitle.setTextColor(playerText())
         binding.activityTrackArtist.applySecondText(playerText(), 0.8f)
@@ -1088,11 +1089,27 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         updatePlayPause(PlaybackService.isPlaying)
     }
 
-    // Stage 2: plain RecyclerView lyrics. The AMLL renderer stays switched off (see AMLL_LYRICS_ENABLED).
-    private val lyricsHost by lazy {
-        org.fossify.musicplayer.helpers.SimpleLyricsHost(this, { playerText() }, { playerPrimary() }) { ms ->
-            withPlayer { seekTo(ms) }
+    // Lyrics engine: the plain list by default, AMLL when switched on in Lyrics animation settings.
+    private var currentLyricsHost: org.fossify.musicplayer.helpers.LyricsHost? = null
+    private val lyricsHost: org.fossify.musicplayer.helpers.LyricsHost
+        get() = currentLyricsHost ?: createLyricsHost().also { currentLyricsHost = it }
+
+    private fun wantsAmll() = config.getPlayerValue("lya_amll", 0) == 1
+
+    private fun createLyricsHost(): org.fossify.musicplayer.helpers.LyricsHost {
+        val seek: (Long) -> Unit = { ms -> withPlayer { seekTo(ms) } }
+        return if (wantsAmll()) {
+            org.fossify.musicplayer.helpers.AmllLyricsHost(this, { playerText() }, { playerPrimary() }, seek)
+        } else {
+            org.fossify.musicplayer.helpers.SimpleLyricsHost(this, { playerText() }, { playerPrimary() }, seek)
         }
+    }
+
+    private fun syncLyricsEngine() {
+        val current = currentLyricsHost ?: return
+        if (wantsAmll() == current is org.fossify.musicplayer.helpers.AmllLyricsHost) return
+        currentLyricsHost = null
+        lyricsWindow.setLyricsView(lyricsHost.view)
     }
 
     private val lyricsWindow by lazy {
@@ -1445,6 +1462,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     }
 
     private fun updatePlayPause(isPlaying: Boolean) {
+        lyricsHost.setPlaying(isPlaying, config.playbackSpeed)
         val customId = if (isPlaying) PlayerIcons.PAUSE else PlayerIcons.PLAY
         if (PlayerIcons.hasCustom(this, customId)) {
             PlayerIcons.show(binding.activityTrackPlayPause, customId, playerText())

@@ -1315,26 +1315,29 @@ internal fun AmllTimedWordLine(
     }
     val density = LocalDensity.current
     val inheritedTextStyle = LocalTextStyle.current
+    val hostFont = LocalAmllHostStyle.current.fontFamily
     val textMeasurer = rememberTextMeasurer()
     val lineHeightMultiplier = if (androidPresentation) 1.08f else 1.2f
     val baseFontSize = with(density) { (baseFontSizeSp / fontScale).sp }
     val lineHeight = with(density) {
         (baseFontSizeSp * lineHeightMultiplier / fontScale).sp
     }
-    val style = remember(inheritedTextStyle, baseFontSize, lineHeight) {
+    val style = remember(inheritedTextStyle, baseFontSize, lineHeight, hostFont) {
         inheritedTextStyle.merge(
             TextStyle(
                 fontSize = baseFontSize,
+                fontFamily = hostFont,
                 lineHeight = lineHeight,
                 fontWeight = FontWeight.Normal,
             ),
         )
     }
     val annotationFontSize = with(density) { (baseFontSizeSp * 0.5f / fontScale).sp }
-    val annotationStyle = remember(inheritedTextStyle, annotationFontSize) {
+    val annotationStyle = remember(inheritedTextStyle, annotationFontSize, hostFont) {
         inheritedTextStyle.merge(
             TextStyle(
                 fontSize = annotationFontSize,
+                fontFamily = hostFont,
                 // `.rubyWord` and `.romanWord` both use `font-size: .5em; line-height: 1em`.
                 lineHeight = annotationFontSize,
                 fontWeight = FontWeight.Normal,
@@ -1758,7 +1761,9 @@ private fun AmllStaticUnsegmentedLine(
     androidPresentation: Boolean,
     modifier: Modifier,
 ) {
+    val host = LocalAmllHostStyle.current
     val blackShadowAlpha = when {
+        !host.glow -> 0f
         active -> 0.35f
         androidPresentation -> 0.55f
         else -> 0f
@@ -1790,7 +1795,7 @@ private fun AmllStaticUnsegmentedLine(
             ),
             softWrap = true,
         )
-        if (active) {
+        if (active && host.glow) {
             BasicText(
                 text = text,
                 modifier = Modifier
@@ -1815,11 +1820,7 @@ private fun AmllStaticUnsegmentedLine(
                 .matchParentSize()
                 .clearAndSetSemantics {},
             style = flowStyle.copy(
-                color = if (active) {
-                    Color.White.copy(alpha = 0.98f)
-                } else {
-                    Color(0xFFCDCDCD)
-                },
+                color = if (active) host.activeColor else host.inactiveColor,
                 shadow = null,
             ),
             softWrap = true,
@@ -1991,6 +1992,7 @@ private fun AmllWordAtom(
         }
     }
 
+    val host = LocalAmllHostStyle.current
     Canvas(
         modifier = modifier
             .width(widthDp)
@@ -2078,6 +2080,7 @@ private fun AmllWordAtom(
                     active = active,
                     androidPresentation = androidPresentation,
                     overflowPaddingPx = overflowPaddingPx,
+                    host = host,
                 )
             } else if (atom.emphasize && atom.isDynamic) {
                 drawEmphasizedAtom(
@@ -2093,6 +2096,7 @@ private fun AmllWordAtom(
                     active = active,
                     androidPresentation = androidPresentation,
                     overflowPaddingPx = overflowPaddingPx,
+                    host = host,
                 )
             } else {
                 textLayout.wholeWord?.let { wholeWord ->
@@ -2105,24 +2109,22 @@ private fun AmllWordAtom(
                                 active = active,
                                 androidPresentation = androidPresentation,
                                 topLeft = Offset(textLayout.baseXpx, textLayout.baseYpx),
+                                host = host,
                             )
                             maskFrame != null -> drawHostMaskedText(
                                 layoutResult = wholeWord,
                                 maskFrame = maskFrame,
                                 maskResources = maskResources,
-                                textColor = if (active) {
-                                    Color.White.copy(alpha = 0.98f)
-                                } else {
-                                    Color(0xFFCDCDCD)
-                                },
+                                textColor = if (active) host.activeColor else host.inactiveColor,
                                 brightMaskAlpha = brightMaskAlpha,
                                 darkMaskAlpha = darkMaskAlpha,
-                                whiteGlowAlpha = if (active) {
+                                whiteGlowAlpha = if (active && host.glow) {
                                     if (androidPresentation) 0.38f else 0.35f
                                 } else {
                                     0f
                                 },
                                 blackShadowAlpha = when {
+                                    !host.glow -> 0f
                                     active -> 0.35f
                                     androidPresentation -> 0.55f
                                     else -> 0f
@@ -2153,8 +2155,9 @@ private fun DrawScope.drawStructuredAmllAtom(
     active: Boolean,
     androidPresentation: Boolean,
     overflowPaddingPx: Float,
+    host: AmllHostStyle,
 ) {
-    val wordBodyGlow = if (atom.hasRubyLine && atom.emphasize) {
+    val wordBodyGlow = if (host.glow && atom.hasRubyLine && atom.emphasize) {
         amllWordBodyGlowSpec(androidPresentation).toDevicePixels(density.toDouble())
     } else {
         null
@@ -2169,6 +2172,7 @@ private fun DrawScope.drawStructuredAmllAtom(
                     active = active,
                     androidPresentation = androidPresentation,
                     topLeft = Offset(ruby.xPx, ruby.yPx),
+                    host = host,
                 )
             }
             if (atom.emphasize && textLayout.glyphs.isNotEmpty()) {
@@ -2180,6 +2184,7 @@ private fun DrawScope.drawStructuredAmllAtom(
                     active = active,
                     androidPresentation = androidPresentation,
                     wordBodyGlow = wordBodyGlow,
+                    host = host,
                 )
             } else {
                 textLayout.wholeWord?.let { wholeWord ->
@@ -2192,6 +2197,7 @@ private fun DrawScope.drawStructuredAmllAtom(
                             active = active,
                             androidPresentation = androidPresentation,
                             topLeft = topLeft,
+                            host = host,
                         )
                     }
                 }
@@ -2206,6 +2212,7 @@ private fun DrawScope.drawStructuredAmllAtom(
                         active = active,
                         androidPresentation = androidPresentation,
                         topLeft = topLeft,
+                        host = host,
                     )
                 }
             }
@@ -2234,8 +2241,10 @@ private fun DrawScope.drawHostUnmaskedText(
     active: Boolean,
     androidPresentation: Boolean,
     topLeft: Offset = Offset.Zero,
+    host: AmllHostStyle,
 ) {
     val blackShadowAlpha = when {
+        !host.glow -> 0f
         active -> 0.35f
         androidPresentation -> 0.55f
         else -> 0f
@@ -2252,7 +2261,7 @@ private fun DrawScope.drawHostUnmaskedText(
             ),
         )
     }
-    if (active) {
+    if (active && host.glow) {
         drawText(
             textLayoutResult = layoutResult,
             topLeft = topLeft,
@@ -2269,7 +2278,7 @@ private fun DrawScope.drawHostUnmaskedText(
     drawText(
         textLayoutResult = layoutResult,
         topLeft = topLeft,
-        color = if (active) Color.White.copy(alpha = 0.98f) else Color(0xFFCDCDCD),
+        color = if (active) host.activeColor else host.inactiveColor,
     )
 }
 
@@ -2286,6 +2295,7 @@ private fun DrawScope.drawEmphasizedAtom(
     active: Boolean,
     androidPresentation: Boolean,
     overflowPaddingPx: Float,
+    host: AmllHostStyle,
 ) {
     if (textLayout.glyphs.isEmpty() || maskFrame == null) return
     // `float-word` transforms the masked main word element, so its translation must move the mask
@@ -2312,6 +2322,7 @@ private fun DrawScope.drawEmphasizedAtom(
                 active = active,
                 androidPresentation = androidPresentation,
                 wordBodyGlow = null,
+                host = host,
             )
         }
     }
@@ -2325,6 +2336,7 @@ private fun DrawScope.drawEmphasizedGlyphs(
     active: Boolean,
     androidPresentation: Boolean,
     wordBodyGlow: AmllWordBodyGlowSpec?,
+    host: AmllHostStyle,
 ) {
     textLayout.glyphs.forEachIndexed { localIndex, glyph ->
         val bounds = Rect(
@@ -2374,7 +2386,7 @@ private fun DrawScope.drawEmphasizedGlyphs(
                 androidPresentation = androidPresentation,
                 fontSizePx = fontSizePx.toDouble(),
                 wordBodyGlow = wordBodyGlow,
-            ).asReversed().forEach { shadow ->
+            ).asReversed().filter { host.glow }.forEach { shadow ->
                 drawShadowText(
                     layoutResult = glyph.layoutResult,
                     topLeft = glyphTopLeft,
@@ -2395,9 +2407,9 @@ private fun DrawScope.drawEmphasizedGlyphs(
                 color = if (wordBodyGlow != null) {
                     Color.White.copy(alpha = wordBodyGlow.foregroundAlpha.toFloat())
                 } else if (active) {
-                    Color.White.copy(alpha = 0.98f)
+                    host.activeColor
                 } else {
-                    Color(0xFFCDCDCD)
+                    host.inactiveColor
                 },
             )
         }
