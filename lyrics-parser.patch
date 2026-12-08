@@ -1,0 +1,1843 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/LrcParser.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/LrcParser.kt
+index af4a49f..7359444 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/LrcParser.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/LrcParser.kt
+@@ -1,7 +1,13 @@
+ package org.fossify.musicplayer.helpers
+ 
+ /** One timed lyric line. [timeMs] is when the line starts, already corrected by the [offset] tag. */
+-data class LrcLine(val timeMs: Long, val text: String, val words: List<WordSpan> = emptyList())
++data class LrcLine(
++    val timeMs: Long,
++    val text: String,
++    val words: List<WordSpan> = emptyList(),
++    val translation: String? = null,
++    val romanization: String? = null
++)
+ 
+ /**
+  * Plain LRC reader (stage 1): pure Kotlin, no Android classes, nothing is drawn.
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/LyricsReader.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/LyricsReader.kt
+index 7911e74..073ec55 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/LyricsReader.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/LyricsReader.kt
+@@ -20,7 +20,12 @@ object LyricsReader {
+         val temp = if (direct == null) copyToCache(context, track) else null
+         val file = direct ?: temp ?: return null
+         return try {
+-            AudioFileIO.read(file).tag?.getFirst(FieldKey.LYRICS)?.trim()?.takeIf { it.isNotEmpty() }
++            val tag = AudioFileIO.read(file).tag ?: return null
++            // Some taggers store lyrics under other keys (same list as SPICaMusic).
++            val others = listOf("UNSYNCEDLYRICS", "USLT").asSequence().map { key -> runCatching { tag.getFirst(key) }.getOrNull() }
++            (sequenceOf(runCatching { tag.getFirst(FieldKey.LYRICS) }.getOrNull()) + others)
++                .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
++                .firstOrNull()
+         } catch (e: Exception) {
+             null
+         } finally {
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/TimedLyrics.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/TimedLyrics.kt
+index 7e9fda0..eb8b84d 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/TimedLyrics.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/TimedLyrics.kt
+@@ -1,28 +1,81 @@
+ package org.fossify.musicplayer.helpers
+ 
+-/** LRC goes through [LrcParser]; TTML and YRC reuse the AMLL parsers and keep their word times. */
++import org.fossify.musicplayer.helpers.spica.AmllParser
++import org.fossify.musicplayer.helpers.spica.LyricItem
++import org.fossify.musicplayer.helpers.spica.YrcParser
++import org.fossify.musicplayer.helpers.spica.getSentenceContent
++import org.fossify.musicplayer.helpers.spica.LrcParser as SpicaLrcParser
++
++/** Turns TTML, YRC or LRC text into the lines of the plain lyrics view, using the SPICaMusic parsers. */
+ object TimedLyrics {
+-    fun parse(text: String): List<LrcLine> {
+-        if (LrcParser.looksLikeLrc(text)) return LrcParser.parse(text)
+-        val document = LyricsReader.toDocument(text) ?: return emptyList()
+-        // Backing vocals are left out for now: only one line can be active.
+-        return document.lines.filter { !it.isBackground }.mapNotNull { line ->
+-            val builder = StringBuilder()
+-            val spans = ArrayList<WordSpan>()
+-            line.words.forEach { word ->
++    private val offsetTag = Regex("""\[offset:\s*([+-]?\d+)\s*]""", RegexOption.IGNORE_CASE)
++    private val leadingTags = Regex("""^\s*((?:\[\d{1,3}:\d{2}(?:\.\d{1,6})?]\s*){2,})(.*)$""")
++    private val timeTag = Regex("""\[\d{1,3}:\d{2}(?:\.\d{1,6})?]""")
++    private val spaces = Regex("""\s+""")
++
++    fun parse(raw: String): List<LrcLine> {
++        val text = raw.removePrefix("\uFEFF").trim()
++        val ttml = AmllParser.parse(text)
++        if (ttml.isNotEmpty()) return ttml.mapNotNull { toLine(it, 0L) }.sortedBy { it.timeMs }
++
++        val yrc = if (text.lineSequence().any { it.startsWith("[") && it.contains("](") }) {
++            YrcParser.parseToLyricItems(text)
++        } else {
++            emptyList()
++        }
++        if (yrc.isNotEmpty()) return yrc.mapNotNull { toLine(it, 0L) }.sortedBy { it.timeMs }
++
++        // Kept from our old parser: [offset:] (positive = earlier) and several time tags on one line.
++        val offset = offsetTag.find(text)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
++        val expanded = text.lines().joinToString("\n") { line ->
++            val match = leadingTags.find(line) ?: return@joinToString line
++            val content = match.groupValues[2]
++            timeTag.findAll(match.groupValues[1]).joinToString("\n") { it.value + content }
++        }
++        return SpicaLrcParser.parse(expanded).mapNotNull { toLine(it, offset) }.sortedBy { it.timeMs }
++    }
++
++    private fun toLine(item: LyricItem, offset: Long): LrcLine? = when (item) {
++        is LyricItem.NormalLyric -> if (item.content.isBlank()) {
++            null
++        } else {
++            LrcLine(
++                timeMs = (item.time - offset).coerceAtLeast(0L),
++                text = item.content.trim(),
++                translation = clean(item.translation),
++                romanization = clean(item.phonetic)
++            )
++        }
++
++        // Backing vocals are parsed but not shown yet.
++        is LyricItem.WordsLyric -> wordsLine(item, offset)
++    }
++
++    private fun wordsLine(item: LyricItem.WordsLyric, offset: Long): LrcLine? {
++        val sentence = item.getSentenceContent().trim()
++        if (sentence.isEmpty()) return null
++        val builder = StringBuilder()
++        val spans = ArrayList<WordSpan>()
++        item.words.forEach { word ->
++            val clean = word.content.trim()
++            if (clean.isNotEmpty()) {
++                if (word.content.first().isWhitespace() && builder.isNotEmpty() && !builder.last().isWhitespace()) builder.append(' ')
+                 val start = builder.length
+-                builder.append(word.text)
+-                val lead = word.text.length - word.text.trimStart().length
+-                val trimmed = word.text.trim()
+-                if (trimmed.isNotEmpty()) {
+-                    spans.add(WordSpan(start + lead, start + lead + trimmed.length, word.startTimeMs, word.endTimeMs))
+-                }
++                builder.append(clean)
++                spans.add(
++                    WordSpan(start, builder.length, (word.startTime - offset).coerceAtLeast(0L), (word.endTime - offset).coerceAtLeast(0L))
++                )
+             }
+-            val shown = if (builder.isEmpty()) line.mainText else builder.toString()
+-            if (shown.isBlank()) return@mapNotNull null
+-            // One word for a whole line means the source has no real word timing.
+-            val timed = if (line.words.size > 1) spans else emptyList()
+-            LrcLine(spans.firstOrNull()?.from ?: line.startTimeMs, shown, timed)
+-        }.sortedBy { it.timeMs }
++            if (word.content.lastOrNull()?.isWhitespace() == true) builder.append(' ')
++        }
++        return LrcLine(
++            timeMs = (item.startTime - offset).coerceAtLeast(0L),
++            text = if (spans.isEmpty()) sentence else builder.toString().trimEnd(),
++            words = if (spans.size > 1) spans else emptyList(),
++            translation = clean(item.translation.firstOrNull()?.content),
++            romanization = clean(item.phonetic)
++        )
+     }
++
++    private fun clean(value: String?) = value?.replace(spaces, " ")?.trim()?.takeIf { it.isNotEmpty() }
+ }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/spica/AmllParser.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/spica/AmllParser.kt
+new file mode 100644
+index 0000000..990828e
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/spica/AmllParser.kt
+@@ -0,0 +1,910 @@
++/*
++ * Copied from SPICaMusic and adapted (package, logging and annotations only).
++ *
++ * MIT License
++ *
++ * Copyright (c) 2024 杨为智
++ *
++ * Permission is hereby granted, free of charge, to any person obtaining a copy
++ * of this software and associated documentation files (the "Software"), to deal
++ * in the Software without restriction, including without limitation the rights
++ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++ * copies of the Software, and to permit persons to whom the Software is
++ * furnished to do so, subject to the following conditions:
++ *
++ * The above copyright notice and this permission notice shall be included in all
++ * copies or substantial portions of the Software.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++ * SOFTWARE.
++ */
++package org.fossify.musicplayer.helpers.spica
++
++import org.w3c.dom.Element
++import org.w3c.dom.Node
++import org.xml.sax.InputSource
++import java.io.StringReader
++import kotlin.math.roundToLong
++import javax.xml.parsers.DocumentBuilderFactory
++
++/** Parser for AMLL/Apple-style TTML lyrics. */
++object AmllParser {
++    private const val TTML_NAMESPACE = "http://www.w3.org/ns/ttml"
++    private const val TTM_NAMESPACE = "http://www.w3.org/ns/ttml#metadata"
++    private const val ITUNES_NAMESPACE = "http://music.apple.com/lyric-ttml-internal"
++    private const val AMLL_NAMESPACE = "http://www.example.com/ns/amll"
++    private const val XML_NAMESPACE = "http://www.w3.org/XML/1998/namespace"
++    private const val TTS_NAMESPACE = "http://www.w3.org/ns/ttml#styling"
++
++    data class Metadata(
++        val language: String? = null,
++        val timingMode: String? = null,
++        val title: List<String> = emptyList(),
++        val artists: List<String> = emptyList(),
++        val album: List<String> = emptyList(),
++        val isrc: List<String> = emptyList(),
++        val songwriters: List<String> = emptyList(),
++        val agents: List<LyricItem.Agent> = emptyList(),
++        val platformIds: Map<String, List<String>> = emptyMap(),
++        val rawProperties: Map<String, List<String>> = emptyMap(),
++        val authorIds: List<String> = emptyList(),
++        val authorNames: List<String> = emptyList(),
++    )
++
++    data class ParseResult(
++        val items: List<LyricItem>,
++        val metadata: Metadata = Metadata(),
++        val warnings: List<String> = emptyList(),
++        val error: String? = null,
++    )
++
++    private data class SidecarEntry(
++        val translations: List<LyricItem.WordsLyric.Translation> = emptyList(),
++        val transliterations: List<LyricItem.WordsLyric.Translation> = emptyList(),
++        val backgroundTranslations: List<LyricItem.WordsLyric.Translation> = emptyList(),
++        val backgroundTransliterations: List<LyricItem.WordsLyric.Translation> = emptyList(),
++    )
++
++    private data class ParsedContent(
++        val text: String,
++        val words: List<LyricItem.WordsLyric.WordWithTiming>,
++        val translations: List<LyricItem.WordsLyric.Translation>,
++        val transliterations: List<LyricItem.WordsLyric.Translation>,
++        val backgrounds: List<ParsedContent>,
++        val segments: List<String>,
++        val declaredStart: Long? = null,
++        val declaredEnd: Long? = null,
++        val agent: String? = null,
++    )
++
++    private data class TimeRange(val start: Long?, val end: Long?)
++
++    private class ContentBuilder {
++        val fullText = StringBuilder()
++        val words = mutableListOf<LyricItem.WordsLyric.WordWithTiming>()
++        val translations = mutableListOf<LyricItem.WordsLyric.Translation>()
++        val transliterations = mutableListOf<LyricItem.WordsLyric.Translation>()
++        val backgrounds = mutableListOf<ParsedContent>()
++        val segments = mutableListOf<String>()
++
++        fun appendText(raw: String?) {
++            if (raw.isNullOrEmpty()) return
++            val formatting = raw.contains('\n') || raw.contains('\r')
++            if (formatting && raw.trim().isEmpty()) return
++            val normalized = normalizeWhitespace(raw, trim = false)
++            val value = if (formatting) normalized.trim() else normalized
++            if (value.isEmpty()) return
++            fullText.append(value)
++            if (!formatting && value.all { it.isWhitespace() }) markPreviousSpace()
++        }
++
++        fun addTimedWord(
++            raw: String?,
++            start: Long,
++            end: Long,
++            obscene: Boolean = false,
++            emptyBeat: Int? = null,
++            ruby: List<LyricItem.WordsLyric.RubyAnnotation> = emptyList(),
++        ) {
++            if (raw.isNullOrEmpty()) return
++            val formatting = raw.contains('\n') || raw.contains('\r')
++            if (formatting && raw.trim().isEmpty()) return
++            val normalized = normalizeWhitespace(raw, trim = false)
++            val value = if (formatting) normalized.trim() else normalized
++            fullText.append(value)
++
++            val startsWithSpace = !formatting && value.firstOrNull()?.isWhitespace() == true
++            val endsWithSpace = !formatting && value.lastOrNull()?.isWhitespace() == true
++            if (startsWithSpace) markPreviousSpace()
++
++            val clean = value.trim()
++            if (clean.isEmpty()) {
++                if (endsWithSpace) markPreviousSpace()
++                return
++            }
++
++            words += LyricItem.WordsLyric.WordWithTiming(
++                content = if (endsWithSpace) "$clean " else clean,
++                startTime = start,
++                endTime = maxOf(start, end),
++                endsWithSpace = endsWithSpace,
++                obscene = obscene,
++                emptyBeat = emptyBeat,
++                ruby = ruby,
++            )
++        }
++
++        fun addSegment(raw: String?) {
++            val value = normalizeWhitespace(raw, trim = true)
++            if (value.isNotEmpty()) segments += value
++        }
++
++        private fun markPreviousSpace() {
++            val index = words.lastIndex
++            if (index < 0) return
++            val previous = words[index]
++            words[index] = when {
++                previous.content.endsWith(' ') && previous.endsWithSpace -> previous
++                previous.content.endsWith(' ') -> previous.copy(endsWithSpace = true)
++                else -> previous.copy(content = "${previous.content} ", endsWithSpace = true)
++            }
++        }
++    }
++
++    fun canParse(content: String): Boolean =
++        content.contains(TTML_NAMESPACE) ||
++            Regex("<tt(?:\\s|>)", RegexOption.IGNORE_CASE).containsMatchIn(content) &&
++            content.contains("ttm:role", ignoreCase = true)
++
++    /** Compatibility API used by the existing lyric pipeline. */
++    fun parse(content: String): List<LyricItem> = parseDetailed(content).items
++
++    /** Parses AMLL while retaining metadata and diagnostics for future UI consumers. */
++    fun parseDetailed(content: String): ParseResult {
++        if (content.isBlank() || !canParse(content)) return ParseResult(emptyList())
++
++        return try {
++            val document = newDocumentBuilder().parse(InputSource(StringReader(content)))
++            val root = document.documentElement
++                ?: return ParseResult(emptyList(), error = "Missing XML root element")
++            val metadata = parseMetadata(root)
++            val sidecars = parseSidecars(root)
++            val agents = metadata.agents.associateBy { it.id }
++            val lines = parseBody(root, sidecars, agents)
++                .mapIndexed { index, item ->
++                    when (item) {
++                        is LyricItem.NormalLyric -> item.copy(key = "$index:${item.key}")
++                        is LyricItem.WordsLyric -> item.copy(key = "$index:${item.key}")
++                    }
++                }
++            val resolvedMetadata = metadata.copy(
++                timingMode = metadata.timingMode ?: inferTimingMode(lines),
++            )
++            ParseResult(lines, resolvedMetadata)
++        } catch (error: Exception) {
++            ParseResult(emptyList(), error = error.message ?: error::class.simpleName)
++        }
++    }
++
++    private fun newDocumentBuilder() =
++        DocumentBuilderFactory.newInstance().apply {
++            isNamespaceAware = true
++            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
++            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
++            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
++            runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
++            runCatching { isXIncludeAware = false }
++            runCatching { isExpandEntityReferences = false }
++        }.newDocumentBuilder()
++
++    private fun parseMetadata(root: Element): Metadata {
++        val titles = descendants(root, "title")
++            .mapNotNull { it.textContent?.trim()?.takeIf(String::isNotEmpty) }
++        val songwriters = descendants(root, "songwriter")
++            .mapNotNull { it.textContent?.trim()?.takeIf(String::isNotEmpty) }
++        val agents = parseAgents(root)
++
++        val metaValues = descendants(root, "meta").mapNotNull { element ->
++            val key = attribute(element, "amll:key", "key")?.trim().orEmpty()
++            val value = attribute(element, "amll:value", "value")?.trim().orEmpty()
++            if (key.isBlank() || value.isBlank()) null else key to value
++        }
++        fun values(key: String): List<String> =
++            metaValues.filter { it.first == key }.map { it.second }.distinct()
++
++        val platformIds = linkedMapOf<String, MutableList<String>>()
++        val rawProperties = linkedMapOf<String, MutableList<String>>()
++        metaValues.forEach { (key, value) ->
++            when (key) {
++                "ncmMusicId", "qqMusicId", "spotifyId", "appleMusicId" ->
++                    platformIds.getOrPut(key) { mutableListOf() } += value
++                "musicName", "artists", "album", "isrc",
++                "ttmlAuthorGithub", "ttmlAuthorGithubLogin" -> Unit
++                else -> rawProperties.getOrPut(key) { mutableListOf() } += value
++            }
++        }
++
++        return Metadata(
++            language = attribute(root, "xml:lang", "lang"),
++            timingMode = attribute(root, "itunes:timing", "timing"),
++            title = (titles + values("musicName")).distinct(),
++            artists = values("artists"),
++            album = values("album"),
++            isrc = values("isrc"),
++            songwriters = songwriters.distinct(),
++            authorIds = values("ttmlAuthorGithub"),
++            authorNames = values("ttmlAuthorGithubLogin"),
++            agents = agents,
++            platformIds = platformIds.mapValues { it.value.distinct() },
++            rawProperties = rawProperties.mapValues { it.value.distinct() },
++        )
++    }
++
++    private fun inferTimingMode(items: List<LyricItem>): String? {
++        if (items.isEmpty()) return null
++        val hasWordTiming = items.any { item ->
++            item is LyricItem.WordsLyric &&
++                (item.words.size > 1 || item.accompaniment.any { it.words.size > 1 })
++        }
++        return if (hasWordTiming) "Word" else "Line"
++    }
++
++    private fun parseAgents(root: Element): List<LyricItem.Agent> =
++        descendants(root, "agent").mapIndexedNotNull { index, element ->
++            val id = attribute(element, "xml:id", "id")?.trim().orEmpty()
++            if (id.isBlank()) return@mapIndexedNotNull null
++            val name =
++                attribute(element, "name", "label")?.trim()?.takeIf(String::isNotEmpty)
++                    ?: descendants(element, "name")
++                        .firstOrNull()
++                        ?.textContent
++                        ?.trim()
++                        ?.takeIf(String::isNotEmpty)
++            LyricItem.Agent(
++                id = id,
++                type = attribute(element, "ttm:type", "type")?.trim()?.takeIf(String::isNotEmpty),
++                name = name,
++                order = index,
++            )
++        }
++
++    private fun parseSidecars(root: Element): Map<String, SidecarEntry> {
++        val translations = linkedMapOf<String, MutableList<LyricItem.WordsLyric.Translation>>()
++        val transliterations = linkedMapOf<String, MutableList<LyricItem.WordsLyric.Translation>>()
++        val backgroundTranslations = linkedMapOf<String, MutableList<LyricItem.WordsLyric.Translation>>()
++        val backgroundTransliterations = linkedMapOf<String, MutableList<LyricItem.WordsLyric.Translation>>()
++
++        descendants(root, "translation").forEach { element ->
++            val lang = attribute(element, "xml:lang", "lang") ?: "unknown"
++            val type = attribute(element, "type")
++            descendants(element, "text").forEach { textElement ->
++                val key = attribute(textElement, "for")?.trim().orEmpty()
++                if (key.isBlank()) return@forEach
++                val parsed = parseContent(textElement)
++                if (parsed.text.isNotBlank() || parsed.words.isNotEmpty()) {
++                    translations.getOrPut(key) { mutableListOf() } +=
++                        LyricItem.WordsLyric.Translation(
++                            content = parsed.text,
++                            lang = lang,
++                            words = parsed.words,
++                            type = type,
++                            segments = parsed.segments,
++                        )
++                }
++                parsed.backgrounds.forEach { background ->
++                    if (background.text.isNotBlank() || background.words.isNotEmpty()) {
++                        backgroundTranslations.getOrPut(key) { mutableListOf() } +=
++                            LyricItem.WordsLyric.Translation(
++                                content = background.text,
++                                lang = lang,
++                                words = background.words,
++                                type = type,
++                                isBackground = true,
++                                segments = background.segments,
++                            )
++                    }
++                }
++            }
++        }
++
++        descendants(root, "transliteration").forEach { element ->
++            val lang = attribute(element, "xml:lang", "lang") ?: "unknown"
++            val type = attribute(element, "type")
++            descendants(element, "text").forEach { textElement ->
++                val key = attribute(textElement, "for")?.trim().orEmpty()
++                if (key.isBlank()) return@forEach
++                val parsed = parseContent(textElement)
++                if (parsed.text.isNotBlank() || parsed.words.isNotEmpty()) {
++                    transliterations.getOrPut(key) { mutableListOf() } +=
++                        LyricItem.WordsLyric.Translation(
++                            content = parsed.text,
++                            lang = lang,
++                            words = parsed.words,
++                            type = type,
++                            segments = parsed.segments,
++                        )
++                }
++                parsed.backgrounds.forEach { background ->
++                    if (background.text.isNotBlank() || background.words.isNotEmpty()) {
++                        backgroundTransliterations.getOrPut(key) { mutableListOf() } +=
++                            LyricItem.WordsLyric.Translation(
++                                content = background.text,
++                                lang = lang,
++                                words = background.words,
++                                type = type,
++                                isBackground = true,
++                                segments = background.segments,
++                            )
++                    }
++                }
++            }
++        }
++
++        val keys = (translations.keys + transliterations.keys + backgroundTranslations.keys + backgroundTransliterations.keys)
++            .toSet()
++        return keys.associateWith { key ->
++            SidecarEntry(
++                translations = translations[key].orEmpty(),
++                transliterations = transliterations[key].orEmpty(),
++                backgroundTranslations = backgroundTranslations[key].orEmpty(),
++                backgroundTransliterations = backgroundTransliterations[key].orEmpty(),
++            )
++        }
++    }
++
++    private fun parseBody(
++        root: Element,
++        sidecars: Map<String, SidecarEntry>,
++        agents: Map<String, LyricItem.Agent>,
++    ): List<LyricItem> {
++        val body = descendants(root, "body").firstOrNull() ?: return emptyList()
++        val result = mutableListOf<LyricItem>()
++        var blockIndex = 0
++
++        fun visit(
++            element: Element,
++            inheritedPart: String?,
++            inheritedAgent: String?,
++            block: Int?,
++            inheritedStart: Long?,
++            inheritedEnd: Long?,
++        ) {
++            when (element.name()) {
++                "div" -> {
++                    blockIndex += 1
++                    val part = attribute(element, "itunes:song-part", "itunes:songPart", "song-part", "songPart")
++                        ?: inheritedPart
++                    val agent = attribute(element, "ttm:agent", "agent") ?: inheritedAgent
++                    val range = elementTimeRange(element, inheritedStart, inheritedEnd)
++                    directElements(element).forEach { child ->
++                        visit(child, part, agent, blockIndex, range.start ?: inheritedStart, range.end ?: inheritedEnd)
++                    }
++                }
++                "p" -> {
++                    val lineBlock = block ?: run {
++                        blockIndex += 1
++                        blockIndex
++                    }
++                    parseLine(
++                        element,
++                        inheritedPart,
++                        inheritedAgent,
++                        lineBlock,
++                        inheritedStart,
++                        inheritedEnd,
++                        sidecars,
++                        agents,
++                    )?.let(result::add)
++                }
++                else -> {
++                    val range = elementTimeRange(element, inheritedStart, inheritedEnd)
++                    directElements(element).forEach { child ->
++                        visit(child, inheritedPart, inheritedAgent, block, range.start ?: inheritedStart, range.end ?: inheritedEnd)
++                    }
++                }
++            }
++        }
++
++        val bodyRange = elementTimeRange(body)
++        directElements(body).forEach {
++            visit(it, null, null, null, bodyRange.start, bodyRange.end)
++        }
++        return result
++    }
++
++    private fun parseLine(
++        element: Element,
++        songPart: String?,
++        inheritedAgent: String?,
++        blockIndex: Int?,
++        inheritedStart: Long?,
++        inheritedEnd: Long?,
++        sidecars: Map<String, SidecarEntry>,
++        agents: Map<String, LyricItem.Agent>,
++    ): LyricItem? {
++        val key = attribute(element, "itunes:key", "key").orEmpty()
++        val agentValue = attribute(element, "ttm:agent", "agent") ?: inheritedAgent.orEmpty()
++        val lineAgents = resolveAgents(agentValue, agents)
++        val lineRange = elementTimeRange(element, inheritedStart, inheritedEnd)
++        val parsed = parseContent(element, lineRange.start ?: inheritedStart, lineRange.end ?: inheritedEnd, agentValue)
++        val sidecar = sidecars[key]
++
++        val inlineTranslations = parsed.translations
++        val sidecarTranslations = sidecar?.translations.orEmpty()
++        val allTranslations = inlineTranslations + sidecarTranslations
++
++        val inlineRomanizations = parsed.transliterations
++        val sidecarRomanizations = sidecar?.transliterations.orEmpty()
++        val allRomanizations = inlineRomanizations + sidecarRomanizations
++
++        val words = applyRomanizations(parsed.words, allRomanizations)
++        val accompaniment = parsed.backgrounds.mapNotNull { background ->
++            parseAccompaniment(
++                background,
++                key,
++                agentValue,
++                sidecar,
++                agents,
++                fallbackStart = lineRange.start ?: words.firstOrNull()?.startTime,
++                fallbackEnd = lineRange.end ?: words.lastOrNull()?.endTime,
++            )
++        }
++
++        val childStart = listOfNotNull(
++            words.firstOrNull()?.startTime,
++            accompaniment.minOfOrNull { it.startTime },
++        ).minOrNull()
++        val start = resolveStart(lineRange.start, childStart) ?: return null
++        val end = listOfNotNull(
++            lineRange.end,
++            words.lastOrNull()?.endTime,
++            accompaniment.maxOfOrNull { it.endTime },
++        ).maxOrNull() ?: start
++
++        val primaryTranslation = allTranslations.map { it.copy(isBackground = false) }
++        val primaryRomanization = inlineRomanizations.ifEmpty { sidecarRomanizations }
++        val phonetic = primaryRomanization.firstOrNull()?.content
++
++        if (words.isEmpty()) {
++            val plainContent = parsed.text.trim()
++            if (plainContent.isBlank() && accompaniment.isEmpty()) return null
++
++            if (accompaniment.isEmpty()) {
++                return LyricItem.NormalLyric(
++                    content = plainContent,
++                    translation = primaryTranslation.firstOrNull()?.content,
++                    time = start,
++                    key = key.ifBlank { start.toString() },
++                    phonetic = phonetic,
++                    agent = agentValue,
++                    agents = lineAgents,
++                    translationVariants = allTranslations,
++                    transliterations = allRomanizations,
++                    songPart = songPart,
++                    blockIndex = blockIndex,
++                )
++            }
++
++            return LyricItem.WordsLyric(
++                agent = agentValue,
++                words = emptyList(),
++                translation = primaryTranslation,
++                startTime = start,
++                endTime = maxOf(start, end),
++                key = key.ifBlank { start.toString() },
++                phonetic = phonetic,
++                accompaniment = accompaniment,
++                agents = lineAgents,
++                transliterations = allRomanizations,
++                translationVariants = allTranslations,
++                songPart = songPart,
++                blockIndex = blockIndex,
++                content = plainContent,
++            )
++        }
++
++        return LyricItem.WordsLyric(
++            agent = agentValue,
++            words = words,
++            translation = primaryTranslation,
++            startTime = start,
++            endTime = maxOf(start, end),
++            key = key.ifBlank { start.toString() },
++            phonetic = phonetic,
++            accompaniment = accompaniment,
++            agents = lineAgents,
++            transliterations = allRomanizations,
++            translationVariants = allTranslations,
++            songPart = songPart,
++            blockIndex = blockIndex,
++            content = parsed.text.trim().takeIf { it.isNotBlank() },
++        )
++    }
++
++    private fun parseAccompaniment(
++        background: ParsedContent,
++        parentKey: String,
++        parentAgent: String,
++        sidecar: SidecarEntry?,
++        agents: Map<String, LyricItem.Agent>,
++        fallbackStart: Long?,
++        fallbackEnd: Long?,
++    ): LyricItem.WordsLyric.AccompanimentLyric? {
++        val words = background.words.ifEmpty {
++            val start = background.declaredStart ?: fallbackStart
++            val end = background.declaredEnd ?: fallbackEnd ?: start
++            if (background.text.isBlank() || start == null || end == null) emptyList()
++            else listOf(
++                LyricItem.WordsLyric.WordWithTiming(
++                    content = background.text,
++                    startTime = start,
++                    endTime = maxOf(start, end),
++                ),
++            )
++        }
++        if (words.isEmpty()) return null
++
++        val inlineTranslations = background.translations
++        val sidecarTranslations = sidecar?.backgroundTranslations.orEmpty()
++        val allTranslations = (inlineTranslations + sidecarTranslations)
++            .map { it.copy(isBackground = true) }
++        val inlineRomanizations = background.transliterations
++        val sidecarRomanizations = sidecar?.backgroundTransliterations.orEmpty()
++        val allRomanizations = inlineRomanizations + sidecarRomanizations
++
++        val start = resolveStart(background.declaredStart, words.first().startTime) ?: words.first().startTime
++        val end = maxOf(background.declaredEnd ?: words.last().endTime, words.last().endTime)
++        return LyricItem.WordsLyric.AccompanimentLyric(
++            agent = background.agent ?: parentAgent,
++            words = words,
++            translation = allTranslations,
++            startTime = start,
++            endTime = maxOf(start, end),
++            phonetic = allRomanizations.firstOrNull()?.content,
++            agents = resolveAgents(background.agent ?: parentAgent, agents),
++            transliterations = allRomanizations,
++            translationVariants = allTranslations,
++            key = parentKey.ifBlank { null },
++            content = background.text.trim().takeIf { it.isNotBlank() },
++        )
++    }
++
++    private fun parseContent(
++        element: Element,
++        inheritedStart: Long? = null,
++        inheritedEnd: Long? = null,
++        inheritedAgent: String? = null,
++    ): ParsedContent {
++        val range = elementTimeRange(element, inheritedStart, inheritedEnd)
++        val builder = ContentBuilder()
++        walkChildren(
++            element,
++            builder,
++            range.start ?: inheritedStart,
++            range.end ?: inheritedEnd,
++            attribute(element, "ttm:agent", "agent") ?: inheritedAgent,
++        )
++        val declaredRange = declaredTimeRange(element, inheritedStart)
++        return ParsedContent(
++            text = builder.fullText.toString(),
++            words = builder.words.toList(),
++            translations = builder.translations.toList(),
++            transliterations = builder.transliterations.toList(),
++            backgrounds = builder.backgrounds.toList(),
++            segments = builder.segments.toList(),
++            declaredStart = declaredRange.start,
++            declaredEnd = declaredRange.end,
++            agent = attribute(element, "ttm:agent", "agent") ?: inheritedAgent,
++        )
++    }
++
++    private fun walkChildren(
++        parent: Element,
++        builder: ContentBuilder,
++        inheritedStart: Long?,
++        inheritedEnd: Long?,
++        inheritedAgent: String?,
++    ) {
++        val children = parent.childNodes
++        for (index in 0 until children.length) {
++            val child = children.item(index)
++            if (child is Element) walkElement(child, builder, inheritedStart, inheritedEnd, inheritedAgent)
++            else if (child.nodeType == Node.TEXT_NODE) builder.appendText(child.nodeValue)
++        }
++    }
++
++    private fun walkElement(
++        element: Element,
++        builder: ContentBuilder,
++        inheritedStart: Long?,
++        inheritedEnd: Long?,
++        inheritedAgent: String?,
++    ) {
++        when (role(element)) {
++            "x-bg" -> builder.backgrounds += parseContent(
++                element,
++                inheritedStart,
++                inheritedEnd,
++                inheritedAgent,
++            ).cleanBackground()
++            "x-translation" -> {
++                val parsed = parseContent(element, inheritedStart, inheritedEnd, inheritedAgent)
++                if (parsed.text.isNotBlank() || parsed.words.isNotEmpty()) {
++                    builder.translations += LyricItem.WordsLyric.Translation(
++                        content = parsed.text.trim(),
++                        lang = attribute(element, "xml:lang", "lang") ?: "unknown",
++                        words = parsed.words,
++                        type = attribute(element, "type"),
++                        segments = parsed.segments,
++                    )
++                }
++            }
++            "x-roman" -> {
++                val parsed = parseContent(element, inheritedStart, inheritedEnd, inheritedAgent)
++                if (parsed.text.isNotBlank() || parsed.words.isNotEmpty()) {
++                    builder.transliterations += LyricItem.WordsLyric.Translation(
++                        content = parsed.text.trim(),
++                        lang = attribute(element, "xml:lang", "lang") ?: "unknown",
++                        words = parsed.words,
++                        type = attribute(element, "type"),
++                        segments = parsed.segments,
++                    )
++                }
++            }
++            else -> {
++                if (attribute(element, "tts:ruby", "ruby") == "container") {
++                    parseRuby(element, builder, inheritedStart, inheritedEnd)
++                    return
++                }
++
++                val range = elementTimeRange(element, inheritedStart, inheritedEnd)
++                val childElements = directElements(element)
++                if (childElements.isEmpty()) {
++                    if (range.start != null && range.end != null) {
++                        builder.addTimedWord(
++                            raw = element.textContent,
++                            start = range.start,
++                            end = range.end,
++                            obscene = isTrue(attribute(element, "amll:obscene", "obscene")),
++                            emptyBeat = attribute(element, "amll:empty-beat", "empty-beat")?.toIntOrNull(),
++                        )
++                    } else {
++                        builder.addSegment(element.textContent)
++                        builder.appendText(element.textContent)
++                    }
++                } else {
++                    val beforeWords = builder.words.size
++                    walkChildren(
++                        element,
++                        builder,
++                        range.start ?: inheritedStart,
++                        range.end ?: inheritedEnd,
++                        attribute(element, "ttm:agent", "agent") ?: inheritedAgent,
++                    )
++                    if (
++                        builder.words.size == beforeWords &&
++                        range.start != null &&
++                        range.end != null &&
++                        element.textContent.orEmpty().isNotBlank()
++                    ) {
++                        builder.addTimedWord(
++                            raw = element.textContent,
++                            start = range.start,
++                            end = range.end,
++                            obscene = isTrue(attribute(element, "amll:obscene", "obscene")),
++                            emptyBeat = attribute(element, "amll:empty-beat", "empty-beat")?.toIntOrNull(),
++                        )
++                    }
++                }
++            }
++        }
++    }
++
++    private fun parseRuby(
++        element: Element,
++        builder: ContentBuilder,
++        inheritedStart: Long?,
++        inheritedEnd: Long?,
++    ) {
++        val base = directElements(element)
++            .firstOrNull { attribute(it, "tts:ruby", "ruby") == "base" }
++        val baseText = base?.textContent.orEmpty()
++        if (baseText.isBlank()) return
++
++        val rubyAnnotations = directElements(element)
++            .firstOrNull { attribute(it, "tts:ruby", "ruby") == "textContainer" }
++            ?.let { container ->
++                descendants(container, "span").mapNotNull { rubyText ->
++                    if (attribute(rubyText, "tts:ruby", "ruby") != "text") return@mapNotNull null
++                    val range = elementTimeRange(rubyText, inheritedStart, inheritedEnd)
++                    val start = range.start
++                    val end = range.end
++                    if (start == null || end == null || rubyText.textContent.isNullOrBlank()) return@mapNotNull null
++                    LyricItem.WordsLyric.RubyAnnotation(
++                        text = normalizeWhitespace(rubyText.textContent, trim = true),
++                        startTime = start,
++                        endTime = maxOf(start, end),
++                    )
++                }
++            }
++            .orEmpty()
++
++        val declaredRange = declaredTimeRange(element, inheritedStart)
++        val rubyStart = rubyAnnotations.minOfOrNull { it.startTime }
++        val rubyEnd = rubyAnnotations.maxOfOrNull { it.endTime }
++        val start = resolveStart(declaredRange.start, rubyStart)
++        val end = listOfNotNull(declaredRange.end, rubyEnd)
++            .maxOrNull()
++            ?: inheritedEnd
++        if (start != null && end != null) {
++            builder.addTimedWord(
++                raw = baseText,
++                start = start,
++                end = end,
++                obscene = isTrue(attribute(element, "amll:obscene", "obscene")),
++                emptyBeat = attribute(element, "amll:empty-beat", "empty-beat")?.toIntOrNull(),
++                ruby = rubyAnnotations,
++            )
++        } else {
++            builder.appendText(baseText)
++        }
++    }
++
++    private fun ParsedContent.cleanBackground(): ParsedContent {
++        val cleanOuter = { value: String ->
++            value
++                .replace(Regex("^\\s*[\\(（]+"), "")
++                .replace(Regex("[\\)）]+\\s*$"), "")
++        }
++        val cleanedWords = words.mapIndexedNotNull { index, word ->
++            var content = word.content
++            if (index == 0) content = content.replace(Regex("^\\s*[\\(（]+"), "")
++            if (index == words.lastIndex) content = content.replace(Regex("[\\)）]+\\s*$"), "")
++            val hadTrailingSpace = content.lastOrNull()?.isWhitespace() == true || word.endsWithSpace
++            val normalized = content.trim()
++            if (normalized.isBlank()) return@mapIndexedNotNull null
++            word.copy(
++                content = normalized + if (hadTrailingSpace && index != words.lastIndex) " " else "",
++                endsWithSpace = hadTrailingSpace && index != words.lastIndex,
++            )
++        }
++        return copy(
++            text = cleanOuter(text).trim(),
++            words = cleanedWords,
++        )
++    }
++
++    private fun applyRomanizations(
++        words: List<LyricItem.WordsLyric.WordWithTiming>,
++        romanizations: List<LyricItem.WordsLyric.Translation>,
++    ): List<LyricItem.WordsLyric.WordWithTiming> {
++        val source = romanizations.firstOrNull { it.words.size == words.size && it.words.isNotEmpty() }
++            ?: romanizations.firstOrNull { it.segments.size == words.size }
++            ?: return words
++        val phonetics = if (source.words.size == words.size) source.words.map { it.content.trim() } else source.segments
++        return words.mapIndexed { index, word ->
++            word.copy(phonetic = phonetics.getOrNull(index)?.takeIf(String::isNotBlank))
++        }
++    }
++
++    private fun resolveAgents(value: String, definitions: Map<String, LyricItem.Agent>): List<LyricItem.Agent> =
++        value.trim()
++            .split(Regex("[\\s,]+"))
++            .filter(String::isNotBlank)
++            .distinct()
++            .mapIndexed { index, id -> definitions[id] ?: LyricItem.Agent(id = id, order = definitions.size + index) }
++
++    private fun resolveStart(declared: Long?, child: Long?): Long? = when {
++        declared == null -> child
++        child == null -> declared
++        declared == 0L -> child
++        child < declared -> child
++        else -> declared
++    }
++
++    private fun elementTimeRange(element: Element, inheritedStart: Long? = null): TimeRange {
++        return elementTimeRange(element, inheritedStart, null)
++    }
++
++    private fun declaredTimeRange(element: Element, inheritedStart: Long? = null): TimeRange {
++        val explicitStart = attribute(element, "begin")?.let(::parseTime)
++        val duration = attribute(element, "dur")?.let(::parseTime)
++        val explicitEnd = attribute(element, "end")?.let(::parseTime)
++        val start = explicitStart
++            ?: if (duration != null || explicitEnd != null) inheritedStart else null
++        val end = explicitEnd ?: duration?.let { durationValue -> start?.plus(durationValue) }
++        return TimeRange(start, end)
++    }
++
++    private fun elementTimeRange(
++        element: Element,
++        inheritedStart: Long?,
++        inheritedEnd: Long?,
++    ): TimeRange {
++        val explicitStart = attribute(element, "begin")?.let(::parseTime)
++        val duration = attribute(element, "dur")?.let(::parseTime)
++        val explicitEnd = attribute(element, "end")?.let(::parseTime)
++        val start = explicitStart
++            ?: if (duration != null || explicitEnd != null) inheritedStart else null
++        val end = explicitEnd
++            ?: duration?.let { durationValue -> start?.plus(durationValue) }
++            ?: inheritedEnd
++        return TimeRange(start, end)
++    }
++
++    private fun parseTime(value: String): Long? {
++        val clean = value.trim()
++        if (clean.isEmpty()) return null
++        val secondsValue = if (clean.endsWith('s', ignoreCase = true)) clean.dropLast(1) else clean
++
++        return if (secondsValue.contains(':')) {
++            val parts = secondsValue.split(':')
++            if (parts.size !in 2..3) return null
++            val seconds = parts.last().toDoubleOrNull() ?: return null
++            val minutes = parts[parts.size - 2].toLongOrNull() ?: return null
++            val hours = if (parts.size == 3) parts[0].toLongOrNull() ?: return null else 0L
++            ((hours * 3_600L + minutes * 60L + seconds) * 1_000.0).roundToLong()
++        } else {
++            val seconds = secondsValue.toDoubleOrNull() ?: return null
++            (seconds * 1_000.0).roundToLong()
++        }
++    }
++
++    private fun role(element: Element): String? = attribute(element, "ttm:role", "role")
++
++    private fun descendants(root: Element, name: String): List<Element> {
++        val result = mutableListOf<Element>()
++        fun visit(element: Element) {
++            if (element.name() == name.lowercase()) result += element
++            directElements(element).forEach(::visit)
++        }
++        visit(root)
++        return result
++    }
++
++    private fun directElements(element: Element): List<Element> =
++        (0 until element.childNodes.length)
++            .map { element.childNodes.item(it) }
++            .filterIsInstance<Element>()
++
++    private fun Element.name(): String = (localName ?: nodeName.substringAfter(':')).lowercase()
++
++    private fun attribute(element: Element, vararg names: String): String? {
++        for (requested in names) {
++            val prefix = requested.substringBefore(':', "").lowercase()
++            val local = requested.substringAfter(':').lowercase()
++            val namespace = when (prefix) {
++                "xml" -> XML_NAMESPACE
++                "ttm" -> TTM_NAMESPACE
++                "itunes" -> ITUNES_NAMESPACE
++                "amll" -> AMLL_NAMESPACE
++                "tts" -> TTS_NAMESPACE
++                else -> null
++            }
++            if (namespace != null) {
++                element.getAttributeNS(namespace, local).takeIf(String::isNotEmpty)?.let { return it }
++            }
++            element.getAttribute(requested).takeIf(String::isNotEmpty)?.let { return it }
++        }
++
++        for (index in 0 until element.attributes.length) {
++            val attr = element.attributes.item(index)
++            val local = (attr.localName ?: attr.nodeName.substringAfter(':')).lowercase()
++            if (names.any { it.substringAfter(':').lowercase() == local }) return attr.nodeValue
++        }
++        return null
++    }
++
++    private fun isTrue(value: String?): Boolean = value.equals("true", ignoreCase = true) || value == "1"
++
++    private fun normalizeWhitespace(value: String?, trim: Boolean): String {
++        if (value.isNullOrEmpty()) return ""
++        val normalized = value.replace(Regex("\\s+"), " ")
++        return if (trim) normalized.trim() else normalized
++    }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/spica/LrcParser.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/spica/LrcParser.kt
+new file mode 100644
+index 0000000..72ea75f
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/spica/LrcParser.kt
+@@ -0,0 +1,302 @@
++/*
++ * Copied from SPICaMusic and adapted (package, logging and annotations only).
++ *
++ * MIT License
++ *
++ * Copyright (c) 2024 杨为智
++ *
++ * Permission is hereby granted, free of charge, to any person obtaining a copy
++ * of this software and associated documentation files (the "Software"), to deal
++ * in the Software without restriction, including without limitation the rights
++ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++ * copies of the Software, and to permit persons to whom the Software is
++ * furnished to do so, subject to the following conditions:
++ *
++ * The above copyright notice and this permission notice shall be included in all
++ * copies or substantial portions of the Software.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++ * SOFTWARE.
++ */
++package org.fossify.musicplayer.helpers.spica
++
++import kotlin.math.abs
++
++// 参考LMusic https://github.com/cy745/lmusic
++object LrcParser {
++  /**
++   * LRC 行时间标签：支持 [mm:ss]、[mm:ss.x]、[mm:ss.xx] 等常见变体。
++   * 分钟允许 1～3 位，毫秒允许省略或使用 1～6 位；解析时统一换算为毫秒。
++   */
++  private val REGEX_TIME = Regex("\\[(\\d{1,3}):(\\d{2})(?:\\.(\\d{1,6}))?]")
++
++  /** 增强型 LRC 的逐字时间标签，格式与行标签相同但使用尖括号。 */
++  private val REGEX_TIME_EX = Regex("<(\\d{1,3}):(\\d{2})(?:\\.(\\d{1,6}))?>")
++
++  /**
++   * 逐字时间戳相对[..]行时间标签允许的最大偏差（毫秒），
++   * 超过则认为逐字时间轴不可信（部分歌词源生成的逐字时间戳整体错位）
++   */
++  private const val MAX_WORD_TIME_DEVIATION_MS = 1000L
++
++  /**
++   * 解析LRC格式的歌词字符串
++   * @param lyric LRC格式的歌词字符串
++   * @return 解析后的歌词项列表
++   */
++  fun parse(lyric: String): List<LyricItem> {
++    if (lyric.isBlank()) return emptyList()
++
++    // 首先将所有句子按单句进行解析
++    val mainEntryList = parseLrc(lyric)
++      ?.takeIf(Collection<*>::isNotEmpty)
++      ?: return emptyList()
++
++    // 合并相同时间的单句，其中第一个单句作为主句子，第二个单句作为翻译
++    return mainEntryList.groupBy { it.time }
++      .toList()
++      .sortedBy { it.first }
++      .mapNotNull { (time, list) ->
++        val first = list.getOrNull(0) ?: return@mapNotNull null
++        val second = list.getOrNull(1) ?: return@mapNotNull first
++        val translationText = when (second) {
++          is LyricItem.WordsLyric -> second.getSentenceContent()
++          is LyricItem.NormalLyric -> second.content
++          else -> return@mapNotNull null
++        }
++
++        when (first) {
++          is LyricItem.WordsLyric -> first.copy(
++            translation = listOf(
++              LyricItem.WordsLyric.Translation(
++                translationText,
++                "unknown"
++              )
++            )
++          )
++
++          is LyricItem.NormalLyric -> first.copy(
++            translation = translationText
++          )
++
++          else -> return@mapNotNull null
++        }
++      }.mapIndexedNotNull { index, item ->
++        return@mapIndexedNotNull when (item) {
++          is LyricItem.WordsLyric -> item.copy(key = "$index${item.key}")
++          is LyricItem.NormalLyric -> item.copy(key = "$index${item.key}")
++          else -> null
++        }
++      }
++  }
++
++  /**
++   * 从文本解析歌词
++   * @param lrcText LRC格式的歌词文本
++   * @return 解析后的歌词项列表
++   */
++  private fun parseLrc(lrcText: String): List<LyricItem>? {
++    var lyricText = lrcText.trim()
++    if (lyricText.isEmpty()) return null
++
++    if (lyricText.startsWith("\uFEFF")) {
++      lyricText = lyricText.replace("\uFEFF", "")
++    }
++
++    // 针对传入 Language="Media Monkey Format"; Lyrics="......"; 的情况
++    if (lyricText.contains("Lyrics=\"")) {
++      lyricText = lyricText.substringAfter("Lyrics=\"")
++        .substringBeforeLast("\";")
++    }
++
++    return lyricText
++      .split("\n")
++      .toTypedArray()
++      .mapNotNull { parseLine(it)?.takeIf(Collection<*>::isNotEmpty) }
++      .flatten()
++      .sorted()
++  }
++
++  /**
++   * 解析一行歌词
++   * @param line LRC格式的一行歌词
++   * @return 解析后的歌词项列表
++   */
++  private fun parseLine(line: String): List<LyricItem>? {
++    var lyricLine = line
++    if (lyricLine.isEmpty()) return null
++
++    lyricLine = lyricLine.trim { it <= ' ' }
++
++    // [00:17.65]让我掉下眼泪的
++    // [00:17.65]让我掉下眼泪的[00:19.66]
++    var findResult = REGEX_TIME
++      .findAll(lyricLine)
++      .toList()
++
++    // 增强型LRC（[行时间]<逐字时间>...）中[..]标签定义整句时间，
++    // <..>标签仅用于逐字高亮；整句时间必须取行标签，
++    // 才能与共享同一行时间标签的翻译行配对
++    var lineTime: Long? = null
++    var firstWordTagTime: Long? = null
++
++    // 当歌词中有一个行时间标签时尝试匹配增强型 LRC 的 <..> 逐字时间标签
++    if (findResult.size == 1) {
++      val temp = REGEX_TIME_EX
++        .findAll(lyricLine)
++        .toList()
++
++      // 当存在<00:00.000>格式的时间标签时，则使用<00:00.000>格式的时间标签
++      if (temp.isNotEmpty()) {
++        lineTime = timeTagToTime(findResult.first().value).takeIf { it >= 0 }
++        firstWordTagTime = timeTagToTime(temp.first().value).takeIf { it >= 0 }
++        findResult = temp
++      }
++    }
++
++    // 若没有时间标签，则返回 null
++    if (findResult.isEmpty()) {
++      return null
++    }
++
++    // 拆分歌词和时间标签
++    val textSplits = mutableListOf<LrcContentItem>()
++    for (i in findResult.indices) {
++      val item = findResult[i]
++      textSplits.add(LrcContentItem.TimeTag(timeTagToTime(item.value)))
++
++      val endIndex = findResult.getOrNull(i + 1)?.range?.first ?: (lyricLine.lastIndex + 1)
++      val startIndex = item.range.last + 1
++
++      if (startIndex <= endIndex) {
++        val text = lyricLine.substring(startIndex, endIndex)
++        if (text.isNotEmpty()) {
++          textSplits.add(LrcContentItem.Text(text))
++        }
++      }
++    }
++
++    // 为歌词单词文本添加开始时间和结束时间
++    val words = textSplits.mapIndexedNotNull { index, item ->
++      if (item is LrcContentItem.TimeTag) return@mapIndexedNotNull null
++      val text = item as? LrcContentItem.Text ?: return@mapIndexedNotNull null
++
++      val startTime = (textSplits.getOrNull(index - 1) as? LrcContentItem.TimeTag)
++        ?.time ?: return@mapIndexedNotNull null
++      val endTime = (textSplits.getOrNull(index + 1) as? LrcContentItem.TimeTag)
++        ?.time ?: startTime
++
++      LyricItem.WordsLyric.WordWithTiming(
++        content = text.text,
++        startTime = startTime,
++        endTime = endTime
++      )
++    }
++
++    // 若无结果则尽早返回
++    if (words.isEmpty()) return emptyList()
++    val firstWord = words[0]
++    val lastWord = words.last()
++
++    // 整句时间优先取[..]行标签，否则退回第一个逐字时间
++    val sentenceTime = lineTime ?: firstWord.startTime
++
++    // 若只有一个词/句，且其开始时间等于其结束时间，则认为其就是一个普通句子
++    if (words.size == 1 && firstWord.startTime == firstWord.endTime) {
++      return listOf(
++        LyricItem.NormalLyric(
++          content = firstWord.content,
++          time = sentenceTime,
++          key = "$sentenceTime"
++        )
++      )
++    }
++
++    // 逐字时间轴与行时间严重偏离时视为不可信，
++    // 降级为普通句子，避免整句在播放期间永远处于未唱状态。
++    // 偏差以首个<..>标签为准：正常歌词的首个逐字标签与行标签一致
++    // （人声晚进的行不受影响），错位歌词的首个标签即已偏离
++    if (lineTime != null && firstWordTagTime != null &&
++      abs(firstWordTagTime - lineTime) > MAX_WORD_TIME_DEVIATION_MS
++    ) {
++      return listOf(
++        LyricItem.NormalLyric(
++          content = words.joinToString(separator = "") { it.content },
++          time = lineTime,
++          key = "$lineTime"
++        )
++      )
++    }
++
++    // 否则将其输出为逐字歌词对象
++    return listOf(
++      LyricItem.WordsLyric(
++        words = words,
++        translation = emptyList(),
++        startTime = sentenceTime,
++        endTime = maxOf(lastWord.endTime, sentenceTime),
++        key = "$sentenceTime"
++      )
++    )
++  }
++
++  /**
++   * 负责解析并转换 `[mm:ss]` / `[mm:ss.xxx]` 和对应尖括号格式的时间标签。
++   * @param str 时间标签字符串，例如 `[01:04]`、`[01:04.50]` 或 `<01:04.500>`
++   * @return 转换后的时间戳（毫秒）
++   */
++  fun timeTagToTime(str: String): Long {
++
++    // 匹配方括号时间标签
++    var timeMatcher = REGEX_TIME.matchEntire(str)
++      ?.groupValues
++      ?.takeIf { it.isNotEmpty() }
++
++    // 尝试匹配尖括号时间标签
++    if (timeMatcher == null) {
++      timeMatcher = REGEX_TIME_EX.matchEntire(str)
++        ?.groupValues
++        ?.takeIf { it.isNotEmpty() }
++        ?: return -1L
++    }
++
++    val min = timeMatcher.getOrNull(1)!!.toLong()
++    val sec = timeMatcher.getOrNull(2)!!.toLong()
++    val milString = timeMatcher.getOrNull(3).orEmpty()
++
++    // 统一把 1～6 位小数扩展/截断到毫秒；没有小数的 [mm:ss] 视为整秒。
++    val mil = when (milString.length) {
++      0 -> 0L
++      1 -> milString.toLong() * 100
++      2 -> milString.toLong() * 10
++      3 -> milString.toLong()
++      4 -> milString.toLong() / 10
++      5 -> milString.toLong() / 100
++      else -> milString.toLong() / 1000
++    }
++
++    return min * 60 * 1000 + sec * 1000 + mil
++  }
++
++  /**
++   * LRC内容项元素接口，用于表示时间标签或文本内容
++   */
++  private sealed interface LrcContentItem {
++    /**
++     * 时间标签项
++     * @param time 时间戳
++     */
++    data class TimeTag(val time: Long) : LrcContentItem
++
++    /**
++     * 文本内容项
++     * @param text 文本内容
++     */
++    data class Text(val text: String) : LrcContentItem
++  }
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/spica/LyricItem.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/spica/LyricItem.kt
+new file mode 100644
+index 0000000..6905daf
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/spica/LyricItem.kt
+@@ -0,0 +1,231 @@
++/*
++ * Copied from SPICaMusic and adapted (package, logging and annotations only).
++ *
++ * MIT License
++ *
++ * Copyright (c) 2024 杨为智
++ *
++ * Permission is hereby granted, free of charge, to any person obtaining a copy
++ * of this software and associated documentation files (the "Software"), to deal
++ * in the Software without restriction, including without limitation the rights
++ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++ * copies of the Software, and to permit persons to whom the Software is
++ * furnished to do so, subject to the following conditions:
++ *
++ * The above copyright notice and this permission notice shall be included in all
++ * copies or substantial portions of the Software.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++ * SOFTWARE.
++ */
++package org.fossify.musicplayer.helpers.spica
++
++
++// 参考LMusic https://github.com/cy745/lmusic
++sealed class LyricItem(
++    open val time: Long = 0,
++    open val key: String = "",
++) : Comparable<LyricItem> {
++    /** A voice declaration from AMLL's ttm:agent metadata. */
++    data class Agent(
++        val id: String,
++        val type: String? = null,
++        val name: String? = null,
++        val order: Int = 0,
++    ) {
++        val label: String
++            get() = name?.takeIf { it.isNotBlank() } ?: id
++    }
++
++    override fun compareTo(other: LyricItem): Int = time.compareTo(other.time)
++
++    override fun toString(): String = "LyricItem(time=$time, key='$key')"
++    data class NormalLyric(
++        val content: String,
++        val translation: String? = null,
++        override val time: Long,
++        override val key: String,
++        val phonetic: String? = null,
++        val agent: String = "",
++        val agents: List<Agent> = emptyList(),
++        val translationVariants: List<WordsLyric.Translation> = emptyList(),
++        val transliterations: List<WordsLyric.Translation> = emptyList(),
++        val songPart: String? = null,
++        val blockIndex: Int? = null,
++    ) : LyricItem()
++    data class WordsLyric(
++        val agent: String = "",
++        val words: List<WordWithTiming>,
++        val translation: List<Translation>,
++        val startTime: Long,
++        val endTime: Long,
++        override val key: String,
++        val phonetic: String? = null,
++        val accompaniment: List<AccompanimentLyric> = emptyList(),
++        val agents: List<Agent> = emptyList(),
++        val transliterations: List<Translation> = emptyList(),
++        val translationVariants: List<Translation> = emptyList(),
++        val songPart: String? = null,
++        val blockIndex: Int? = null,
++        /** Full main-line text, including un-timed text nodes. */
++        val content: String? = null,
++    ) : LyricItem(time = startTime) {
++        data class Translation(
++            val content: String,
++            val lang: String = "unknown",
++            val words: List<WordWithTiming> = emptyList(),
++            val type: String? = null,
++            val isBackground: Boolean = false,
++            val segments: List<String> = emptyList(),
++        )
++
++        /**
++         * A background-vocal track attached to the main line. AMLL stores these
++         * tracks as nested `x-bg` spans with their own word timeline.
++         */
++        data class AccompanimentLyric(
++            val agent: String = "",
++            val words: List<WordWithTiming>,
++            val translation: List<Translation> = emptyList(),
++            val startTime: Long,
++            val endTime: Long,
++            val phonetic: String? = null,
++            val agents: List<Agent> = emptyList(),
++            val transliterations: List<Translation> = emptyList(),
++            val translationVariants: List<Translation> = emptyList(),
++            val key: String? = null,
++            val content: String? = null,
++        )
++        data class WordWithTiming(
++            val content: String,
++            val startTime: Long,
++            val endTime: Long,
++            val phonetic: String? = null,
++            val endsWithSpace: Boolean = false,
++            val obscene: Boolean = false,
++            val emptyBeat: Int? = null,
++            val ruby: List<RubyAnnotation> = emptyList(),
++        ) : Comparable<WordWithTiming> {
++            override fun compareTo(other: WordWithTiming): Int = startTime.compareTo(other.startTime)
++        }
++        data class RubyAnnotation(
++            val text: String,
++            val startTime: Long,
++            val endTime: Long,
++        )
++    }
++}
++
++fun List<LyricItem>.findPlayingIndex(time: Long): Int {
++    if (isEmpty()) return Int.MAX_VALUE
++
++    var low = 0
++    var high = size - 1
++    var result = Int.MAX_VALUE
++
++    while (low <= high) {
++        val mid = (low + high) ushr 1
++        val midVal = get(mid).time
++
++        when {
++            midVal <= time -> {
++                // 记录最后一个不晚于目标时间的索引。
++                // 对于多个歌手同一时刻开始的歌词，这会稳定落到同组最后一行。
++                result = mid
++                low = mid + 1
++            }
++
++            midVal > time -> {
++                high = mid - 1
++            }
++
++        }
++    }
++
++    // 处理边界情况：
++    return when {
++        // 所有元素的时间都大于目标时间
++        result == Int.MAX_VALUE -> Int.MAX_VALUE
++
++        // 检查找到的索引是否有效（下一个元素时间是否超过当前时间）
++        result == lastIndex || get(result + 1).time > time -> result
++
++        // 理论上不会到达这里
++        else -> Int.MAX_VALUE
++    }
++}
++
++fun List<LyricItem.WordsLyric.WordWithTiming>.findPlayingIndexForWords(time: Long): Int {
++    var left = 0
++    var right = size - 1
++
++    while (left <= right) {
++        val mid = left + (right - left) / 2
++        val midItem = this[mid]
++
++        if (midItem.startTime <= time && midItem.endTime >= time) {
++            return mid
++        } else if (midItem.endTime < time) {
++            left = mid + 1
++        } else {
++            right = mid - 1
++        }
++    }
++
++    return Int.MAX_VALUE
++}
++
++fun List<LyricItem>.findPlayingItem(time: Long): LyricItem? = this.getOrNull(findPlayingIndex(time))
++
++fun LyricItem.WordsLyric.getSentenceContent(): String =
++    content?.takeIf { it.isNotBlank() } ?: words.joinToString(separator = "") { it.content }
++
++fun LyricItem.voiceAgents(): List<LyricItem.Agent> =
++    when (this) {
++        is LyricItem.NormalLyric ->
++            agents.ifEmpty { agentIds(agent).map { LyricItem.Agent(it) } }
++        is LyricItem.WordsLyric ->
++            agents.ifEmpty { agentIds(agent).map { LyricItem.Agent(it) } }
++    }
++
++fun LyricItem.WordsLyric.AccompanimentLyric.voiceAgents(): List<LyricItem.Agent> =
++    agents.ifEmpty { agentIds(agent).map { LyricItem.Agent(it) } }
++
++private fun agentIds(value: String): List<String> =
++    value.split(Regex("[\\s,]+"))
++        .filter { it.isNotBlank() }
++        .distinct()
++
++fun LyricItem.toNormal(): LyricItem.NormalLyric? {
++    if (this is LyricItem.NormalLyric) return this
++    if (this is LyricItem.WordsLyric) {
++        apply {
++            val translationText = translation.firstOrNull { it.content.isNotBlank() }?.content
++            val sentence =
++                getSentenceContent()
++                    .takeIf { it.isNotBlank() }
++                    ?: return null
++
++            return LyricItem.NormalLyric(
++                content = sentence,
++                translation = translationText,
++                time = this.time,
++                key = this.key,
++                phonetic = phonetic,
++                agent = agent,
++                agents = agents,
++                translationVariants = this.translation,
++                transliterations = transliterations,
++                songPart = songPart,
++                blockIndex = blockIndex,
++            )
++        }
++    }
++
++    return null
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/spica/YrcParser.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/spica/YrcParser.kt
+new file mode 100644
+index 0000000..fa89284
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/spica/YrcParser.kt
+@@ -0,0 +1,232 @@
++/*
++ * Copied from SPICaMusic and adapted (package, logging and annotations only).
++ *
++ * MIT License
++ *
++ * Copyright (c) 2024 杨为智
++ *
++ * Permission is hereby granted, free of charge, to any person obtaining a copy
++ * of this software and associated documentation files (the "Software"), to deal
++ * in the Software without restriction, including without limitation the rights
++ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++ * copies of the Software, and to permit persons to whom the Software is
++ * furnished to do so, subject to the following conditions:
++ *
++ * The above copyright notice and this permission notice shall be included in all
++ * copies or substantial portions of the Software.
++ *
++ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++ * SOFTWARE.
++ */
++package org.fossify.musicplayer.helpers.spica
++
++
++/**
++ * YRC 格式歌词解析器
++ * 每个字符都有独立的时间戳，支持卡拉OK效果
++ */
++object YrcParser {
++    
++    /**
++     * 解析 YRC 格式歌词
++     * 
++     * YRC 格式示例:
++     * [0,268](0,23,0)作(23,23,0)词(46,11,0)：(57,346,0)A(403,11,0)-(414,450,0)L(864,11,0)I
++     * 
++     * @param yrcContent YRC 格式字符串
++     * @return 解析后的歌词行列表
++     */
++    fun parse(yrcContent: String): List<YrcLine> {
++        if (yrcContent.isBlank()) {
++            return emptyList()
++        }
++
++        val lines = mutableListOf<YrcLine>()
++
++        try {
++            yrcContent.lines().forEach { line ->
++                if (line.startsWith("[") && line.contains("](")) {
++                    parseLine(line)?.let { lines.add(it) }
++                }
++            }
++        } catch (e: Exception) {
++        }
++
++        return lines
++    }
++
++    /**
++     * 解析 YRC 并直接映射为逐字歌词对象，避免中间 LRC 字符串转换。
++     */
++    fun parseToLyricItems(yrcContent: String): List<LyricItem> =
++        parse(yrcContent).mapIndexed { index, line ->
++            LyricItem.WordsLyric(
++                words =
++                    line.words.map { word ->
++                        LyricItem.WordsLyric.WordWithTiming(
++                            content = word.text,
++                            startTime = word.startTime,
++                            endTime = word.endTime,
++                        )
++                    },
++                translation = emptyList(),
++                startTime = line.startTime,
++                endTime = maxOf(line.endTime, line.words.lastOrNull()?.endTime ?: line.endTime),
++                key = "${index}_${line.startTime}",
++            )
++        }
++
++    /**
++     * 解析单行 YRC 歌词
++     *
++     * 格式: [行开始时间,行持续时间](字1开始,字1持续,字1空格)文1(字2...)文2...
++     */
++    private fun parseLine(line: String): YrcLine? {
++        try {
++            // 提取行时间信息 [startTime,duration]
++            val lineTimeEnd = line.indexOf(']')
++            if (lineTimeEnd == -1) return null
++
++            val lineTimeStr = line.substring(1, lineTimeEnd)
++            val lineTimes = lineTimeStr.split(",")
++            if (lineTimes.size < 2) return null
++
++            val lineStartTime = lineTimes[0].toLongOrNull() ?: return null
++            val lineDuration = lineTimes[1].toLongOrNull() ?: return null
++
++            // 提取字符信息
++            val contentStart = line.indexOf('(', startIndex = lineTimeEnd)
++            if (contentStart == -1) return null
++
++            val words = mutableListOf<YrcWord>()
++            var currentIndex = contentStart
++
++            while (currentIndex < line.length) {
++                // 查找下一个字符的时间标记
++                if (line[currentIndex] == '(') {
++                    val timeEnd = line.indexOf(')', currentIndex)
++                    if (timeEnd == -1) break
++
++                    // 提取字符时间 (startOffset,duration,emptySpace)
++                    val timeStr = line.substring(currentIndex + 1, timeEnd)
++                    val times = timeStr.split(",")
++                    if (times.size < 2) break
++
++                    val startOffset = times[0].toLongOrNull() ?: 0
++                    val duration = times[1].toLongOrNull() ?: 0
++
++                    // 提取字符文本
++                    val textStart = timeEnd + 1
++                    var textEnd = textStart
++                    while (textEnd < line.length && line[textEnd] != '(') {
++                        textEnd++
++                    }
++
++                    if (textStart < line.length) {
++                        val text = line.substring(textStart, textEnd)
++                        if (text.isNotEmpty()) {
++                            words.add(
++                                YrcWord(
++                                    text = text,
++                                    startTime = lineStartTime + startOffset,
++                                    duration = duration,
++                                ),
++                            )
++                        }
++                    }
++
++                    currentIndex = textEnd
++                } else {
++                    currentIndex++
++                }
++            }
++
++            return if (words.isNotEmpty()) {
++                YrcLine(
++                    startTime = lineStartTime,
++                    duration = lineDuration,
++                    words = words,
++                )
++            } else {
++                null
++            }
++        } catch (e: Exception) {
++            return null
++        }
++    }
++
++    /**
++     * YRC 歌词行
++     */
++    data class YrcLine(
++        val startTime: Long,      // 行开始时间（毫秒）
++        val duration: Long,       // 行持续时间（毫秒）
++        val words: List<YrcWord>, // 字符列表
++    ) {
++        val endTime: Long get() = startTime + duration
++
++        val text: String get() = words.joinToString("") { it.text }
++
++        /**
++         * 获取指定时间点应该高亮的字符索引
++         * @param currentTime 当前播放时间（毫秒）
++         * @return 高亮字符的索引，-1 表示还未开始，words.size 表示已全部唱完
++         */
++        fun getHighlightIndex(currentTime: Long): Int {
++            if (currentTime < startTime) return -1
++            if (currentTime >= endTime) return words.size
++
++            words.forEachIndexed { index, word ->
++                if (currentTime < word.endTime) {
++                    return index
++                }
++            }
++
++            return words.size
++        }
++
++        /**
++         * 获取指定时间点当前字符的进度（0.0 ~ 1.0）
++         */
++        fun getWordProgress(currentTime: Long, wordIndex: Int): Float {
++            if (wordIndex < 0 || wordIndex >= words.size) return 0f
++
++            val word = words[wordIndex]
++            if (currentTime < word.startTime) return 0f
++            if (currentTime >= word.endTime) return 1f
++
++            val elapsed = currentTime - word.startTime
++            return (elapsed.toFloat() / word.duration).coerceIn(0f, 1f)
++        }
++    }
++
++    /**
++     * YRC 歌词字符
++     */
++    data class YrcWord(
++        val text: String,         // 字符文本
++        val startTime: Long,      // 字符开始时间（毫秒）
++        val duration: Long,       // 字符持续时间（毫秒）
++    ) {
++        val endTime: Long get() = startTime + duration
++    }
++
++    /**
++     * 转换为标准 LRC 格式（仅时间戳+整行文本）
++     */
++    fun toLrc(yrcLines: List<YrcLine>): String {
++        return buildString {
++            yrcLines.forEach { line ->
++                val minutes = line.startTime / 60000
++                val seconds = (line.startTime % 60000) / 1000
++                val milliseconds = (line.startTime % 1000) / 10
++                appendLine("[%02d:%02d.%02d]%s".format(minutes, seconds, milliseconds, line.text))
++            }
++        }
++    }
++}
