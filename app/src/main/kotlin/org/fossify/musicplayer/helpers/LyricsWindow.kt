@@ -269,6 +269,8 @@ class LyricsWindow(
         val side = px("side")
         val art = px("art")
 
+        var buttonHeight = 0f
+
         binding.apply {
             val card = activityTrackAlbumCard
             if (art > 0f && card.width > 0) {
@@ -288,7 +290,6 @@ class LyricsWindow(
             }
 
             var right = holder.width - side
-            var buttonHeight = 0f
             val spacing = (position(activityTrackMore).first - position(activityTrackLike).first - activityTrackLike.width)
                 .coerceAtLeast(0f)
             listOf(activityTrackMore to "more", activityTrackLike to "like").forEach { (view, name) ->
