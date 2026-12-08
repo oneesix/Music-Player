@@ -35,6 +35,9 @@ import org.fossify.musicplayer.extensions.config
 import org.fossify.musicplayer.extensions.toTrack
 import kotlin.math.abs
 
+/** Master switch for the AMLL lyrics renderer. Off in stage 0; stage 3 turns it back on. */
+const val AMLL_LYRICS_ENABLED = false
+
 /**
  * Shows embedded lyrics with the AMLL Compose renderer inside the lyrics window.
  * The activity feeds it the player position (about every 150 ms); between samples it extrapolates per frame.
