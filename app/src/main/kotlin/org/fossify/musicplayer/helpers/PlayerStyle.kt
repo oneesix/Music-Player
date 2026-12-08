@@ -39,6 +39,7 @@ object PlayerStyle {
         BarSetting("time_current_y", R.string.pl_time_current_y, -100, 100, 0, " dp", R.string.pl_group_time),
         BarSetting("time_total_x", R.string.pl_time_total_x, -100, 100, 0, " dp", R.string.pl_group_time),
         BarSetting("time_total_y", R.string.pl_time_total_y, -100, 100, 0, " dp", R.string.pl_group_time),
+        BarSetting("mix_label_y", R.string.pl_mix_label_y, -100, 100, 0, " dp", R.string.pl_group_time),
         BarSetting("icon_like", R.string.pl_icon_like, 16, 40, 24, " dp", R.string.pl_group_icons),
         BarSetting("icon_controls", R.string.pl_icon_controls, 20, 56, 36, " dp", R.string.pl_group_icons),
         BarSetting("rows_gap", R.string.pl_rows_gap, 6, 60, 24, " dp", R.string.pl_group_icons),

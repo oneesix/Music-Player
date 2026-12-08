@@ -885,6 +885,9 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             }
             activityTrackProgressCurrent.moveBy(s["time_current_x"], s["time_current_y"])
             activityTrackProgressMax.moveBy(s["time_total_x"], s["time_total_y"])
+            // "Mixing" is always centered. It follows the time numbers (size and height), plus its own up / down setting.
+            activityTrackMixLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, s["time_size"].toFloat())
+            activityTrackMixLabel.moveBy(0, (s["time_current_y"] + s["time_total_y"]) / 2 + s["mix_label_y"])
             val showSpeed = s["show_speed"] == 1
             speedShown = showSpeed
             activityTrackMixOverlay.thickness = barThickness.toFloat()

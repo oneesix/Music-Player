@@ -371,6 +371,7 @@
     <string name="pl_time_current_y">Current time up / down</string>
     <string name="pl_time_total_x">Total time left / right</string>
     <string name="pl_time_total_y">Total time up / down</string>
+    <string name="pl_mix_label_y">Mixing text up / down</string>
     <string name="pl_bar_thickness">Bar thickness (progress and volume)</string>
     <string name="pl_left">Left</string>
     <string name="pl_center">Center</string>

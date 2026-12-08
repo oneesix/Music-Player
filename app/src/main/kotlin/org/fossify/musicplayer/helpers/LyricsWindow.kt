@@ -321,7 +321,7 @@ class LyricsWindow(
                 "u_seek" to listOf(activityTrackProgressbar, activityTrackMixOverlay),
                 "u_time" to listOf<View>(
                     activityTrackProgressCurrent, activityTrackProgressMax, activityTrackSpeed,
-                    activityTrackSpeedIcon, activityTrackSpeedClickArea
+                    activityTrackSpeedIcon, activityTrackSpeedClickArea, activityTrackMixLabel
                 ),
                 "u_controls" to listOf(activityTrackControlsRow),
                 "u_volume" to listOf(activityTrackVolumeRow),
