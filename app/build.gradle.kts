@@ -176,6 +176,7 @@ dependencies {
     implementation(libs.androidx.compose.foundation)
     implementation(libs.kyant.backdrop)
     implementation(libs.haze)
+    implementation(project(":amll-compose"))
     implementation(libs.onnxruntime.android)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
 
