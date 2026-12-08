@@ -672,6 +672,10 @@
     <string name="lya_group_layout">Layout</string>
     <string name="lya_group_engine">Engine</string>
     <string name="lya_amll">Use AMLL renderer (test)</string>
+    <string name="lya_group_word">Word by word</string>
+    <string name="lya_word">Word by word (TTML / YRC)</string>
+    <string name="lya_wglow">Word glow</string>
+    <string name="lya_wlift">Word lift</string>
     <string name="lya_size">Lyrics text size</string>
     <string name="lya_gap">Space between lines</string>
     <string name="lya_inactive">Brightness of other lines</string>

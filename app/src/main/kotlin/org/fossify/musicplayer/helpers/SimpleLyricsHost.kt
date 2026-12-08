@@ -35,6 +35,13 @@ class SimpleLyricsHost(
     private var lines: List<LrcLine> = emptyList()
     private var activeIndex = -1
     private var lastPositionMs = 0L
+    private var sampleStamp = 0L
+    private var isPlaying = false
+    private var speed = 1f
+    private var wordMode = false
+    private var glow = 0f
+    private var lift = 1f
+    private var inactivePercent = 20
     private var pendingItem: MediaItem? = null
     private var loadedId: String? = null
     private var sizeSp = BASE_SIZE_SP
@@ -67,6 +74,7 @@ class SimpleLyricsHost(
         adapter = lineAdapter
         itemAnimator = null
         clipToPadding = false
+        clipChildren = false
         overScrollMode = View.OVER_SCROLL_NEVER
         addItemDecoration(spacer)
         addOnScrollListener(object : RecyclerView.OnScrollListener() {
@@ -118,6 +126,17 @@ class SimpleLyricsHost(
         val size = BASE_SIZE_SP * value("lya_size") / 100f
         val gap = BASE_GAP_DP * value("lya_gap") / 100f
         val face = activity.appTypeface()
+        val word = value("lya_word") == 1
+        val newGlow = value("lya_wglow") / 100f
+        val newLift = value("lya_wlift") / 100f
+        val inactive = value("lya_inactive")
+        if (word != wordMode || newGlow != glow || newLift != lift || inactive != inactivePercent) {
+            wordMode = word
+            glow = newGlow
+            lift = newLift
+            inactivePercent = inactive
+            lineAdapter.notifyDataSetChanged()
+        }
         if (size != sizeSp || gap != gapDp || face != typeface) {
             sizeSp = size
             gapDp = gap
@@ -137,9 +156,26 @@ class SimpleLyricsHost(
     /** Called with the player position about every 150 ms. */
     override fun onSample(positionMs: Long) {
         lastPositionMs = positionMs
+        sampleStamp = SystemClock.uptimeMillis()
         if (!view.isShown) return
         loadIfNeeded()
         syncIndex()
+    }
+
+    override fun setPlaying(isPlaying: Boolean, playbackSpeed: Float) {
+        if (isPlaying == this.isPlaying && playbackSpeed == speed) return
+        lastPositionMs = now()
+        sampleStamp = SystemClock.uptimeMillis()
+        this.isPlaying = isPlaying
+        speed = playbackSpeed
+        lm.findViewByPosition(activeIndex)?.invalidate()
+    }
+
+    /** Position between two samples, so the word sweep moves every frame. */
+    private fun now(): Long {
+        if (!isPlaying) return lastPositionMs
+        val passed = (SystemClock.uptimeMillis() - sampleStamp).coerceAtMost(MAX_PREDICT_MS)
+        return lastPositionMs + (passed * speed).toLong()
     }
 
     /** Space (px) the top and bottom bars cover. The bottom value only grows, so a hiding bar doesn't shift the lines. */
@@ -179,6 +215,7 @@ class SimpleLyricsHost(
             needsCenter = true
         }
         if (needsCenter) centerActive()
+        if (wordMode) lm.findViewByPosition(activeIndex)?.invalidate()
     }
 
     /** Jumps (no animation) so the active line sits in the middle of the area between the bars. */
@@ -212,7 +249,7 @@ class SimpleLyricsHost(
         empty.visibility = View.GONE
         ensureBackgroundThread {
             val text = LyricsReader.readEmbedded(activity, track)
-            val parsed = if (text != null && LrcParser.looksLikeLrc(text)) LrcParser.parse(text) else emptyList()
+            val parsed = if (text != null) TimedLyrics.parse(text) else emptyList()
             activity.runOnUiThread {
                 if (loadedId == id) {
                     show(parsed)
@@ -232,15 +269,23 @@ class SimpleLyricsHost(
     }
 
     private fun colorFor(position: Int): Int =
-        if (position == activeIndex) shownPrimary else (shownText and 0x00FFFFFF) or (INACTIVE_ALPHA shl 24)
+        if (position == activeIndex) {
+            shownPrimary
+        } else {
+            withAlpha(shownText, if (wordMode) inactivePercent * 255 / 100 else INACTIVE_ALPHA)
+        }
 
-    private class LineHolder(val text: TextView) : RecyclerView.ViewHolder(text)
+    private fun withAlpha(color: Int, alpha: Int) = (color and 0x00FFFFFF) or (alpha shl 24)
+
+    private class LineHolder(val text: KaraokeTextView) : RecyclerView.ViewHolder(text)
 
     private inner class LineAdapter : RecyclerView.Adapter<LineHolder>() {
         override fun getItemCount() = lines.size
 
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): LineHolder {
-            val tv = TextView(activity).apply {
+            val tv = KaraokeTextView(activity).apply {
+                nowMs = { now() }
+                playing = { isPlaying }
                 layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 gravity = Gravity.START
             }
@@ -271,6 +316,10 @@ class SimpleLyricsHost(
                 tv.setPadding(side, vertical, side, vertical)
             }
             tv.setTextColor(colorFor(position))
+            tv.glow = glow
+            tv.lift = lift
+            val words = if (wordMode && position == activeIndex) lines[position].words else emptyList()
+            tv.setKaraoke(words, shownPrimary, withAlpha(shownPrimary, DIM_ALPHA))
         }
     }
 
@@ -280,6 +329,8 @@ class SimpleLyricsHost(
         const val SIDE_DP = 28
         const val INACTIVE_ALPHA = 0x73
         const val FOLLOW_RESUME_MS = 3000L
+        const val DIM_ALPHA = 0x1F
+        const val MAX_PREDICT_MS = 600L
         const val PAYLOAD_COLOR = "color"
     }
 }

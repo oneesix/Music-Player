@@ -1,7 +1,7 @@
 package org.fossify.musicplayer.helpers
 
 /** One timed lyric line. [timeMs] is when the line starts, already corrected by the [offset] tag. */
-data class LrcLine(val timeMs: Long, val text: String)
+data class LrcLine(val timeMs: Long, val text: String, val words: List<WordSpan> = emptyList())
 
 /**
  * Plain LRC reader (stage 1): pure Kotlin, no Android classes, nothing is drawn.
