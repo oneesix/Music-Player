@@ -1,0 +1,430 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/KaraokeTextView.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/KaraokeTextView.kt
+new file mode 100644
+index 0000000..53dbc51
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/KaraokeTextView.kt
+@@ -0,0 +1,211 @@
++package org.fossify.musicplayer.helpers
++
++import android.annotation.SuppressLint
++import android.content.Context
++import android.graphics.Canvas
++import android.graphics.LinearGradient
++import android.graphics.Matrix
++import android.graphics.Shader
++import android.text.Layout
++import android.text.TextPaint
++import android.view.animation.PathInterpolator
++import android.widget.TextView
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.pow
++import kotlin.math.sin
++import kotlin.math.sqrt
++
++/** One timed word: character range [start, end) in the line text and its time in ms. */
++data class WordSpan(val start: Int, val end: Int, val from: Long, val to: Long)
++
++/**
++ * A lyric line that can draw itself word by word: soft sweep, word lift and per-letter emphasis
++ * (formulas ported from AMLL). Without words it draws like a normal TextView. Left-to-right text only.
++ */
++@SuppressLint("AppCompatCustomView")
++class KaraokeTextView(context: Context) : TextView(context) {
++    var nowMs: () -> Long = { 0L }
++    var playing: () -> Boolean = { false }
++
++    /** 1 = AMLL strength, 0 = off. */
++    var glow = 0f
++    var lift = 1f
++    private var words: List<WordSpan> = emptyList()
++    private var sung = 0
++    private var dim = 0
++
++    private class Segment(val word: WordSpan, val line: Int, val start: Int, val end: Int, val from: Float, val to: Float) {
++        var left = 0f
++        var width = 0f
++    }
++
++    private var segments: List<Segment> = emptyList()
++    private var builtFor: Layout? = null
++    private val ink = TextPaint()
++    private var gradient: Shader? = null
++    private val matrix2 = Matrix()
++    private val rise = PathInterpolator(0f, 0f, 0.58f, 1f)
++    private val swell = PathInterpolator(0.2f, 0.4f, 0.58f, 1f)
++    private val settle = PathInterpolator(0.3f, 0f, 0.58f, 1f)
++
++    fun setKaraoke(spans: List<WordSpan>, sungColor: Int, dimColor: Int) {
++        if (sungColor != sung || dimColor != dim) gradient = null
++        words = spans
++        sung = sungColor
++        dim = dimColor
++        builtFor = null
++        invalidate()
++    }
++
++    private fun build(layout: Layout) {
++        val result = ArrayList<Segment>()
++        words.forEach { word ->
++            if (word.start < 0 || word.end > layout.text.length || word.start >= word.end) return@forEach
++            val first = layout.getLineForOffset(word.start)
++            val last = layout.getLineForOffset(word.end - 1)
++            val count = (word.end - word.start).toFloat()
++            val duration = (word.to - word.from).toFloat()
++            for (line in first..last) {
++                val start = max(word.start, layout.getLineStart(line))
++                val end = min(word.end, layout.getLineEnd(line))
++                if (start >= end) continue
++                // A word broken over two rows shares its time by character count.
++                val segment = Segment(
++                    word, line, start, end,
++                    word.from + duration * (start - word.start) / count,
++                    word.from + duration * (end - word.start) / count
++                )
++                segment.left = layout.getPrimaryHorizontal(start)
++                segment.width = paint.measureText(layout.text, start, end)
++                result.add(segment)
++            }
++        }
++        segments = result
++        builtFor = layout
++    }
++
++    override fun onDraw(canvas: Canvas) {
++        val textLayout = layout
++        if (words.isEmpty() || textLayout == null) {
++            super.onDraw(canvas)
++            return
++        }
++        if (builtFor !== textLayout) build(textLayout)
++        val now = nowMs()
++        val fade = textSize * 0.6f
++        var sweep = -2f * fade
++        segments.forEachIndexed { index, s ->
++            var distance = s.width
++            if (index == 0) distance += 1.5f * fade
++            if (index == segments.lastIndex) distance += 0.5f * fade
++            sweep += distance * fraction(now, s.from, s.to - s.from)
++        }
++        ink.set(paint)
++        canvas.save()
++        canvas.translate(totalPaddingLeft.toFloat(), totalPaddingTop.toFloat())
++        var before = 0f
++        segments.forEach { s ->
++            drawSegment(canvas, textLayout, s, now, sweep - before, fade)
++            before += s.width
++        }
++        canvas.restore()
++        if (playing()) postInvalidateOnAnimation()
++    }
++
++    private fun drawSegment(canvas: Canvas, textLayout: Layout, s: Segment, now: Long, edge: Float, fade: Float) {
++        val word = s.word
++        val duration = (word.to - word.from).toFloat()
++        val baseline = textLayout.getLineBaseline(s.line).toFloat()
++        val up = -0.05f * textSize * lift * rise.getInterpolation(fraction(now, word.from.toFloat(), max(1000f, duration)))
++        val text = textLayout.text
++        val length = word.end - word.start
++        if (duration < 1000f || length !in 2..7) {
++            applyFill(s.left, edge, s.width, fade)
++            canvas.drawText(text, s.start, s.end, s.left, baseline + up, ink)
++            return
++        }
++        var i = s.start
++        while (i < s.end) {
++            val next = i + Character.charCount(Character.codePointAt(text, i))
++            val x = textLayout.getPrimaryHorizontal(i)
++            val width = paint.measureText(text, i, next)
++            drawEmphasized(canvas, text, i, next, x, width, baseline + up, word, i - word.start, now, s.left + edge, fade)
++            i = next
++        }
++    }
++
++    private fun drawEmphasized(
++        canvas: Canvas, text: CharSequence, start: Int, end: Int, x: Float, width: Float, y: Float,
++        word: WordSpan, index: Int, now: Long, boundary: Float, fade: Float
++    ) {
++        val count = word.end - word.start
++        var duration = max(1000f, (word.to - word.from).toFloat())
++        var amount = duration / 2000f
++        amount = (if (amount > 1f) sqrt(amount) else amount.pow(3)) * 0.6f
++        var blur = duration / 3000f
++        blur = (if (blur > 1f) sqrt(blur) else blur.pow(3)) * 0.5f
++        if (word === words.last()) {
++            amount *= 1.6f
++            blur *= 1.5f
++            duration *= 1.2f
++        }
++        amount = min(1.2f, amount)
++        blur = min(0.8f, blur)
++        val delay = word.from + duration / 2.5f / count * index
++        val p = (now - delay) / duration
++        val g = when {
++            p <= 0f || p >= 1f -> 0f
++            p < 0.5f -> swell.getInterpolation(p / 0.5f)
++            else -> 1f - settle.getInterpolation((p - 0.5f) / 0.5f)
++        }
++        val floating = sin(fraction(now, delay - 400f, duration * 1.4f) * Math.PI.toFloat()) * 0.05f
++        val dx = -g * 0.03f * amount * (count / 2f - index) * textSize
++        val dy = -(g * 0.025f * amount + floating) * textSize * lift
++        val scale = 1f + g * 0.1f * amount
++
++        canvas.save()
++        canvas.scale(scale, scale, x + width / 2f, y - textSize * 0.35f)
++        canvas.translate(dx, dy)
++        val sungPart = ((boundary + fade - x) / max(1f, width)).coerceIn(0f, 1f)
++        val strength = min(1f, g * blur * glow) * (0.12f + 0.88f * sungPart)
++        if (strength > 0.02f) {
++            // A shadow color that isn't opaque keeps its own alpha, so the glyph pass stays invisible.
++            ink.shader = null
++            ink.color = withAlpha(sung, 1)
++            val radius = min(0.3f, blur * 0.3f) * textSize * max(1f, glow)
++            ink.setShadowLayer(max(1f, radius), 0f, 0f, withAlpha(sung, (strength * 254).toInt()))
++            canvas.drawText(text, start, end, x, y, ink)
++            ink.clearShadowLayer()
++        }
++        applyFill(x, boundary - x, width, fade)
++        canvas.drawText(text, start, end, x, y, ink)
++        canvas.restore()
++    }
++
++    /** Colors the ink for text at [left] whose sung part ends [edge] px to the right of it. */
++    private fun applyFill(left: Float, edge: Float, width: Float, fade: Float) {
++        ink.shader = null
++        when {
++            edge >= width -> ink.color = sung
++            edge + fade <= 0f -> ink.color = dim
++            else -> {
++                val shader = gradient ?: LinearGradient(0f, 0f, 1f, 0f, sung, dim, Shader.TileMode.CLAMP).also { gradient = it }
++                matrix2.setScale(fade, 1f)
++                matrix2.postTranslate(left + edge, 0f)
++                shader.setLocalMatrix(matrix2)
++                ink.color = -0x1000000
++                ink.shader = shader
++            }
++        }
++    }
++
++    private fun fraction(now: Long, from: Float, duration: Float): Float =
++        if (duration <= 0f) {
++            if (now >= from) 1f else 0f
++        } else {
++            ((now - from) / duration).coerceIn(0f, 1f)
++        }
++
++    private fun withAlpha(color: Int, alpha: Int) = (color and 0x00FFFFFF) or (alpha.coerceIn(0, 254) shl 24)
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/LrcParser.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/LrcParser.kt
+index f041328..af4a49f 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/LrcParser.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/LrcParser.kt
+@@ -1,7 +1,7 @@
+ package org.fossify.musicplayer.helpers
+ 
+ /** One timed lyric line. [timeMs] is when the line starts, already corrected by the [offset] tag. */
+-data class LrcLine(val timeMs: Long, val text: String)
++data class LrcLine(val timeMs: Long, val text: String, val words: List<WordSpan> = emptyList())
+ 
+ /**
+  * Plain LRC reader (stage 1): pure Kotlin, no Android classes, nothing is drawn.
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/LyricsAnimStyle.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/LyricsAnimStyle.kt
+index 27e5dad..4fe6a2f 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/LyricsAnimStyle.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/LyricsAnimStyle.kt
+@@ -6,6 +6,9 @@ import org.fossify.musicplayer.R
+ object LyricsAnimStyle {
+     val settings = listOf(
+         BarSetting("lya_amll", R.string.lya_amll, 0, 1, 0, "onoff", R.string.lya_group_engine),
++        BarSetting("lya_word", R.string.lya_word, 0, 1, 0, "onoff", R.string.lya_group_word),
++        BarSetting("lya_wglow", R.string.lya_wglow, 0, 300, 0, "%", R.string.lya_group_word),
++        BarSetting("lya_wlift", R.string.lya_wlift, 0, 300, 100, "%", R.string.lya_group_word),
+         BarSetting("lya_size", R.string.lya_size, 60, 160, 100, "%", R.string.lya_group_text),
+         BarSetting("lya_gap", R.string.lya_gap, 0, 300, 100, "%", R.string.lya_group_text),
+         BarSetting("lya_inactive", R.string.lya_inactive, 5, 100, 20, "%", R.string.lya_group_text),
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/SimpleLyricsHost.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/SimpleLyricsHost.kt
+index 64e06a5..0e30ad4 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/SimpleLyricsHost.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/SimpleLyricsHost.kt
+@@ -35,6 +35,13 @@ class SimpleLyricsHost(
+     private var lines: List<LrcLine> = emptyList()
+     private var activeIndex = -1
+     private var lastPositionMs = 0L
++    private var sampleStamp = 0L
++    private var isPlaying = false
++    private var speed = 1f
++    private var wordMode = false
++    private var glow = 0f
++    private var lift = 1f
++    private var inactivePercent = 20
+     private var pendingItem: MediaItem? = null
+     private var loadedId: String? = null
+     private var sizeSp = BASE_SIZE_SP
+@@ -67,6 +74,7 @@ class SimpleLyricsHost(
+         adapter = lineAdapter
+         itemAnimator = null
+         clipToPadding = false
++        clipChildren = false
+         overScrollMode = View.OVER_SCROLL_NEVER
+         addItemDecoration(spacer)
+         addOnScrollListener(object : RecyclerView.OnScrollListener() {
+@@ -118,6 +126,17 @@ class SimpleLyricsHost(
+         val size = BASE_SIZE_SP * value("lya_size") / 100f
+         val gap = BASE_GAP_DP * value("lya_gap") / 100f
+         val face = activity.appTypeface()
++        val word = value("lya_word") == 1
++        val newGlow = value("lya_wglow") / 100f
++        val newLift = value("lya_wlift") / 100f
++        val inactive = value("lya_inactive")
++        if (word != wordMode || newGlow != glow || newLift != lift || inactive != inactivePercent) {
++            wordMode = word
++            glow = newGlow
++            lift = newLift
++            inactivePercent = inactive
++            lineAdapter.notifyDataSetChanged()
++        }
+         if (size != sizeSp || gap != gapDp || face != typeface) {
+             sizeSp = size
+             gapDp = gap
+@@ -137,11 +156,28 @@ class SimpleLyricsHost(
+     /** Called with the player position about every 150 ms. */
+     override fun onSample(positionMs: Long) {
+         lastPositionMs = positionMs
++        sampleStamp = SystemClock.uptimeMillis()
+         if (!view.isShown) return
+         loadIfNeeded()
+         syncIndex()
+     }
+ 
++    override fun setPlaying(isPlaying: Boolean, playbackSpeed: Float) {
++        if (isPlaying == this.isPlaying && playbackSpeed == speed) return
++        lastPositionMs = now()
++        sampleStamp = SystemClock.uptimeMillis()
++        this.isPlaying = isPlaying
++        speed = playbackSpeed
++        lm.findViewByPosition(activeIndex)?.invalidate()
++    }
++
++    /** Position between two samples, so the word sweep moves every frame. */
++    private fun now(): Long {
++        if (!isPlaying) return lastPositionMs
++        val passed = (SystemClock.uptimeMillis() - sampleStamp).coerceAtMost(MAX_PREDICT_MS)
++        return lastPositionMs + (passed * speed).toLong()
++    }
++
+     /** Space (px) the top and bottom bars cover. The bottom value only grows, so a hiding bar doesn't shift the lines. */
+     override fun setSafeArea(top: Int, bottom: Int) {
+         val newBottom = max(bottom, padBottom)
+@@ -179,6 +215,7 @@ class SimpleLyricsHost(
+             needsCenter = true
+         }
+         if (needsCenter) centerActive()
++        if (wordMode) lm.findViewByPosition(activeIndex)?.invalidate()
+     }
+ 
+     /** Jumps (no animation) so the active line sits in the middle of the area between the bars. */
+@@ -212,7 +249,7 @@ class SimpleLyricsHost(
+         empty.visibility = View.GONE
+         ensureBackgroundThread {
+             val text = LyricsReader.readEmbedded(activity, track)
+-            val parsed = if (text != null && LrcParser.looksLikeLrc(text)) LrcParser.parse(text) else emptyList()
++            val parsed = if (text != null) TimedLyrics.parse(text) else emptyList()
+             activity.runOnUiThread {
+                 if (loadedId == id) {
+                     show(parsed)
+@@ -232,15 +269,23 @@ class SimpleLyricsHost(
+     }
+ 
+     private fun colorFor(position: Int): Int =
+-        if (position == activeIndex) shownPrimary else (shownText and 0x00FFFFFF) or (INACTIVE_ALPHA shl 24)
++        if (position == activeIndex) {
++            shownPrimary
++        } else {
++            withAlpha(shownText, if (wordMode) inactivePercent * 255 / 100 else INACTIVE_ALPHA)
++        }
++
++    private fun withAlpha(color: Int, alpha: Int) = (color and 0x00FFFFFF) or (alpha shl 24)
+ 
+-    private class LineHolder(val text: TextView) : RecyclerView.ViewHolder(text)
++    private class LineHolder(val text: KaraokeTextView) : RecyclerView.ViewHolder(text)
+ 
+     private inner class LineAdapter : RecyclerView.Adapter<LineHolder>() {
+         override fun getItemCount() = lines.size
+ 
+         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): LineHolder {
+-            val tv = TextView(activity).apply {
++            val tv = KaraokeTextView(activity).apply {
++                nowMs = { now() }
++                playing = { isPlaying }
+                 layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                 gravity = Gravity.START
+             }
+@@ -271,6 +316,10 @@ class SimpleLyricsHost(
+                 tv.setPadding(side, vertical, side, vertical)
+             }
+             tv.setTextColor(colorFor(position))
++            tv.glow = glow
++            tv.lift = lift
++            val words = if (wordMode && position == activeIndex) lines[position].words else emptyList()
++            tv.setKaraoke(words, shownPrimary, withAlpha(shownPrimary, DIM_ALPHA))
+         }
+     }
+ 
+@@ -280,6 +329,8 @@ class SimpleLyricsHost(
+         const val SIDE_DP = 28
+         const val INACTIVE_ALPHA = 0x73
+         const val FOLLOW_RESUME_MS = 3000L
++        const val DIM_ALPHA = 0x1F
++        const val MAX_PREDICT_MS = 600L
+         const val PAYLOAD_COLOR = "color"
+     }
+ }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/TimedLyrics.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/TimedLyrics.kt
+new file mode 100644
+index 0000000..7e9fda0
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/TimedLyrics.kt
+@@ -0,0 +1,28 @@
++package org.fossify.musicplayer.helpers
++
++/** LRC goes through [LrcParser]; TTML and YRC reuse the AMLL parsers and keep their word times. */
++object TimedLyrics {
++    fun parse(text: String): List<LrcLine> {
++        if (LrcParser.looksLikeLrc(text)) return LrcParser.parse(text)
++        val document = LyricsReader.toDocument(text) ?: return emptyList()
++        // Backing vocals are left out for now: only one line can be active.
++        return document.lines.filter { !it.isBackground }.mapNotNull { line ->
++            val builder = StringBuilder()
++            val spans = ArrayList<WordSpan>()
++            line.words.forEach { word ->
++                val start = builder.length
++                builder.append(word.text)
++                val lead = word.text.length - word.text.trimStart().length
++                val trimmed = word.text.trim()
++                if (trimmed.isNotEmpty()) {
++                    spans.add(WordSpan(start + lead, start + lead + trimmed.length, word.startTimeMs, word.endTimeMs))
++                }
++            }
++            val shown = if (builder.isEmpty()) line.mainText else builder.toString()
++            if (shown.isBlank()) return@mapNotNull null
++            // One word for a whole line means the source has no real word timing.
++            val timed = if (line.words.size > 1) spans else emptyList()
++            LrcLine(spans.firstOrNull()?.from ?: line.startTimeMs, shown, timed)
++        }.sortedBy { it.timeMs }
++    }
++}
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 88da079..9bc13fb 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -671,6 +671,10 @@
+     <string name="lya_group_layout">Layout</string>
+     <string name="lya_group_engine">Engine</string>
+     <string name="lya_amll">Use AMLL renderer (test)</string>
++    <string name="lya_group_word">Word by word</string>
++    <string name="lya_word">Word by word (TTML / YRC)</string>
++    <string name="lya_wglow">Word glow</string>
++    <string name="lya_wlift">Word lift</string>
+     <string name="lya_size">Lyrics text size</string>
+     <string name="lya_gap">Space between lines</string>
+     <string name="lya_inactive">Brightness of other lines</string>
