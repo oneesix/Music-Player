@@ -1,0 +1,18 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+index d97c2de..6d5eec6 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+@@ -940,8 +940,11 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+             // bottom pills: lyrics + queue and shuffle + repeat
+             applyPills(s, textColor)
+             (activityTrackBottomRow.layoutParams as ViewGroup.MarginLayoutParams).bottomMargin = dp(s["pad_bottom"])
+-            activityTrackBottomRow.setRowMargins(gap, side + dp(s["pad_bottom_sides"]))
+-            activityTrackBottomRow.moveBy(s["bottom_x"], s["bottom_y"])
++            // Moving down is done with a top margin, not a translation: a view moved outside its parent gets no touches.
++            // Moving up stays inside the column, so it can still be a translation.
++            val bottomY = s["bottom_y"]
++            activityTrackBottomRow.setRowMargins(gap + dp(max(bottomY, 0)), side + dp(s["pad_bottom_sides"]))
++            activityTrackBottomRow.moveBy(s["bottom_x"], min(bottomY, 0))
+         }
+ 
+         applyCustomIcons(textColor)
