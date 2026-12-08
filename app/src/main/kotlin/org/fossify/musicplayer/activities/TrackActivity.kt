@@ -551,6 +551,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     }
 
     private fun setupTrackInfo(item: MediaItem?) {
+        lyricsWindow.resume()
         val track = item?.toTrack() ?: return
         currentMediaIdForAutomix = item?.mediaId
 
@@ -611,7 +612,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                 startActivity(Intent(applicationContext, QueueActivity::class.java))
             }
             activityTrackLike.setOnClickListener { toggleLike() }
-            activityTrackLyricsToggle.setOnClickListener { showLyricsWindow() }
+            activityTrackLyricsToggle.setOnClickListener { lyricsWindow.toggle() }
             activityTrackMore.setOnClickListener { showMoreMenu(it) }
         }
         setupVolume()
@@ -778,6 +779,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     }
 
     private fun applyPlayerStyle() {
+        lyricsWindow.suspend()
         val s = PlayerStyle.values(this)
         val textColor = playerText()
         val side = dp(s["side_padding"])
@@ -940,6 +942,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         }
 
         applyCustomIcons(textColor)
+        lyricsWindow.resume()
     }
 
     /** Puts the play/pause button in the controls row. With Aiku on in the player, Aiku is the play/pause button and the button is hidden. */
@@ -987,7 +990,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> binding.activityTrackAiku.lookRest()
         }
 
-        return super.dispatchTouchEvent(ev)
+        return lyricsWindow.onTouch(ev) || super.dispatchTouchEvent(ev)
     }
 
     private fun applyPills(s: PlayerValues, textColor: Int) {
@@ -1083,13 +1086,8 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         updatePlayPause(PlaybackService.isPlaying)
     }
 
-    // Placeholder lyrics window. Replace the message with real lyrics once lyrics are supported.
-    private fun showLyricsWindow() {
-        android.app.AlertDialog.Builder(this)
-            .setTitle(R.string.pl_ci_lyrics)
-            .setMessage(R.string.pl_lyrics_unavailable)
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
+    private val lyricsWindow by lazy {
+        org.fossify.musicplayer.helpers.LyricsWindow(this, binding, { playerText() }, { applyPlayerStyle() })
     }
 
     private fun setupNextTrackInfo(item: MediaItem?) {

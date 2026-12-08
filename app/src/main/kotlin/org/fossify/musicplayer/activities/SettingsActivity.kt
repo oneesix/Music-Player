@@ -260,6 +260,9 @@ class SettingsActivity : SimpleControllerActivity() {
         binding.settingsPlayerHolder.setOnClickListener {
             startActivity(Intent(this, PlayerSettingsActivity::class.java))
         }
+        binding.settingsLyricsWindowHolder.setOnClickListener {
+            startActivity(Intent(this, PlayerSettingsActivity::class.java).putExtra("lyrics_window", true))
+        }
     }
 
     private fun setupUseEnglish() = binding.apply {
