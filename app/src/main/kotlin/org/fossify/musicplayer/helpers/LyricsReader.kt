@@ -20,7 +20,12 @@ object LyricsReader {
         val temp = if (direct == null) copyToCache(context, track) else null
         val file = direct ?: temp ?: return null
         return try {
-            AudioFileIO.read(file).tag?.getFirst(FieldKey.LYRICS)?.trim()?.takeIf { it.isNotEmpty() }
+            val tag = AudioFileIO.read(file).tag ?: return null
+            // Some taggers store lyrics under other keys (same list as SPICaMusic).
+            val others = listOf("UNSYNCEDLYRICS", "USLT").asSequence().map { key -> runCatching { tag.getFirst(key) }.getOrNull() }
+            (sequenceOf(runCatching { tag.getFirst(FieldKey.LYRICS) }.getOrNull()) + others)
+                .mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }
+                .firstOrNull()
         } catch (e: Exception) {
             null
         } finally {
