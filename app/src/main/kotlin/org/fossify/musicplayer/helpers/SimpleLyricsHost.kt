@@ -11,8 +11,10 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.activity.ComponentActivity
 import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import org.fossify.musicplayer.helpers.spica.SmoothClock
 import org.fossify.commons.helpers.ensureBackgroundThread
 import org.fossify.musicplayer.R
 import org.fossify.musicplayer.extensions.config
@@ -29,13 +31,15 @@ class SimpleLyricsHost(
     private val activity: ComponentActivity,
     private val textColor: () -> Int,
     private val primaryColor: () -> Int,
-    private val onSeek: (Long) -> Unit
+    private val onSeek: (Long) -> Unit,
+    private val livePlayer: () -> Player? = { null }
 ) : LyricsHost {
+    private val clock = SmoothClock()
+    private val nextLine = Runnable { syncIndex() }
     private val density = activity.resources.displayMetrics.density
     private var lines: List<LrcLine> = emptyList()
     private var activeIndex = -1
     private var lastPositionMs = 0L
-    private var sampleStamp = 0L
     private var isPlaying = false
     private var speed = 1f
     private var wordMode = false
@@ -156,26 +160,32 @@ class SimpleLyricsHost(
     /** Called with the player position about every 150 ms. */
     override fun onSample(positionMs: Long) {
         lastPositionMs = positionMs
-        sampleStamp = SystemClock.uptimeMillis()
         if (!view.isShown) return
         loadIfNeeded()
         syncIndex()
     }
 
     override fun setPlaying(isPlaying: Boolean, playbackSpeed: Float) {
-        if (isPlaying == this.isPlaying && playbackSpeed == speed) return
-        lastPositionMs = now()
-        sampleStamp = SystemClock.uptimeMillis()
         this.isPlaying = isPlaying
         speed = playbackSpeed
         lm.findViewByPosition(activeIndex)?.invalidate()
     }
 
-    /** Position between two samples, so the word sweep moves every frame. */
+    private fun running() = livePlayer()?.isPlaying ?: isPlaying
+
+    /** Read every frame by the word sweep: the live player position, smoothed. */
     private fun now(): Long {
-        if (!isPlaying) return lastPositionMs
-        val passed = (SystemClock.uptimeMillis() - sampleStamp).coerceAtMost(MAX_PREDICT_MS)
-        return lastPositionMs + (passed * speed).toLong()
+        val sample = livePlayer()?.currentPosition ?: lastPositionMs
+        return clock.time(sample, running(), speed)
+    }
+
+    /** Switches lines on time instead of waiting for the next 150 ms sample. */
+    private fun scheduleNextLine(position: Long) {
+        list.removeCallbacks(nextLine)
+        val next = lines.getOrNull(activeIndex + 1) ?: return
+        if (!running()) return
+        val wait = ((next.timeMs - position) / speed).toLong()
+        if (wait in 0..NEXT_LINE_WINDOW_MS) list.postDelayed(nextLine, wait + 8)
     }
 
     /** Space (px) the top and bottom bars cover. The bottom value only grows, so a hiding bar doesn't shift the lines. */
@@ -206,7 +216,10 @@ class SimpleLyricsHost(
             shownPrimary = primary
             lineAdapter.notifyItemRangeChanged(0, lines.size, PAYLOAD_COLOR)
         }
-        val index = LrcParser.indexAt(lines, lastPositionMs)
+        val position = now()
+        var index = LrcParser.indexAt(lines, position)
+        // The smoothed clock may step back a few ms: don't flicker to the previous line.
+        if (index == activeIndex - 1 && lines[activeIndex].timeMs - position < BACK_TOLERANCE_MS) index = activeIndex
         if (index != activeIndex) {
             val old = activeIndex
             activeIndex = index
@@ -216,6 +229,7 @@ class SimpleLyricsHost(
         }
         if (needsCenter) centerActive()
         if (wordMode) lm.findViewByPosition(activeIndex)?.invalidate()
+        scheduleNextLine(position)
     }
 
     /** Jumps (no animation) so the active line sits in the middle of the area between the bars. */
@@ -261,7 +275,7 @@ class SimpleLyricsHost(
 
     private fun show(parsed: List<LrcLine>) {
         lines = parsed
-        activeIndex = LrcParser.indexAt(parsed, lastPositionMs)
+        activeIndex = LrcParser.indexAt(parsed, now())
         lineAdapter.notifyDataSetChanged()
         list.invalidateItemDecorations()
         needsCenter = true
@@ -285,7 +299,7 @@ class SimpleLyricsHost(
         override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): LineHolder {
             val tv = KaraokeTextView(activity).apply {
                 nowMs = { now() }
-                playing = { isPlaying }
+                playing = { running() }
                 layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 gravity = Gravity.START
             }
@@ -330,7 +344,8 @@ class SimpleLyricsHost(
         const val INACTIVE_ALPHA = 0x73
         const val FOLLOW_RESUME_MS = 3000L
         const val DIM_ALPHA = 0x1F
-        const val MAX_PREDICT_MS = 600L
+        const val NEXT_LINE_WINDOW_MS = 250L
+        const val BACK_TOLERANCE_MS = 150L
         const val PAYLOAD_COLOR = "color"
     }
 }

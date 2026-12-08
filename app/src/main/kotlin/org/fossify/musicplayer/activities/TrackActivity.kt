@@ -1100,6 +1100,9 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private val lyricsHost: org.fossify.musicplayer.helpers.LyricsHost
         get() = currentLyricsHost ?: createLyricsHost().also { currentLyricsHost = it }
 
+    // Kept so the lyrics can read the position synchronously every frame.
+    private var lyricsPlayer: androidx.media3.session.MediaController? = null
+
     private fun wantsAmll() = config.getPlayerValue("lya_amll", 0) == 1
 
     private fun createLyricsHost(): org.fossify.musicplayer.helpers.LyricsHost {
@@ -1107,7 +1110,9 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         return if (wantsAmll()) {
             org.fossify.musicplayer.helpers.AmllLyricsHost(this, { playerText() }, { playerPrimary() }, seek)
         } else {
-            org.fossify.musicplayer.helpers.SimpleLyricsHost(this, { playerText() }, { playerPrimary() }, seek)
+            org.fossify.musicplayer.helpers.SimpleLyricsHost(this, { playerText() }, { playerPrimary() }, seek) {
+                lyricsPlayer?.takeIf { it.isConnected }
+            }
         }
     }
 
@@ -1425,6 +1430,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     private fun updatePlayerState() {
         withPlayer {
+            lyricsPlayer = this
             val isPlaying = isReallyPlaying
             if (isPlaying) {
                 scheduleProgressUpdate()
