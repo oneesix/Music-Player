@@ -19,6 +19,7 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.ViewCompat
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.WindowInsetsCompat
+import org.fossify.commons.extensions.getProperBackgroundColor
 import org.fossify.musicplayer.R
 import org.fossify.musicplayer.databinding.ActivityTrackBinding
 import org.fossify.musicplayer.extensions.config
@@ -129,7 +130,7 @@ class LyricsWindow(
         container.removeAllViews()
         val wanted = hazeWanted()
         if (wanted) {
-            val host = ComposeView(activity).apply { setContent { LyricsHazeContent(hazeModel, shown) } }
+            val host = ComposeView(activity).apply { setContent { LyricsHazeContent(hazeModel, shown, { binding.root.background }, activity.getProperBackgroundColor()) } }
             container.addView(host, FrameLayout.LayoutParams(-1, -1))
             hazeHost = host
         } else {
