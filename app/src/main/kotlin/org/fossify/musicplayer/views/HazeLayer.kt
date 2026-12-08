@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import dev.chrisbanes.haze.HazeEffectScope
 import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
@@ -120,6 +121,19 @@ fun HazeTopEffect(model: HazeModel, hazeState: HazeState) {
                 .height(with(density) { heightPx.toDp() })
                 .hazeEffect(hazeState) { applyHaze(style, heightPx) }
         )
+    }
+}
+
+/** The lyrics view as the source of the haze blur, with the haze at its top and bottom edge. */
+@Composable
+fun LyricsHazeContent(model: HazeModel, content: View) {
+    val hazeState = rememberHazeState()
+    Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().hazeSource(hazeState)) {
+            AndroidView(factory = { content }, modifier = Modifier.fillMaxSize())
+        }
+        HazeBottomEffect(model, hazeState)
+        HazeTopEffect(model, hazeState)
     }
 }
 

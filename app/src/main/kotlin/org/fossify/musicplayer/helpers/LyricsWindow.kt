@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.graphics.Outline
+import android.os.Build
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -16,10 +17,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.view.ViewCompat
+import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.WindowInsetsCompat
 import org.fossify.musicplayer.R
 import org.fossify.musicplayer.databinding.ActivityTrackBinding
 import org.fossify.musicplayer.extensions.config
+import org.fossify.musicplayer.views.HazeModel
+import org.fossify.musicplayer.views.LyricsHazeContent
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
@@ -42,6 +46,12 @@ class LyricsWindow(
     private var hideAnimator: ValueAnimator? = null
     private var content: LyricsFadeLayout? = null
     private var lyricsView: View? = null
+
+    // With haze on, the lyrics view sits inside a Compose host so the app's Haze blur can read it.
+    private val hazeModel = HazeModel()
+    private var shownView: View? = null
+    private var hazeHost: ComposeView? = null
+    private var hazeHosted = false
 
     /** Called with the space (px) the top and bottom bars cover, so lyrics can be padded to match. */
     var onSafeArea: ((top: Int, bottom: Int) -> Unit)? = null
@@ -93,8 +103,7 @@ class LyricsWindow(
     /** Puts your own lyrics view in the window. Pass null to show "No lyrics". */
     fun setLyricsView(view: View?) {
         lyricsView = view
-        val container = content ?: return
-        container.removeAllViews()
+        if (content == null) return
         val shown = view ?: TextView(activity).apply {
             setText(R.string.lyw_none)
             textSize = 18f
@@ -102,9 +111,31 @@ class LyricsWindow(
             setTextColor(textColor())
         }
         lyricsView = shown.takeIf { view != null }
-        (shown.parent as? ViewGroup)?.removeView(shown)
-        container.addView(shown, FrameLayout.LayoutParams(-1, -1))
+        shownView = shown
+        placeLyrics()
         resume()
+    }
+
+    private fun hazeWanted() =
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && (value("top_haze") == 1 || value("bottom_haze") == 1)
+
+    /** Puts the lyrics view in the window: straight in it, or inside the Haze host when haze is on. */
+    private fun placeLyrics() {
+        val container = content ?: return
+        val shown = shownView ?: return
+        hazeHost?.disposeComposition()
+        hazeHost = null
+        (shown.parent as? ViewGroup)?.removeView(shown)
+        container.removeAllViews()
+        val wanted = hazeWanted()
+        if (wanted) {
+            val host = ComposeView(activity).apply { setContent { LyricsHazeContent(hazeModel, shown) } }
+            container.addView(host, FrameLayout.LayoutParams(-1, -1))
+            hazeHost = host
+        } else {
+            container.addView(shown, FrameLayout.LayoutParams(-1, -1))
+        }
+        hazeHosted = wanted
     }
 
     private fun close() {
@@ -297,6 +328,7 @@ class LyricsWindow(
     private fun apply() {
         val holder = binding.activityTrackHolder
         if (holder.width == 0 || progress == 0f && !opened) return
+        if (hazeWanted() != hazeHosted) placeLyrics()
 
         val location = IntArray(2)
         holder.getLocationInWindow(location)
@@ -387,18 +419,44 @@ class LyricsWindow(
         val topEnd = headerBottom + px("top_pos")
         val bottomStart = seekTop - 16 * density - px("bottom_pos")
         container.alpha = progress.coerceIn(0f, 1f)
+        // An edge that uses the app's Haze blur has no fade of its own.
+        val hazeTop = hazeHosted && value("top_haze") == 1
+        val hazeBottom = hazeHosted && value("bottom_haze") == 1
         container.setEdges(
-            edge("top", topEnd, value("top_strength") / 100f),
-            edge("bottom", bottomStart, value("bottom_strength") / 100f * (1f - hidden))
+            edge("top", topEnd, value("top_strength") / 100f, hazeTop),
+            edge("bottom", bottomStart, value("bottom_strength") / 100f * (1f - hidden), hazeBottom)
         )
+        updateHaze(container, hazeTop, hazeBottom, topEnd, bottomStart)
         onSafeArea?.invoke(
             headerBottom.toInt(),
             max(0f, (container.height - seekTop + 16 * density) * (1f - hidden)).toInt()
         )
     }
 
+    /** The haze comes from the app's Haze settings. Only its position and blur radius are set here. */
+    private fun updateHaze(container: View, top: Boolean, bottom: Boolean, topEnd: Float, bottomStart: Float) {
+        val visible = 1f - hidden
+        hazeModel.topStyle = if (top) {
+            HazeBottomStyle.fromTop(activity).copy(enabled = true, blurDp = value("top_blur").toFloat())
+        } else {
+            null
+        }
+        hazeModel.topHeightPx = if (top) max(0f, topEnd) else 0f
+        hazeModel.style = if (bottom && visible > 0f) {
+            val style = HazeBottomStyle.from(activity)
+            style.copy(enabled = true, blurDp = value("bottom_blur") * visible, tint = style.tint * visible)
+        } else {
+            null
+        }
+        hazeModel.heightPx = if (bottom) max(0f, container.height - bottomStart) else 0f
+    }
+
     // For the bottom bar the soft edge ends where the bar starts.
-    private fun edge(bar: String, end: Float, strength: Float) = LyricsFadeLayout.Edge(
-        end, px("${bar}_fade"), strength, value("${bar}_haze") == 1, max(1f, px("${bar}_blur"))
+    private fun edge(bar: String, end: Float, strength: Float, composeHaze: Boolean) = LyricsFadeLayout.Edge(
+        end,
+        px("${bar}_fade"),
+        if (composeHaze) 0f else strength,
+        !composeHaze && value("${bar}_haze") == 1,
+        max(1f, px("${bar}_blur"))
     )
 }

@@ -660,10 +660,10 @@
     <string name="lyw_group_anim">Animation</string>
     <string name="lyw_window">Lyrics window</string>
     <string name="lyw_haze">Use haze blur instead of fade</string>
-    <string name="lyw_blur">Haze blur amount (Android 12+)</string>
+    <string name="lyw_blur">Haze blur radius (Android 12+)</string>
     <string name="lyw_strength">Fade strength</string>
-    <string name="lyw_top_pos">Fade position (higher = lower down)</string>
-    <string name="lyw_bottom_pos">Fade position (higher = higher up)</string>
+    <string name="lyw_top_pos">Fade or haze position (higher = lower down)</string>
+    <string name="lyw_bottom_pos">Fade or haze position (higher = higher up)</string>
     <string name="lyw_fade">Fade length (soft edge)</string>
     <string name="lyw_none">No lyrics</string>
     <string name="lya_title">Lyrics animation</string>

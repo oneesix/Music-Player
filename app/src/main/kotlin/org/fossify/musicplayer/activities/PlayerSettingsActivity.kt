@@ -3,6 +3,7 @@ package org.fossify.musicplayer.activities
 import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContracts
 import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.SeekBar
@@ -28,6 +29,7 @@ class PlayerSettingsActivity : SimpleControllerActivity() {
 
     private val binding by viewBinding(ActivityPlayerSettingsBinding::inflate)
     private var pendingIconId: String? = null
+    private val rowViews = HashMap<String, View>()
     private val isLyricsWindow get() = intent.getBooleanExtra("lyrics_window", false)
     private val isLyricsAnim get() = intent.getBooleanExtra("lyrics_anim", false)
 
@@ -71,6 +73,7 @@ class PlayerSettingsActivity : SimpleControllerActivity() {
     private fun buildRows() {
         val holder = binding.playerSettingsHolder
         holder.removeAllViews()
+        rowViews.clear()
 
         var lastGroup = 0
         val settings = when {
@@ -96,6 +99,7 @@ class PlayerSettingsActivity : SimpleControllerActivity() {
                     val value = progress + setting.min
                     config.setPlayerValue(setting.key, value)
                     row.barSettingValue.text = PlayerStyle.format(this@PlayerSettingsActivity, setting, value)
+                    updateLyricsRows()
                 }
 
                 override fun onStartTrackingTouch(seekBar: SeekBar?) {}
@@ -104,7 +108,9 @@ class PlayerSettingsActivity : SimpleControllerActivity() {
             })
 
             holder.addView(row.root)
+            rowViews[setting.key] = row.root
         }
+        updateLyricsRows()
 
         if (!isLyricsWindow && !isLyricsAnim) addCustomIconRows()
 
@@ -122,6 +128,17 @@ class PlayerSettingsActivity : SimpleControllerActivity() {
         holder.addView(reset)
 
         updateTextColors(holder)
+    }
+
+    /** In the lyrics window, haze on leaves only the position and the blur radius. The fade rows are hidden, not deleted. */
+    private fun updateLyricsRows() {
+        if (!isLyricsWindow) return
+        listOf("top", "bottom").forEach { bar ->
+            val haze = config.getPlayerValue("lyw_${bar}_haze", 0) == 1
+            rowViews["lyw_${bar}_blur"]?.visibility = if (haze) View.VISIBLE else View.GONE
+            rowViews["lyw_${bar}_strength"]?.visibility = if (haze) View.GONE else View.VISIBLE
+            rowViews["lyw_${bar}_fade"]?.visibility = if (haze) View.GONE else View.VISIBLE
+        }
     }
 
     private fun addCustomIconRows() {
