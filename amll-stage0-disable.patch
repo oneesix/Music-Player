@@ -1,0 +1,72 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+index cfd064e..a3ab2e8 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+@@ -511,7 +511,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+     override fun onResume() {
+         super.onResume()
+         updateTextColors(binding.activityTrackHolder)
+-        lyricsHost.refreshSettings()
++        lyricsHost?.refreshSettings()
+         binding.activityTrackTitle.setTextColor(playerText())
+         binding.activityTrackArtist.applySecondText(playerText(), 0.8f)
+         refreshColorfulX()
+@@ -554,7 +554,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+     private fun setupTrackInfo(item: MediaItem?) {
+         lyricsWindow.resume()
+         val track = item?.toTrack() ?: return
+-        lyricsHost.setTrack(item)
++        lyricsHost?.setTrack(item)
+         currentMediaIdForAutomix = item?.mediaId
+ 
+         setupTopArt(track)
+@@ -1088,13 +1088,15 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+         updatePlayPause(PlaybackService.isPlaying)
+     }
+ 
+-    private val lyricsHost by lazy {
++    // Stage 0: the AMLL renderer is switched off (see AMLL_LYRICS_ENABLED) so nothing is created or drawn.
++    private val lyricsHost: org.fossify.musicplayer.helpers.AmllLyricsHost? by lazy {
++        if (!org.fossify.musicplayer.helpers.AMLL_LYRICS_ENABLED) return@lazy null
+         org.fossify.musicplayer.helpers.AmllLyricsHost(this, { playerText() }) { ms -> withPlayer { seekTo(ms) } }
+     }
+ 
+     private val lyricsWindow by lazy {
+         org.fossify.musicplayer.helpers.LyricsWindow(this, binding, { playerText() }, { applyPlayerStyle() })
+-            .also { it.setLyricsView(lyricsHost.view) }
++            .also { it.setLyricsView(lyricsHost?.view) }
+     }
+ 
+     private fun setupNextTrackInfo(item: MediaItem?) {
+@@ -1403,7 +1405,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+                 cancelProgressUpdate()
+             }
+ 
+-            lyricsHost.setPlaying(isPlaying, config.playbackSpeed)
++            lyricsHost?.setPlaying(isPlaying, config.playbackSpeed)
+             updateProgress(currentPosition)
+             updatePlayPause(isPlaying)
+             setupShuffleButton(shuffleModeEnabled)
+@@ -1427,7 +1429,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+     }
+ 
+     private fun updateProgress(currentPosition: Long) {
+-        lyricsHost.onSample(currentPosition)
++        lyricsHost?.onSample(currentPosition)
+         syncVolume()
+         if (isSeekTouching) return
+         val seconds = currentPosition.milliseconds.inWholeSeconds.toInt()
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/AmllLyricsHost.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AmllLyricsHost.kt
+index c3697f0..b6bbbe6 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/AmllLyricsHost.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/AmllLyricsHost.kt
+@@ -35,6 +35,9 @@ import org.fossify.musicplayer.extensions.config
+ import org.fossify.musicplayer.extensions.toTrack
+ import kotlin.math.abs
+ 
++/** Master switch for the AMLL lyrics renderer. Off in stage 0; stage 3 turns it back on. */
++const val AMLL_LYRICS_ENABLED = false
++
+ /**
+  * Shows embedded lyrics with the AMLL Compose renderer inside the lyrics window.
+  * The activity feeds it the player position (about every 150 ms); between samples it extrapolates per frame.
