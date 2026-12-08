@@ -665,4 +665,17 @@
     <string name="lyw_bottom_pos">Fade position (higher = higher up)</string>
     <string name="lyw_fade">Fade length (soft edge)</string>
     <string name="lyw_none">No lyrics</string>
+    <string name="lya_title">Lyrics animation</string>
+    <string name="lya_group_text">Text</string>
+    <string name="lya_group_anim">Animation</string>
+    <string name="lya_group_layout">Layout</string>
+    <string name="lya_size">Lyrics text size</string>
+    <string name="lya_gap">Space between lines</string>
+    <string name="lya_inactive">Brightness of other lines</string>
+    <string name="lya_bg_opacity">Brightness of backing vocals</string>
+    <string name="lya_blur">Blur of other lines (0 = off)</string>
+    <string name="lya_spring">Spring animation</string>
+    <string name="lya_scroll">Animated scrolling</string>
+    <string name="lya_speed">Animation speed</string>
+    <string name="lya_postbg">Backing vocals always below</string>
 </resources>

@@ -29,6 +29,7 @@ class PlayerSettingsActivity : SimpleControllerActivity() {
     private val binding by viewBinding(ActivityPlayerSettingsBinding::inflate)
     private var pendingIconId: String? = null
     private val isLyricsWindow get() = intent.getBooleanExtra("lyrics_window", false)
+    private val isLyricsAnim get() = intent.getBooleanExtra("lyrics_anim", false)
 
     private val pickIcon = registerForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val id = pendingIconId
@@ -49,6 +50,8 @@ class PlayerSettingsActivity : SimpleControllerActivity() {
         setupMaterialScrollListener(binding.playerSettingsScrollview, binding.playerSettingsAppbar)
         if (isLyricsWindow) {
             binding.playerSettingsToolbar.title = getString(R.string.lyw_window)
+        } else if (isLyricsAnim) {
+            binding.playerSettingsToolbar.title = getString(R.string.lya_title)
         }
         buildRows()
     }
@@ -70,7 +73,11 @@ class PlayerSettingsActivity : SimpleControllerActivity() {
         holder.removeAllViews()
 
         var lastGroup = 0
-        val settings = if (isLyricsWindow) org.fossify.musicplayer.helpers.LyricsWindowStyle.settings else PlayerStyle.settings
+        val settings = when {
+            isLyricsWindow -> org.fossify.musicplayer.helpers.LyricsWindowStyle.settings
+            isLyricsAnim -> org.fossify.musicplayer.helpers.LyricsAnimStyle.settings
+            else -> PlayerStyle.settings
+        }
         settings.forEach { setting ->
             if (setting.group != lastGroup) {
                 lastGroup = setting.group
@@ -99,12 +106,12 @@ class PlayerSettingsActivity : SimpleControllerActivity() {
             holder.addView(row.root)
         }
 
-        if (!isLyricsWindow) addCustomIconRows()
+        if (!isLyricsWindow && !isLyricsAnim) addCustomIconRows()
 
         val reset = Button(this).apply {
             setText(R.string.pl_reset_default)
             setOnClickListener {
-                if (isLyricsWindow) {
+                if (isLyricsWindow || isLyricsAnim) {
                     settings.forEach { config.setPlayerValue(it.key, it.def) }
                 } else {
                     config.resetPlayerValues()

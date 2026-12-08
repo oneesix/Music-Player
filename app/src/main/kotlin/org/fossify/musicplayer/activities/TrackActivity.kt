@@ -511,6 +511,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     override fun onResume() {
         super.onResume()
         updateTextColors(binding.activityTrackHolder)
+        lyricsHost.refreshSettings()
         binding.activityTrackTitle.setTextColor(playerText())
         binding.activityTrackArtist.applySecondText(playerText(), 0.8f)
         refreshColorfulX()
@@ -553,6 +554,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private fun setupTrackInfo(item: MediaItem?) {
         lyricsWindow.resume()
         val track = item?.toTrack() ?: return
+        lyricsHost.setTrack(item)
         currentMediaIdForAutomix = item?.mediaId
 
         setupTopArt(track)
@@ -1086,8 +1088,13 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         updatePlayPause(PlaybackService.isPlaying)
     }
 
+    private val lyricsHost by lazy {
+        org.fossify.musicplayer.helpers.AmllLyricsHost(this, { playerText() }) { ms -> withPlayer { seekTo(ms) } }
+    }
+
     private val lyricsWindow by lazy {
         org.fossify.musicplayer.helpers.LyricsWindow(this, binding, { playerText() }, { applyPlayerStyle() })
+            .also { it.setLyricsView(lyricsHost.view) }
     }
 
     private fun setupNextTrackInfo(item: MediaItem?) {
@@ -1396,6 +1403,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                 cancelProgressUpdate()
             }
 
+            lyricsHost.setPlaying(isPlaying, config.playbackSpeed)
             updateProgress(currentPosition)
             updatePlayPause(isPlaying)
             setupShuffleButton(shuffleModeEnabled)
@@ -1419,6 +1427,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     }
 
     private fun updateProgress(currentPosition: Long) {
+        lyricsHost.onSample(currentPosition)
         syncVolume()
         if (isSeekTouching) return
         val seconds = currentPosition.milliseconds.inWholeSeconds.toInt()
