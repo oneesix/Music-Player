@@ -1,0 +1,285 @@
+package org.fossify.musicplayer.helpers
+
+import android.graphics.Rect
+import android.graphics.Typeface
+import android.os.SystemClock
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.TextView
+import androidx.activity.ComponentActivity
+import androidx.media3.common.MediaItem
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
+import org.fossify.commons.helpers.ensureBackgroundThread
+import org.fossify.musicplayer.R
+import org.fossify.musicplayer.extensions.config
+import org.fossify.musicplayer.extensions.toTrack
+import kotlin.math.max
+
+/**
+ * Stage 2 lyrics view: a plain RecyclerView of LRC lines, no Compose and no animation.
+ * The active line uses the primary color, the others the text color at reduced opacity.
+ * Uses the app font and the existing "Lyrics text size" and "Space between lines" settings.
+ * The activity feeds it the player position; the view only does work when the active line changes.
+ */
+class SimpleLyricsHost(
+    private val activity: ComponentActivity,
+    private val textColor: () -> Int,
+    private val primaryColor: () -> Int,
+    private val onSeek: (Long) -> Unit
+) {
+    private val density = activity.resources.displayMetrics.density
+    private var lines: List<LrcLine> = emptyList()
+    private var activeIndex = -1
+    private var lastPositionMs = 0L
+    private var pendingItem: MediaItem? = null
+    private var loadedId: String? = null
+    private var sizeSp = BASE_SIZE_SP
+    private var gapDp = BASE_GAP_DP
+    private var typeface: Typeface = Typeface.DEFAULT_BOLD
+    private var shownText = 0
+    private var shownPrimary = 0
+    private var followPausedUntil = 0L
+    private var userScrolling = false
+    private var needsCenter = false
+    private var padTop = 0
+    private var padBottom = 0
+
+    private val lm = LinearLayoutManager(activity)
+    private val lineAdapter = LineAdapter()
+
+    // Lets the first and last line reach the middle of the visible area.
+    private val spacer = object : RecyclerView.ItemDecoration() {
+        override fun getItemOffsets(outRect: Rect, view: View, parent: RecyclerView, state: RecyclerView.State) {
+            val pos = parent.getChildAdapterPosition(view)
+            val half = ((parent.height - parent.paddingTop - parent.paddingBottom) / 2 - sizeSp * density)
+                .toInt().coerceAtLeast(0)
+            if (pos == 0) outRect.top = half
+            if (pos == state.itemCount - 1) outRect.bottom = half
+        }
+    }
+
+    private val list = RecyclerView(activity).apply {
+        layoutManager = lm
+        adapter = lineAdapter
+        itemAnimator = null
+        clipToPadding = false
+        overScrollMode = View.OVER_SCROLL_NEVER
+        addItemDecoration(spacer)
+        addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_DRAGGING) {
+                    userScrolling = true
+                    followPausedUntil = Long.MAX_VALUE
+                } else if (newState == RecyclerView.SCROLL_STATE_IDLE && userScrolling) {
+                    userScrolling = false
+                    followPausedUntil = SystemClock.uptimeMillis() + FOLLOW_RESUME_MS
+                }
+            }
+        })
+        addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (bottom - top != oldBottom - oldTop) {
+                padBottom = 0
+                needsCenter = true
+                post { centerActive() }
+            }
+        }
+    }
+
+    private val empty = TextView(activity).apply {
+        setText(R.string.lyw_none)
+        textSize = 18f
+        gravity = Gravity.CENTER
+        visibility = View.GONE
+    }
+
+    val view: FrameLayout = FrameLayout(activity).apply {
+        addView(list, FrameLayout.LayoutParams(-1, -1))
+        addView(empty, FrameLayout.LayoutParams(-1, -1))
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {
+                loadIfNeeded()
+                syncIndex()
+            }
+
+            override fun onViewDetachedFromWindow(v: View) {}
+        })
+    }
+
+    init {
+        refreshSettings()
+    }
+
+    /** Re-reads the size and gap settings and the app font. Call from onResume. */
+    fun refreshSettings() {
+        val size = BASE_SIZE_SP * value("lya_size") / 100f
+        val gap = BASE_GAP_DP * value("lya_gap") / 100f
+        val face = activity.appTypeface()
+        if (size != sizeSp || gap != gapDp || face != typeface) {
+            sizeSp = size
+            gapDp = gap
+            typeface = face
+            lineAdapter.notifyDataSetChanged()
+            list.invalidateItemDecorations()
+            needsCenter = true
+            list.post { centerActive() }
+        }
+    }
+
+    fun setTrack(item: MediaItem?) {
+        pendingItem = item
+        loadIfNeeded()
+    }
+
+    /** Called with the player position about every 150 ms. */
+    fun onSample(positionMs: Long) {
+        lastPositionMs = positionMs
+        if (!view.isShown) return
+        loadIfNeeded()
+        syncIndex()
+    }
+
+    /** Space (px) the top and bottom bars cover. The bottom value only grows, so a hiding bar doesn't shift the lines. */
+    fun setSafeArea(top: Int, bottom: Int) {
+        val newBottom = max(bottom, padBottom)
+        if (top == padTop && newBottom == padBottom) return
+        padTop = top
+        padBottom = newBottom
+        list.setPadding(0, padTop, 0, padBottom)
+        list.invalidateItemDecorations()
+        needsCenter = true
+        list.post { centerActive() }
+    }
+
+    private fun value(key: String): Int {
+        val setting = LyricsAnimStyle.settings.first { it.key == key }
+        return activity.config.getPlayerValue(setting.key, setting.def)
+    }
+
+    private fun syncIndex() {
+        if (!view.isShown) return
+        val text = textColor()
+        val primary = primaryColor()
+        empty.setTextColor(text)
+        if (lines.isEmpty()) return
+        if (text != shownText || primary != shownPrimary) {
+            shownText = text
+            shownPrimary = primary
+            lineAdapter.notifyItemRangeChanged(0, lines.size, PAYLOAD_COLOR)
+        }
+        val index = LrcParser.indexAt(lines, lastPositionMs)
+        if (index != activeIndex) {
+            val old = activeIndex
+            activeIndex = index
+            if (old >= 0) lineAdapter.notifyItemChanged(old, PAYLOAD_COLOR)
+            if (index >= 0) lineAdapter.notifyItemChanged(index, PAYLOAD_COLOR)
+            needsCenter = true
+        }
+        if (needsCenter) centerActive()
+    }
+
+    /** Jumps (no animation) so the active line sits in the middle of the area between the bars. */
+    private fun centerActive() {
+        if (!needsCenter || lines.isEmpty() || list.height == 0 || !view.isShown) return
+        if (SystemClock.uptimeMillis() < followPausedUntil) return
+        val index = max(activeIndex, 0)
+        val center = list.paddingTop + (list.height - list.paddingTop - list.paddingBottom) / 2
+        val child = lm.findViewByPosition(index)
+        needsCenter = false
+        if (child != null) {
+            val dy = child.top + child.height / 2 - center
+            if (dy != 0) list.scrollBy(0, dy)
+        } else {
+            lm.scrollToPositionWithOffset(index, center - list.paddingTop)
+            list.post {
+                lm.findViewByPosition(index)?.let { list.scrollBy(0, it.top + it.height / 2 - center) }
+            }
+        }
+    }
+
+    // Reading tags can copy a whole file, so lyrics are only loaded once the lyrics window is showing.
+    private fun loadIfNeeded() {
+        if (!view.isShown) return
+        val item = pendingItem
+        val id = item?.mediaId.orEmpty()
+        if (item == null || id == loadedId) return
+        val track = item.toTrack() ?: return
+        loadedId = id
+        show(emptyList())
+        empty.visibility = View.GONE
+        ensureBackgroundThread {
+            val text = LyricsReader.readEmbedded(activity, track)
+            val parsed = if (text != null && LrcParser.looksLikeLrc(text)) LrcParser.parse(text) else emptyList()
+            activity.runOnUiThread {
+                if (loadedId == id) {
+                    show(parsed)
+                    empty.visibility = if (parsed.isEmpty()) View.VISIBLE else View.GONE
+                }
+            }
+        }
+    }
+
+    private fun show(parsed: List<LrcLine>) {
+        lines = parsed
+        activeIndex = LrcParser.indexAt(parsed, lastPositionMs)
+        lineAdapter.notifyDataSetChanged()
+        list.invalidateItemDecorations()
+        needsCenter = true
+        list.post { centerActive() }
+    }
+
+    private fun colorFor(position: Int): Int =
+        if (position == activeIndex) shownPrimary else (shownText and 0x00FFFFFF) or (INACTIVE_ALPHA shl 24)
+
+    private class LineHolder(val text: TextView) : RecyclerView.ViewHolder(text)
+
+    private inner class LineAdapter : RecyclerView.Adapter<LineHolder>() {
+        override fun getItemCount() = lines.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): LineHolder {
+            val tv = TextView(activity).apply {
+                layoutParams = RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                gravity = Gravity.START
+            }
+            val holder = LineHolder(tv)
+            tv.setOnClickListener {
+                val pos = holder.layoutPosition
+                if (pos in lines.indices) {
+                    followPausedUntil = 0L
+                    onSeek(lines[pos].timeMs)
+                }
+            }
+            return holder
+        }
+
+        override fun onBindViewHolder(holder: LineHolder, position: Int) = bind(holder, position, true)
+
+        override fun onBindViewHolder(holder: LineHolder, position: Int, payloads: MutableList<Any>) =
+            bind(holder, position, payloads.isEmpty())
+
+        private fun bind(holder: LineHolder, position: Int, full: Boolean) {
+            val tv = holder.text
+            if (full) {
+                tv.text = lines[position].text
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp)
+                tv.setTypeface(typeface, Typeface.BOLD)
+                val side = (SIDE_DP * density).toInt()
+                val vertical = (gapDp / 2f * density).toInt()
+                tv.setPadding(side, vertical, side, vertical)
+            }
+            tv.setTextColor(colorFor(position))
+        }
+    }
+
+    private companion object {
+        const val BASE_SIZE_SP = 26f
+        const val BASE_GAP_DP = 12f
+        const val SIDE_DP = 28
+        const val INACTIVE_ALPHA = 0x73
+        const val FOLLOW_RESUME_MS = 3000L
+        const val PAYLOAD_COLOR = "color"
+    }
+}

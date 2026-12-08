@@ -511,7 +511,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     override fun onResume() {
         super.onResume()
         updateTextColors(binding.activityTrackHolder)
-        lyricsHost?.refreshSettings()
+        lyricsHost.refreshSettings()
         binding.activityTrackTitle.setTextColor(playerText())
         binding.activityTrackArtist.applySecondText(playerText(), 0.8f)
         refreshColorfulX()
@@ -554,7 +554,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     private fun setupTrackInfo(item: MediaItem?) {
         lyricsWindow.resume()
         val track = item?.toTrack() ?: return
-        lyricsHost?.setTrack(item)
+        lyricsHost.setTrack(item)
         currentMediaIdForAutomix = item?.mediaId
 
         setupTopArt(track)
@@ -1088,15 +1088,19 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         updatePlayPause(PlaybackService.isPlaying)
     }
 
-    // Stage 0: the AMLL renderer is switched off (see AMLL_LYRICS_ENABLED) so nothing is created or drawn.
-    private val lyricsHost: org.fossify.musicplayer.helpers.AmllLyricsHost? by lazy {
-        if (!org.fossify.musicplayer.helpers.AMLL_LYRICS_ENABLED) return@lazy null
-        org.fossify.musicplayer.helpers.AmllLyricsHost(this, { playerText() }) { ms -> withPlayer { seekTo(ms) } }
+    // Stage 2: plain RecyclerView lyrics. The AMLL renderer stays switched off (see AMLL_LYRICS_ENABLED).
+    private val lyricsHost by lazy {
+        org.fossify.musicplayer.helpers.SimpleLyricsHost(this, { playerText() }, { playerPrimary() }) { ms ->
+            withPlayer { seekTo(ms) }
+        }
     }
 
     private val lyricsWindow by lazy {
         org.fossify.musicplayer.helpers.LyricsWindow(this, binding, { playerText() }, { applyPlayerStyle() })
-            .also { it.setLyricsView(lyricsHost?.view) }
+            .also {
+                it.setLyricsView(lyricsHost.view)
+                it.onSafeArea = { top, bottom -> lyricsHost.setSafeArea(top, bottom) }
+            }
     }
 
     private fun setupNextTrackInfo(item: MediaItem?) {
@@ -1405,7 +1409,6 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                 cancelProgressUpdate()
             }
 
-            lyricsHost?.setPlaying(isPlaying, config.playbackSpeed)
             updateProgress(currentPosition)
             updatePlayPause(isPlaying)
             setupShuffleButton(shuffleModeEnabled)
@@ -1429,7 +1432,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
     }
 
     private fun updateProgress(currentPosition: Long) {
-        lyricsHost?.onSample(currentPosition)
+        lyricsHost.onSample(currentPosition)
         syncVolume()
         if (isSeekTouching) return
         val seconds = currentPosition.milliseconds.inWholeSeconds.toInt()
