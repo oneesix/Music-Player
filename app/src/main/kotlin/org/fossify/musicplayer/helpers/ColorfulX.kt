@@ -31,7 +31,17 @@ class CxSettings(
     val scale: Float,
     val frameLimit: Int,
     val repeat: Boolean,
-    val freeze: Boolean
+    val freeze: Boolean,
+    /** Blend sharpness from the original (distance power). 4 is the original value. */
+    val power: Float = 4f,
+    /** 0 = random targets, 1 = rounded rectangle path. */
+    val motion: Int = 0,
+    val inset: Float = 0.1f,
+    val radius: Float = 0.18f,
+    /** 1 = clockwise, -1 = counter-clockwise. */
+    val direction: Int = 1,
+    val move: Float = 0.25f,
+    val response: Float = 0.5f
 ) {
     companion object {
         fun from(config: Config) = CxSettings(
@@ -42,7 +52,14 @@ class CxSettings(
             scale = config.getCx("scale", 1f),
             frameLimit = config.cxFrameLimit,
             repeat = config.cxRepeat,
-            freeze = config.cxFreeze
+            freeze = config.cxFreeze,
+            power = config.getCx("power", 4f),
+            motion = config.cxMotion,
+            inset = config.getCx("inset", 0.1f),
+            radius = config.getCx("radius", 0.18f),
+            direction = config.cxDirection,
+            move = config.getCx("move", 0.25f),
+            response = config.getCx("response", 0.5f)
         )
     }
 }

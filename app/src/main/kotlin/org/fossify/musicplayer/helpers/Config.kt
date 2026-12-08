@@ -349,8 +349,16 @@ class Config(context: Context) : BaseConfig(context) {
         set(value) = prefs.edit().putString("cx_preset", value).apply()
 
     var cxRepeat: Boolean
-        get() = prefs.getBoolean("cx_repeat", false)
+        get() = prefs.getBoolean("cx_repeat", true)
         set(value) = prefs.edit().putBoolean("cx_repeat", value).apply()
+
+    var cxMotion: Int
+        get() = prefs.getInt("cx_motion", 0).coerceIn(0, 1)
+        set(value) = prefs.edit().putInt("cx_motion", value).apply()
+
+    var cxDirection: Int
+        get() = if (prefs.getInt("cx_direction", 1) < 0) -1 else 1
+        set(value) = prefs.edit().putInt("cx_direction", value).apply()
 
     var cxColorCount: Int
         get() = prefs.getInt("cx_color_count", 3).coerceIn(3, 4)

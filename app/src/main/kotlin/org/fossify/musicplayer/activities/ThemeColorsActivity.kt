@@ -193,6 +193,42 @@ class ThemeColorsActivity : SimpleControllerActivity() {
         addSlider(getString(R.string.tc_cx_transition), 0f, 10f, 0.1f, cfg.getCx("transition", 3.5f), "%.1f") { cfg.setCx("transition", it) }
         addSlider(getString(R.string.tc_cx_scale), 0.001f, 2f, 0.001f, cfg.getCx("scale", 1f), "%.3f") { cfg.setCx("scale", it) }
 
+        addSlider(getString(R.string.tc_cx_power), 1f, 8f, 0.1f, cfg.getCx("power", 4f), "%.1f") { cfg.setCx("power", it) }
+        addClickRow(
+            getString(R.string.tc_cx_motion),
+            getString(if (cfg.cxMotion == 1) R.string.tc_cx_motion_rect else R.string.tc_cx_motion_random),
+            null
+        ) {
+            val items = arrayListOf(
+                RadioItem(0, getString(R.string.tc_cx_motion_random)),
+                RadioItem(1, getString(R.string.tc_cx_motion_rect))
+            )
+            RadioGroupDialog(this, items, cfg.cxMotion) {
+                cfg.cxMotion = it as Int
+                build()
+            }
+        }
+        if (cfg.cxMotion == 1) {
+            addSlider(getString(R.string.tc_cx_inset), -0.3f, 0.45f, 0.01f, cfg.getCx("inset", 0.1f), "%.2f") { cfg.setCx("inset", it) }
+            addSlider(getString(R.string.tc_cx_corner), 0f, 0.5f, 0.01f, cfg.getCx("radius", 0.18f), "%.2f") { cfg.setCx("radius", it) }
+            addClickRow(
+                getString(R.string.tc_cx_direction),
+                getString(if (cfg.cxDirection < 0) R.string.tc_cx_dir_ccw else R.string.tc_cx_dir_cw),
+                null
+            ) {
+                val items = arrayListOf(
+                    RadioItem(0, getString(R.string.tc_cx_dir_cw)),
+                    RadioItem(1, getString(R.string.tc_cx_dir_ccw))
+                )
+                RadioGroupDialog(this, items, if (cfg.cxDirection < 0) 1 else 0) {
+                    cfg.cxDirection = if ((it as Int) == 1) -1 else 1
+                    build()
+                }
+            }
+            addSlider(getString(R.string.tc_cx_move), 0f, 1f, 0.01f, cfg.getCx("move", 0.25f), "%.2f") { cfg.setCx("move", it) }
+            addSlider(getString(R.string.tc_cx_response), 0f, 2f, 0.01f, cfg.getCx("response", 0.5f), "%.2f") { cfg.setCx("response", it) }
+        }
+
         val limits = intArrayOf(0, 15, 30, 60, 120)
         addClickRow(
             getString(R.string.tc_cx_frame),

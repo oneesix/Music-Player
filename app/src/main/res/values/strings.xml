@@ -440,6 +440,17 @@
     <string name="tc_cx_noise">Noise</string>
     <string name="tc_cx_transition">Transition</string>
     <string name="tc_cx_scale">Render scale</string>
+    <string name="tc_cx_power">Blend power</string>
+    <string name="tc_cx_motion">Motion style</string>
+    <string name="tc_cx_motion_random">Random</string>
+    <string name="tc_cx_motion_rect">Rounded rectangle</string>
+    <string name="tc_cx_inset">Path inset</string>
+    <string name="tc_cx_corner">Path corner radius</string>
+    <string name="tc_cx_direction">Path direction</string>
+    <string name="tc_cx_dir_cw">Clockwise</string>
+    <string name="tc_cx_dir_ccw">Counter-clockwise</string>
+    <string name="tc_cx_move">Movement rate</string>
+    <string name="tc_cx_response">Response rate</string>
     <string name="tc_cx_frame">Frame limit</string>
     <string name="tc_cx_unlimited">Unlimited</string>
     <string name="tc_cx_repeat">Repeat colors</string>

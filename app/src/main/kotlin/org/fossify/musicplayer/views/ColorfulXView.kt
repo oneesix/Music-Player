@@ -1,54 +1,139 @@
 package org.fossify.musicplayer.views
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.ColorFilter
+import android.graphics.Paint
 import android.graphics.PixelFormat
 import android.graphics.Rect
-import android.graphics.drawable.Drawable
-import android.graphics.Paint
-import android.graphics.RadialGradient
+import android.graphics.RectF
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
-import android.graphics.Shader
+import android.graphics.drawable.Drawable
 import android.os.Build
 import android.view.Choreographer
 import android.view.View
 import androidx.annotation.RequiresApi
-import androidx.core.graphics.ColorUtils
 import org.fossify.musicplayer.helpers.CxSettings
-import org.fossify.musicplayer.helpers.cxClose
-import org.fossify.musicplayer.helpers.cxFromLab
 import org.fossify.musicplayer.helpers.cxLab
 import java.util.Random
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
- * ColorfulX background: up to 8 color points glide around and are blended in LAB space
- * (inverse distance weights, power 4). The animation only runs between [start] and [stop].
- * Android 13+ draws it with an AGSL shader. Older versions use a simpler gradient look.
+ * ColorfulX background, ported from the original Swift library.
+ *
+ * Up to 8 color points glide around the screen. Every pixel is the blend of all points with
+ * weights 1 / (bias + distance^power), mixed in LAB space (same as the original Metal shader).
+ * Points move with the same springs as the original (angular frequency 1.5, damping 0.2) and
+ * colors change with a critically damped spring (0.5, 1.0). Two motion styles exist, as in the
+ * original: random targets, and a rounded rectangle path.
+ *
+ * Android 13+ draws with an AGSL shader. Older versions draw the same math on a small bitmap.
+ * The animation only runs between [start] and [stop].
  */
 class ColorfulXView(context: Context) : View(context) {
 
+    /** Damped spring (Ryan Juckett's closed form, as used by the original SpringInterpolation). */
+    private class Spring(val w: Double, val z: Double, start: Double = 0.0) {
+        var pos = start
+        var vel = 0.0
+        var target = start
+
+        fun jump(value: Double) {
+            pos = value
+            target = value
+            vel = 0.0
+        }
+
+        fun update(dt: Double) {
+            if (w < 1e-4 || dt <= 0.0) {
+                return
+            }
+            val x0 = pos - target
+            val v0 = vel
+            val x: Double
+            val v: Double
+            if (z < 1.0 - 1e-4) {
+                val a = z * w
+                val wd = w * sqrt(1.0 - z * z)
+                val e = exp(-a * dt)
+                val c = cos(wd * dt)
+                val s = sin(wd * dt)
+                val b = (v0 + a * x0) / wd
+                x = e * (x0 * c + b * s)
+                v = e * (v0 * c - (a * b + wd * x0) * s)
+            } else if (z <= 1.0 + 1e-4) {
+                val e = exp(-w * dt)
+                val k = v0 + w * x0
+                x = e * (x0 + k * dt)
+                v = e * (v0 - w * k * dt)
+            } else {
+                val q = w * sqrt(z * z - 1.0)
+                val r1 = -z * w - q
+                val r2 = -z * w + q
+                val e1 = exp(r1 * dt)
+                val e2 = exp(r2 * dt)
+                val c2 = (v0 - r1 * x0) / (r2 - r1)
+                val c1 = x0 - c2
+                x = c1 * e1 + c2 * e2
+                v = c1 * r1 * e1 + c2 * r2 * e2
+            }
+            pos = target + x
+            vel = v
+        }
+    }
+
     private class Speck {
-        var px = 0f
-        var py = 0f
-        var tx = 0f
-        var ty = 0f
+        var on = false
         var from = floatArrayOf(50f, 0f, 0f)
         var to = floatArrayOf(50f, 0f, 0f)
-        var k = 1f
-        var active = false
+        val prog = Spring(0.5, 1.0, 1.0)
+        val x = Spring(1.5, 0.2)
+        val y = Spring(1.5, 0.2)
+
+        /** The color on screen now, in LAB. */
+        fun lab(): FloatArray {
+            val k = prog.pos.toFloat().coerceIn(0f, 1f)
+            return floatArrayOf(
+                from[0] + (to[0] - from[0]) * k,
+                from[1] + (to[1] - from[1]) * k,
+                from[2] + (to[2] - from[2]) * k
+            )
+        }
+    }
+
+    /** One piece of the rounded rectangle path: a line or an arc. */
+    private class Seg(val len: Double, val line: Boolean, val a: Double, val b: Double, val c: Double, val d: Double, val r: Double = 0.0) {
+        fun at(t: Double, out: DoubleArray) {
+            if (line) {
+                out[0] = a + (c - a) * t
+                out[1] = b + (d - b) * t
+            } else {
+                val angle = c + (d - c) * t
+                out[0] = a + cos(angle) * r
+                out[1] = b + sin(angle) * r
+            }
+        }
     }
 
     private val random = Random()
     private val specks = Array(8) {
         Speck().apply {
-            px = random.nextFloat()
-            py = random.nextFloat()
-            tx = random.nextFloat()
-            ty = random.nextFloat()
+            val px = random.nextDouble()
+            val py = random.nextDouble()
+            x.jump(px)
+            y.jump(py)
         }
     }
 
@@ -58,13 +143,25 @@ class ColorfulXView(context: Context) : View(context) {
     private var lastNs = 0L
     private var acc = 0f
 
-    /** When above 0, the current palette change takes exactly 1 / this many seconds (set by [setPalette]). */
-    private var rateOverride = 0f
+    /** When above 0, the current palette change takes exactly this many seconds (set by [setPalette]). */
+    private var overrideSeconds = 0f
 
     /** How many seconds the last [setPalette] fades the background for (0 = no fade). */
     var lastChangeSeconds = 0f
         private set
+
+    // Rounded rectangle motion
+    private var path: List<Seg> = emptyList()
+    private var pathTotal = 1.0
+    private var pathDirty = true
+    private var distDirty = true
+    private var needsSnap = true
+    private var dist: List<Int> = emptyList()
+    private val progress = DoubleArray(8)
+    private val tmp = DoubleArray(2)
+
     private var agsl: Any? = null
+    private val soft = SoftRenderer()
 
     /** Called on every redraw request. Used when the view is drawn as a background by [ColorfulXDrawable]. */
     var frameListener: (() -> Unit)? = null
@@ -77,30 +174,36 @@ class ColorfulXView(context: Context) : View(context) {
         frameListener?.invoke()
     }
 
-    private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-
     private val frameCallback = object : Choreographer.FrameCallback {
         override fun doFrame(frameTimeNanos: Long) {
             if (!running) {
                 return
             }
-            val dt = if (lastNs == 0L) 0f else ((frameTimeNanos - lastNs) / 1e9f).coerceAtMost(0.1f)
+            val limit = settings.frameLimit
+            // Like the original: one step is never longer than one frame at the frame limit (60 if none).
+            val cap = if (limit > 0) 1.5f / limit else 1f / 60f
+            val dt = if (lastNs == 0L) 0f else ((frameTimeNanos - lastNs) / 1e9f).coerceAtMost(cap)
             lastNs = frameTimeNanos
 
-            val limit = settings.frameLimit
+            var go = true
+            var stepTime = dt
             if (limit > 0) {
                 acc += dt
                 if (acc < 1f / limit - 0.001f) {
-                    Choreographer.getInstance().postFrameCallback(this)
-                    return
+                    go = false
+                } else {
+                    stepTime = acc
+                    acc = 0f
                 }
-                step(acc)
-                acc = 0f
-            } else {
-                step(dt)
             }
-
-            invalidate()
+            if (go && !settings.freeze) {
+                // Nothing to draw when the speed is 0 and all color changes are finished.
+                val busy = settings.speed > 0f || specks.any { it.on && it.prog.pos < 1.0 }
+                if (busy) {
+                    step(min(stepTime, cap))
+                    invalidate()
+                }
+            }
             if (!settings.freeze) {
                 Choreographer.getInstance().postFrameCallback(this)
             }
@@ -108,11 +211,17 @@ class ColorfulXView(context: Context) : View(context) {
     }
 
     fun configure(newSettings: CxSettings) {
-        val repeatChanged = newSettings.repeat != settings.repeat
+        val old = settings
         settings = newSettings
-        if (repeatChanged && colors.isNotEmpty()) {
+        if (old.repeat != newSettings.repeat && colors.isNotEmpty()) {
             setPalette(colors)
         }
+        if (old.motion != newSettings.motion || old.inset != newSettings.inset || old.radius != newSettings.radius) {
+            pathDirty = true
+            distDirty = true
+            needsSnap = true
+        }
+        syncRect()
         if (running) {
             start()
         } else {
@@ -121,43 +230,50 @@ class ColorfulXView(context: Context) : View(context) {
     }
 
     /**
-     * Fades to [newColors]. With [durationSeconds] above 0 this one change takes exactly that long
-     * (Automix uses it to end together with the cover art); otherwise the user's own transition
-     * setting decides, as always.
+     * Fades to [newColors]. With [durationSeconds] above 0 this one change takes that long
+     * (Automix uses it to end together with the cover art); otherwise the user's own
+     * transition setting decides, as always.
      */
     fun setPalette(newColors: List<Int>, durationSeconds: Float = 0f) {
-        rateOverride = if (durationSeconds > 0f && !settings.freeze) 1f / durationSeconds else 0f
+        overrideSeconds = if (durationSeconds > 0f && !settings.freeze) durationSeconds else 0f
         val hadColors = colors.isNotEmpty()
         colors = newColors
         lastChangeSeconds = 0f
         if (newColors.isEmpty()) {
-            specks.forEach { it.active = false }
+            specks.forEach { it.on = false }
             invalidate()
             return
         }
         val used = if (settings.repeat) List(8) { newColors[it % newColors.size] } else newColors.take(8)
-        val animate = hadColors && (settings.transition > 0f || rateOverride > 0f) && !settings.freeze
+        val animate = hadColors && (settings.transition > 0f || overrideSeconds > 0f) && !settings.freeze
         lastChangeSeconds = when {
             !animate -> 0f
-            rateOverride > 0f -> 1f / rateOverride
-            else -> 1f / (settings.transition * 0.35f)
+            overrideSeconds > 0f -> overrideSeconds
+            else -> (FADE_SPRING_SECONDS / settings.transition).toFloat()
         }
         specks.forEachIndexed { i, sp ->
-            if (i < used.size) {
-                val target = cxLab(used[i])
-                if (sp.active && animate) {
-                    sp.from = lerp(sp.from, sp.to, sp.k)
-                    sp.k = 0f
-                } else {
-                    sp.from = target
-                    sp.k = 1f
-                }
-                sp.to = target
-                sp.active = true
-            } else {
-                sp.active = false
+            if (i >= used.size) {
+                sp.on = false
+                return@forEachIndexed
             }
+            val target = cxLab(used[i])
+            // Same color as before: nothing to fade (the original skips it too).
+            if (sp.on && sp.to.contentEquals(target)) {
+                return@forEachIndexed
+            }
+            if (sp.on && animate) {
+                sp.from = sp.lab()
+                sp.prog.pos = 0.0
+                sp.prog.vel = 0.0
+                sp.prog.target = 1.0
+            } else {
+                sp.from = target
+                sp.prog.jump(1.0)
+            }
+            sp.to = target
+            sp.on = true
         }
+        syncRect()
         invalidate()
     }
 
@@ -185,44 +301,180 @@ class ColorfulXView(context: Context) : View(context) {
         super.onDetachedFromWindow()
     }
 
-    private fun lerp(a: FloatArray, b: FloatArray, k: Float) =
-        floatArrayOf(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k)
+    // ---------------------------------------------------------------- animation
 
     private fun step(dt: Float) {
-        val move = if (settings.freeze) 0f else dt * settings.speed * 0.5f
+        val d = dt.toDouble()
+        val s = settings
+
+        // Color changes: a critically damped spring from 0 to 1. The transition setting is its speed.
+        val ts = if (overrideSeconds > 0f) SETTLE_SPRING_SECONDS / overrideSeconds else s.transition.toDouble()
         for (sp in specks) {
-            if (!sp.active) {
-                continue
-            }
-            val rate = if (rateOverride > 0f) rateOverride else settings.transition * 0.35f
-            sp.k = if (rate > 0f && !settings.freeze) min(1f, sp.k + dt * rate) else 1f
-            if (move > 0f) {
-                val f = min(1f, move * 1.2f)
-                sp.px += (sp.tx - sp.px) * f
-                sp.py += (sp.ty - sp.py) * f
-            }
-            if (cxClose(sp.px, sp.tx) || cxClose(sp.py, sp.ty)) {
-                sp.tx = random.nextFloat()
-                sp.ty = random.nextFloat()
+            if (sp.on && sp.prog.pos < 1.0) {
+                sp.prog.update(d * ts)
+                if (abs(sp.prog.pos - 1.0) < 0.002) {
+                    sp.prog.jump(1.0)
+                }
             }
         }
-        if (rateOverride > 0f && specks.none { it.active && it.k < 1f }) {
-            rateOverride = 0f
+        if (overrideSeconds > 0f && specks.none { it.on && it.prog.pos < 1.0 }) {
+            overrideSeconds = 0f
+        }
+
+        if (s.motion == 1) {
+            stepRect(d)
+        } else {
+            val move = d * s.speed * 0.5
+            for (sp in specks) {
+                if (move > 0.0) {
+                    sp.x.update(move)
+                    sp.y.update(move)
+                }
+                // Pick a new random target when close to the old one, in either direction.
+                if (abs(sp.x.pos - sp.x.target) < 0.125 || abs(sp.y.pos - sp.y.target) < 0.125) {
+                    sp.x.target = random.nextDouble()
+                    sp.y.target = random.nextDouble()
+                }
+            }
         }
     }
+
+    private fun stepRect(d: Double) {
+        val s = settings
+        syncRect()
+        val delta = d * s.speed * s.move * (if (s.direction < 0) -1.0 else 1.0)
+        if (abs(delta) > 1e-6) {
+            for (i in dist) {
+                progress[i] = wrap(progress[i] + delta)
+            }
+        }
+        val response = d * s.speed * s.response
+        for (i in specks.indices) {
+            val sp = specks[i]
+            sample(progress[i], tmp)
+            if (abs(sp.x.target - tmp[0]) > 1e-6 || abs(sp.y.target - tmp[1]) > 1e-6) {
+                sp.x.target = tmp[0]
+                sp.y.target = tmp[1]
+            }
+            if (response > 0.0) {
+                sp.x.update(response)
+                sp.y.update(response)
+            }
+        }
+    }
+
+    private fun wrap(v: Double): Double {
+        var r = v % 1.0
+        if (r < 0.0) {
+            r += 1.0
+        }
+        return r
+    }
+
+    /** Spreads the points evenly on the path when needed and puts them in place. */
+    private fun syncRect() {
+        if (settings.motion != 1) {
+            return
+        }
+        ensurePath()
+        val enabled = specks.indices.filter { specks[it].on }
+        val desired = if (enabled.isEmpty()) specks.indices.toList() else enabled
+        if (distDirty || desired != dist) {
+            dist = desired
+            val total = max(dist.size, 1)
+            dist.forEachIndexed { offset, index -> progress[index] = offset.toDouble() / total }
+            distDirty = false
+            needsSnap = true
+        }
+        if (needsSnap) {
+            for (i in specks.indices) {
+                sample(progress[i], tmp)
+                specks[i].x.jump(tmp[0])
+                specks[i].y.jump(tmp[1])
+            }
+            needsSnap = false
+        }
+    }
+
+    private fun ensurePath() {
+        if (!pathDirty) {
+            return
+        }
+        pathDirty = false
+        val inset = settings.inset.toDouble().let { if (it >= 0.0) it.coerceIn(0.0, 1.0) else it }
+        val left = inset
+        val right = 1.0 - inset
+        val top = inset
+        val bottom = 1.0 - inset
+        val width = max(right - left, 0.0)
+        val height = max(bottom - top, 0.0)
+        if (width <= 1e-6 || height <= 1e-6) {
+            path = emptyList()
+            pathTotal = 1.0
+            return
+        }
+        val radius = min(max(settings.radius.toDouble().coerceIn(0.0, 0.5), 0.0), min(width, height) / 2)
+        val segs = ArrayList<Seg>()
+        fun line(x0: Double, y0: Double, x1: Double, y1: Double) {
+            val len = hypot(x1 - x0, y1 - y0)
+            if (len > 1e-6) segs.add(Seg(len, true, x0, y0, x1, y1))
+        }
+        fun arc(cx: Double, cy: Double, a0: Double, a1: Double) {
+            val len = abs(a1 - a0) * radius
+            if (len > 1e-6) segs.add(Seg(len, false, cx, cy, a0, a1, radius))
+        }
+        if (radius <= 1e-6) {
+            line(left, top, right, top)
+            line(right, top, right, bottom)
+            line(right, bottom, left, bottom)
+            line(left, bottom, left, top)
+        } else {
+            val p = PI
+            line(left + radius, top, right - radius, top)
+            arc(right - radius, top + radius, 1.5 * p, 2 * p)
+            line(right, top + radius, right, bottom - radius)
+            arc(right - radius, bottom - radius, 0.0, 0.5 * p)
+            line(right - radius, bottom, left + radius, bottom)
+            arc(left + radius, bottom - radius, 0.5 * p, p)
+            line(left, bottom - radius, left, top + radius)
+            arc(left + radius, top + radius, p, 1.5 * p)
+        }
+        path = segs
+        pathTotal = max(segs.sumOf { it.len }, 1e-6)
+    }
+
+    private fun sample(progressValue: Double, out: DoubleArray) {
+        ensurePath()
+        if (path.isEmpty()) {
+            out[0] = 0.5
+            out[1] = 0.5
+            return
+        }
+        var remaining = wrap(progressValue) * pathTotal
+        for (seg in path) {
+            if (remaining <= seg.len) {
+                seg.at(remaining / seg.len, out)
+                return
+            }
+            remaining -= seg.len
+        }
+        path.last().at(1.0, out)
+    }
+
+    // ---------------------------------------------------------------- drawing
 
     override fun onDraw(canvas: Canvas) {
         if (width <= 0 || height <= 0) {
             return
         }
-        val active = specks.filter { it.active }
+        val active = specks.filter { it.on }
         if (active.isEmpty()) {
             return
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             drawShader(canvas, active)
         } else {
-            drawFallback(canvas, active)
+            soft.draw(canvas, width, height, active.map { floatArrayOf(it.x.pos.toFloat(), it.y.pos.toFloat()) }, active.map { it.lab() }, settings)
         }
     }
 
@@ -251,24 +503,90 @@ class ColorfulXView(context: Context) : View(context) {
         }
     }
 
-    private fun drawFallback(canvas: Canvas, active: List<Speck>) {
-        val w = width.toFloat()
-        val h = height.toFloat()
-        val now = active.map { cxFromLab(lerp(it.from, it.to, it.k)) }
-        var r = 0
-        var g = 0
-        var b = 0
-        now.forEach { r += android.graphics.Color.red(it); g += android.graphics.Color.green(it); b += android.graphics.Color.blue(it) }
-        canvas.drawColor(android.graphics.Color.rgb(r / now.size, g / now.size, b / now.size))
-        val radius = max(w, h) * 0.75f
-        active.forEachIndexed { i, sp ->
-            val color = now[i]
-            fallbackPaint.shader = RadialGradient(
-                sp.px * w, sp.py * h, radius,
-                ColorUtils.setAlphaComponent(color, 230), ColorUtils.setAlphaComponent(color, 0),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(0f, 0f, w, h, fallbackPaint)
+    /** Android 12 and older: the same blend, calculated on a small bitmap and scaled up smoothly. */
+    private class SoftRenderer {
+        private var bitmap: Bitmap? = null
+        private var pixels = IntArray(0)
+        private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+        private val dest = RectF()
+        private val gammaTable = FloatArray(GAMMA_SIZE + 1) { gam(it / GAMMA_SIZE.toFloat()) }
+        private val weights = FloatArray(8)
+
+        fun draw(canvas: Canvas, width: Int, height: Int, pts: List<FloatArray>, labs: List<FloatArray>, s: CxSettings) {
+            val gw = (width * s.scale).roundToInt().coerceIn(8, 64)
+            val gh = (gw * height / width.toFloat()).roundToInt().coerceAtLeast(8)
+            var bmp = bitmap
+            if (bmp == null || bmp.width != gw || bmp.height != gh) {
+                bmp?.recycle()
+                bmp = Bitmap.createBitmap(gw, gh, Bitmap.Config.ARGB_8888)
+                bitmap = bmp
+                pixels = IntArray(gw * gh)
+            }
+            val n = pts.size
+            val ratio = gh / gw.toFloat()
+            val bias = s.bias
+            val power = s.power
+            val square = power == 4f
+            val halfPower = power / 2f
+            for (py in 0 until gh) {
+                val uy = (py + 0.5f) / gw
+                for (px in 0 until gw) {
+                    val ux = (px + 0.5f) / gw
+                    var total = 0f
+                    for (i in 0 until n) {
+                        val dx = ux - pts[i][0]
+                        val dy = uy - pts[i][1] * ratio
+                        val d2 = dx * dx + dy * dy
+                        val dp = if (square) d2 * d2 else d2.pow(halfPower)
+                        val c = 1f / (bias + dp)
+                        weights[i] = c
+                        total += c
+                    }
+                    var l = 0f
+                    var a = 0f
+                    var b = 0f
+                    for (i in 0 until n) {
+                        val f = weights[i] / total
+                        l += labs[i][0] * f
+                        a += labs[i][1] * f
+                        b += labs[i][2] * f
+                    }
+                    pixels[py * gw + px] = labToRgb(l, a, b)
+                }
+            }
+            bmp.setPixels(pixels, 0, gw, 0, 0, gw, gh)
+            dest.set(0f, 0f, width.toFloat(), height.toFloat())
+            canvas.drawBitmap(bmp, null, dest, paint)
+        }
+
+        private fun inv(t: Float): Float {
+            val c = t * t * t
+            return if (c > 0.008856f) c else (t - 0.137931034f) / 7.787f
+        }
+
+        private fun gamma(v: Float): Float {
+            val i = (v.coerceIn(0f, 1f) * GAMMA_SIZE).roundToInt()
+            return gammaTable[i]
+        }
+
+        private fun labToRgb(l: Float, a: Float, b: Float): Int {
+            val y = (l + 16f) / 116f
+            val x = a / 500f + y
+            val z = y - b / 200f
+            val xx = 0.95047f * inv(x)
+            val yy = inv(y)
+            val zz = 1.08883f * inv(z)
+            val r = gamma(xx * 3.2406f + yy * -1.5372f + zz * -0.4986f)
+            val g = gamma(xx * -0.9689f + yy * 1.8758f + zz * 0.0415f)
+            val bl = gamma(xx * 0.0557f + yy * -0.2040f + zz * 1.0570f)
+            return (0xFF shl 24) or ((r * 255f + 0.5f).toInt() shl 16) or ((g * 255f + 0.5f).toInt() shl 8) or (bl * 255f + 0.5f).toInt()
+        }
+
+        companion object {
+            private const val GAMMA_SIZE = 4096
+
+            private fun gam(v: Float): Float =
+                if (v > 0.0031308f) 1.055f * v.toDouble().pow(0.41666667).toFloat() - 0.055f else 12.92f * v
         }
     }
 
@@ -282,16 +600,17 @@ class ColorfulXView(context: Context) : View(context) {
 
         fun update(w: Float, h: Float, active: List<Speck>, s: CxSettings) {
             active.forEachIndexed { i, sp ->
-                pts[i * 2] = sp.px
-                pts[i * 2 + 1] = sp.py
-                val k = sp.k
-                cols[i * 3] = sp.from[0] + (sp.to[0] - sp.from[0]) * k
-                cols[i * 3 + 1] = sp.from[1] + (sp.to[1] - sp.from[1]) * k
-                cols[i * 3 + 2] = sp.from[2] + (sp.to[2] - sp.from[2]) * k
+                pts[i * 2] = sp.x.pos.toFloat()
+                pts[i * 2 + 1] = sp.y.pos.toFloat()
+                val lab = sp.lab()
+                cols[i * 3] = lab[0]
+                cols[i * 3 + 1] = lab[1]
+                cols[i * 3 + 2] = lab[2]
             }
             shader.setFloatUniform("res", w, h)
             shader.setIntUniform("n", active.size)
             shader.setFloatUniform("bias", s.bias)
+            shader.setFloatUniform("power", s.power)
             shader.setFloatUniform("noise", s.noise)
             shader.setFloatUniform("pts", pts)
             shader.setFloatUniform("cols", cols)
@@ -302,6 +621,7 @@ class ColorfulXView(context: Context) : View(context) {
 uniform float2 res;
 uniform int n;
 uniform float bias;
+uniform float power;
 uniform float noise;
 uniform float2 pts[8];
 uniform float3 cols[8];
@@ -329,26 +649,32 @@ float3 labToRgb(float3 l) {
         gam(q.x * 0.0557 + q.y * -0.2040 + q.z * 1.0570));
 }
 half4 main(float2 fc) {
-    float2 nz = h23(float3(fc / float2(res.x, res.x), 0.0));
-    float2 uv = (fc + float2(sin(nz.x * 6.2831853), sin(nz.y * 6.2831853)) * noise) / float2(res.x, res.x);
+    // Pixel index like the Metal grid id (AGSL gives the pixel center).
+    float2 px = fc - 0.5;
+    float2 nz = h23(float3(px / float2(res.x, res.x), 0.0));
+    float2 uv = (px + float2(sin(nz.x * 6.2831853), sin(nz.y * 6.2831853)) * noise) / float2(res.x, res.x);
     float tot = 0.0;
+    float3 sum = float3(0.0);
     for (int i = 0; i < 8; i++) {
         if (i < n) {
             float2 q = uv - pts[i] * float2(1.0, res.y / res.x);
-            tot += 1.0 / (bias + pow(length(q), 4.0));
+            float c = 1.0 / (bias + pow(length(q), power));
+            tot += c;
+            sum += cols[i] * c;
         }
     }
-    float3 col = float3(0.0);
-    for (int i = 0; i < 8; i++) {
-        if (i < n) {
-            float2 q = uv - pts[i] * float2(1.0, res.y / res.x);
-            col += cols[i] * ((1.0 / (bias + pow(length(q), 4.0))) / tot);
-        }
-    }
-    return half4(half3(clamp(labToRgb(col), 0.0, 1.0)), 1.0);
+    return half4(half3(clamp(labToRgb(sum / tot), 0.0, 1.0)), 1.0);
 }
 """
         }
+    }
+
+    private companion object {
+        /** Spring time a color change needs to get within 0.2% of the end (critically damped, w = 0.5). */
+        const val SETTLE_SPRING_SECONDS = 16.9
+
+        /** Spring time to get within 5%: the text colors fade over this long. */
+        const val FADE_SPRING_SECONDS = 9.5
     }
 }
 
