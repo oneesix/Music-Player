@@ -34,9 +34,35 @@ import kotlin.math.abs
 class SmoothClock {
     private var smoothMs = 0.0
     private var lastNanos = 0L
+    private var pendingMs = -1L
+    private var pendingUntilNanos = 0L
 
-    fun time(sampleMs: Long, playing: Boolean, speed: Float): Long {
+    /**
+     * A seek was just requested. The player reports the old position for a moment, so until it gets
+     * near the target (or a short timeout) the clock runs on its own from the target.
+     */
+    fun expectSeek(targetMs: Long) {
+        smoothMs = targetMs.toDouble()
+        pendingMs = targetMs
+        pendingUntilNanos = System.nanoTime() + PENDING_NANOS
+        lastNanos = 0L
+    }
+
+    fun time(rawSampleMs: Long, playing: Boolean, speed: Float): Long {
         val nanos = System.nanoTime()
+        val sampleMs = rawSampleMs
+        if (pendingMs >= 0) {
+            if (abs(rawSampleMs - pendingMs) < ARRIVED_MS || nanos > pendingUntilNanos) {
+                pendingMs = -1L
+            } else {
+                // Stale sample: follow our own clock instead.
+                if (playing && lastNanos != 0L) {
+                    smoothMs += ((nanos - lastNanos) / 1_000_000.0).coerceAtMost(MAX_FRAME_MS) * speed
+                }
+                lastNanos = if (playing) nanos else 0L
+                return smoothMs.toLong()
+            }
+        }
         // Several reads within one frame get the same value.
         if (playing && lastNanos != 0L && nanos - lastNanos < SAME_FRAME_NANOS) return smoothMs.toLong()
         if (playing) {
@@ -57,5 +83,7 @@ class SmoothClock {
         const val MAX_FRAME_MS = 100.0
         const val SNAP_MS = 250.0
         const val PULL = 0.2
+        const val PENDING_NANOS = 1_000_000_000L
+        const val ARRIVED_MS = 500L
     }
 }

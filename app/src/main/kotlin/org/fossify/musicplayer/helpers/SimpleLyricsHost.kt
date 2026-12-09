@@ -308,7 +308,11 @@ class SimpleLyricsHost(
                 val pos = holder.layoutPosition
                 if (pos in lines.indices) {
                     followPausedUntil = 0L
-                    onSeek(lines[pos].timeMs)
+                    val target = lines[pos].timeMs
+                    clock.expectSeek(target)
+                    onSeek(target)
+                    needsCenter = true
+                    syncIndex()
                 }
             }
             return holder

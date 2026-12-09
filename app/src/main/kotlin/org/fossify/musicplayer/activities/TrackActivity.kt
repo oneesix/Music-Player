@@ -1160,7 +1160,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
             org.fossify.musicplayer.helpers.AmllLyricsHost(this, { playerText() }, { playerPrimary() }, seek)
         } else {
             org.fossify.musicplayer.helpers.SimpleLyricsHost(this, { playerText() }, { playerPrimary() }, seek) {
-                lyricsPlayer?.takeIf { it.isConnected }
+                PlaybackService.livePlayer() ?: lyricsPlayer?.takeIf { it.isConnected }
             }
         }
     }

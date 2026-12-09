@@ -36,11 +36,13 @@ class PlaybackService : MediaLibraryService(), MediaSessionService.Listener {
         setListener(this)
         initializeSessionAndPlayer(handleAudioFocus = true, handleAudioBecomingNoisy = true)
         initializeLibrary()
+        instance = this
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = mediaSession
 
     override fun onDestroy() {
+        if (instance === this) instance = null
         super.onDestroy()
         releaseMediaSession()
         clearListener()
@@ -102,6 +104,15 @@ class PlaybackService : MediaLibraryService(), MediaSessionService.Listener {
     }
 
     companion object {
+        @Volatile
+        private var instance: PlaybackService? = null
+
+        /** The real player, for per-frame reads (lyrics). Only valid on the player's own (main) thread, else null. */
+        fun livePlayer(): Player? {
+            val current = instance?.player ?: return null
+            return current.takeIf { it.applicationLooper == Looper.myLooper() }
+        }
+
         // Initializing a media controller might take a noticeable amount of time thus we expose current playback info here to keep things as quick as possible.
         var isPlaying: Boolean = false
             private set
