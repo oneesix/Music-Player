@@ -427,6 +427,61 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getFloat("mesh_flow", 1f)
         set(value) = prefs.edit().putFloat("mesh_flow", value).apply()
 
+    /** True when the player takes its colors from an engine: ColorfulX or Mesh. */
+    val playerThemeOn: Boolean
+        get() = colorfulXEnabled || meshEnabled
+
+    /** Mesh primary color (title, buttons, progress) and second text color (artist). Null = from the cover. */
+    var meshPrimaryColor: Int?
+        get() = if (prefs.contains("mesh_c_primary")) prefs.getInt("mesh_c_primary", 0) else null
+        set(value) = prefs.edit().apply { if (value == null) remove("mesh_c_primary") else putInt("mesh_c_primary", value) }.apply()
+
+    var meshSecondColor: Int?
+        get() = if (prefs.contains("mesh_c_second")) prefs.getInt("mesh_c_second", 0) else null
+        set(value) = prefs.edit().apply { if (value == null) remove("mesh_c_second") else putInt("mesh_c_second", value) }.apply()
+
+    // Blend effects of the player while Mesh is on. Same meaning as the blend_* settings of ColorfulX.
+    var meshBlendPrimary: Boolean
+        get() = prefs.getBoolean("mesh_blend_primary", false)
+        set(value) = prefs.edit().putBoolean("mesh_blend_primary", value).apply()
+
+    var meshBlendPrimaryDodge: Boolean
+        get() = prefs.getBoolean("mesh_blend_primary_dodge", false)
+        set(value) = prefs.edit().putBoolean("mesh_blend_primary_dodge", value).apply()
+
+    var meshBlendPrimaryAlpha: Float
+        get() = prefs.getFloat("mesh_blend_primary_alpha", 0.78f)
+        set(value) = prefs.edit().putFloat("mesh_blend_primary_alpha", value).apply()
+
+    var meshBlendPrimaryLevel: Int
+        get() = prefs.getInt("mesh_blend_primary_level", 170)
+        set(value) = prefs.edit().putInt("mesh_blend_primary_level", value).apply()
+
+    var meshBlendSecond: Boolean
+        get() = prefs.getBoolean("mesh_blend_second", false)
+        set(value) = prefs.edit().putBoolean("mesh_blend_second", value).apply()
+
+    var meshBlendSecondDodge: Boolean
+        get() = prefs.getBoolean("mesh_blend_second_dodge", false)
+        set(value) = prefs.edit().putBoolean("mesh_blend_second_dodge", value).apply()
+
+    var meshBlendSecondAlpha: Float
+        get() = prefs.getFloat("mesh_blend_second_alpha", 0.5f)
+        set(value) = prefs.edit().putFloat("mesh_blend_second_alpha", value).apply()
+
+    var meshBlendSecondLevel: Int
+        get() = prefs.getInt("mesh_blend_second_level", 170)
+        set(value) = prefs.edit().putInt("mesh_blend_second_level", value).apply()
+
+    /** Resets the Mesh settings. The enabled switch is kept. */
+    fun resetMesh() {
+        val editor = prefs.edit()
+        prefs.all.keys
+            .filter { it.startsWith("mesh_") && it != "mesh_enabled" }
+            .forEach { editor.remove(it) }
+        editor.apply()
+    }
+
     /** Resets the ColorfulX defaults. The enabled switch and the saved songs are kept. */
     fun resetColorfulX() {
         val editor = prefs.edit()

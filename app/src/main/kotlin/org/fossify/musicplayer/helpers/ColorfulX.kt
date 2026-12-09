@@ -13,6 +13,7 @@ import org.fossify.musicplayer.extensions.config
 import org.fossify.musicplayer.extensions.getTrackCoverArt
 import org.fossify.musicplayer.extensions.loadGlideResource
 import org.fossify.musicplayer.models.Track
+import org.fossify.musicplayer.views.MeshBackground
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -279,6 +280,28 @@ object ColorfulX {
             song?.second ?: cfg.getCxColor("second") ?: auto.second
         )
         return CxResolved(shown, theme)
+    }
+
+    /**
+     * Colors of the Mesh background for one cover: the 4 main colors of the cover as the mesh shows
+     * it (same shrinking, contrast and blur), and the title, button and artist colors made from them.
+     * The primary and second colors chosen in the Mesh settings win over the automatic ones.
+     */
+    fun resolveMesh(context: Context, cover: Bitmap?): CxResolved {
+        val cfg = context.config
+        val palette = if (cover != null) {
+            val shaded = MeshBackground.makeTexture(cover)
+            try {
+                extractPalette(shaded, 4)
+            } finally {
+                shaded.recycle()
+            }
+        } else {
+            presets.getValue("aurora").toList().take(4)
+        }
+        val auto = autoTheme(palette, true)
+        val primary = cfg.meshPrimaryColor ?: auto.text
+        return CxResolved(palette, CxTheme(primary, primary, cfg.meshSecondColor ?: auto.second))
     }
 
     /** Loads the cover of a track as a software bitmap and calls back on the main thread. */

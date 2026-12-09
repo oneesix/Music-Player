@@ -198,7 +198,7 @@ class AikuConfig(
          */
         fun from(context: Context, player: Boolean = false, titleColor: Int? = null): AikuConfig {
             val config = context.config
-            val base = if (player && titleColor != null && config.colorfulXEnabled) titleColor or 0xFF000000.toInt() else null
+            val base = if (player && titleColor != null && config.playerThemeOn) titleColor or 0xFF000000.toInt() else null
             fun slider(key: String) = config.getAikuValue(AikuStyle.key(key, player), AikuStyle.slider(key).def)
             fun choice(key: String) = config.getAikuValue(AikuStyle.key(key, player), AikuStyle.choice(key).def)
             fun color(key: String) = config.getAikuValue(AikuStyle.key(key, player), AikuStyle.defaultColor(key))

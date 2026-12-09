@@ -200,126 +200,6 @@ class MeshBackground {
         return State(makeTexture(src), clip, (preset.width - 1) * STEPS, (preset.height - 1) * STEPS)
     }
 
-    /** 32x32, contrast 0.4, saturation 3, contrast 1.7, brightness 0.75, then a box blur of radius 2, 4 times. */
-    private fun makeTexture(src: Bitmap): Bitmap {
-        val small = Bitmap.createScaledBitmap(src, TEX, TEX, true)
-        val argb = IntArray(TEX * TEX)
-        small.getPixels(argb, 0, TEX, 0, 0, TEX, TEX)
-        val px = IntArray(TEX * TEX * 4)
-        for (i in argb.indices) {
-            val p = argb[i]
-            var r = ((p shr 16) and 255).toFloat()
-            var g = ((p shr 8) and 255).toFloat()
-            var b = (p and 255).toFloat()
-            r = (r - 128f) * 0.4f + 128f
-            g = (g - 128f) * 0.4f + 128f
-            b = (b - 128f) * 0.4f + 128f
-            val gray = r * 0.3f + g * 0.59f + b * 0.11f
-            r = gray * -2f + r * 3f
-            g = gray * -2f + g * 3f
-            b = gray * -2f + b * 3f
-            r = (r - 128f) * 1.7f + 128f
-            g = (g - 128f) * 1.7f + 128f
-            b = (b - 128f) * 1.7f + 128f
-            px[i * 4] = to255(r * 0.75f)
-            px[i * 4 + 1] = to255(g * 0.75f)
-            px[i * 4 + 2] = to255(b * 0.75f)
-            px[i * 4 + 3] = (p ushr 24) and 255
-        }
-        blur(px, TEX, TEX, 2, 4)
-        val out = IntArray(TEX * TEX) {
-            (px[it * 4 + 3] shl 24) or (px[it * 4] shl 16) or (px[it * 4 + 1] shl 8) or px[it * 4 + 2]
-        }
-        return Bitmap.createBitmap(out, TEX, TEX, Bitmap.Config.ARGB_8888)
-    }
-
-    private fun to255(v: Float): Int = v.roundToInt().coerceIn(0, 255)
-
-    /** Port of blurImage() from AMLL (img.ts): a box blur, repeated [quality] times. */
-    private fun blur(pixels: IntArray, width: Int, height: Int, radius: Int, quality: Int) {
-        val wm = width - 1
-        val hm = height - 1
-        val rad1x = radius + 1
-        val divx = radius + rad1x
-        val rad1y = radius + 1
-        val divy = radius + rad1y
-        val div2 = 1.0 / (divx * divy)
-        val n = width * height
-        val r = IntArray(n)
-        val g = IntArray(n)
-        val b = IntArray(n)
-        val a = IntArray(n)
-        val vmin = IntArray(max(width, height))
-        val vmax = IntArray(max(width, height))
-        repeat(quality) {
-            var yw = 0
-            var yi = 0
-            for (y in 0 until height) {
-                var rsum = pixels[yw] * rad1x
-                var gsum = pixels[yw + 1] * rad1x
-                var bsum = pixels[yw + 2] * rad1x
-                var asum = pixels[yw + 3] * rad1x
-                for (i in 1..radius) {
-                    val p = yw + ((if (i > wm) wm else i) shl 2)
-                    rsum += pixels[p]
-                    gsum += pixels[p + 1]
-                    bsum += pixels[p + 2]
-                    asum += pixels[p + 3]
-                }
-                for (x in 0 until width) {
-                    r[yi] = rsum
-                    g[yi] = gsum
-                    b[yi] = bsum
-                    a[yi] = asum
-                    if (y == 0) {
-                        vmin[x] = min(x + rad1x, wm) shl 2
-                        vmax[x] = max(x - radius, 0) shl 2
-                    }
-                    val p1 = yw + vmin[x]
-                    val p2 = yw + vmax[x]
-                    rsum += pixels[p1] - pixels[p2]
-                    gsum += pixels[p1 + 1] - pixels[p2 + 1]
-                    bsum += pixels[p1 + 2] - pixels[p2 + 2]
-                    asum += pixels[p1 + 3] - pixels[p2 + 3]
-                    yi++
-                }
-                yw += width shl 2
-            }
-            for (x in 0 until width) {
-                var yp = x
-                var rsum = r[yp] * rad1y
-                var gsum = g[yp] * rad1y
-                var bsum = b[yp] * rad1y
-                var asum = a[yp] * rad1y
-                for (i in 1..radius) {
-                    yp += if (i > hm) 0 else width
-                    rsum += r[yp]
-                    gsum += g[yp]
-                    bsum += b[yp]
-                    asum += a[yp]
-                }
-                var yi2 = x shl 2
-                for (y in 0 until height) {
-                    pixels[yi2] = (rsum * div2 + 0.5).toInt()
-                    pixels[yi2 + 1] = (gsum * div2 + 0.5).toInt()
-                    pixels[yi2 + 2] = (bsum * div2 + 0.5).toInt()
-                    pixels[yi2 + 3] = (asum * div2 + 0.5).toInt()
-                    if (x == 0) {
-                        vmin[y] = min(y + rad1y, hm) * width
-                        vmax[y] = max(y - radius, 0) * width
-                    }
-                    val p1 = x + vmin[y]
-                    val p2 = x + vmax[y]
-                    rsum += r[p1] - r[p2]
-                    gsum += g[p1] - g[p2]
-                    bsum += b[p1] - b[p2]
-                    asum += a[p1] - a[p2]
-                    yi2 += width shl 2
-                }
-            }
-        }
-    }
-
     // ---------------------------------------------------------------- mesh
 
     /**
@@ -430,6 +310,129 @@ class MeshBackground {
     }
 
     companion object {
+        /**
+         * 32x32, contrast 0.4, saturation 3, contrast 1.7, brightness 0.75, then a box blur of radius 2, 4 times.
+         * Also used to take the theme colors from what the mesh really shows.
+         */
+        fun makeTexture(src: Bitmap): Bitmap {
+            val small = Bitmap.createScaledBitmap(src, TEX, TEX, true)
+            val argb = IntArray(TEX * TEX)
+            small.getPixels(argb, 0, TEX, 0, 0, TEX, TEX)
+            val px = IntArray(TEX * TEX * 4)
+            for (i in argb.indices) {
+                val p = argb[i]
+                var r = ((p shr 16) and 255).toFloat()
+                var g = ((p shr 8) and 255).toFloat()
+                var b = (p and 255).toFloat()
+                r = (r - 128f) * 0.4f + 128f
+                g = (g - 128f) * 0.4f + 128f
+                b = (b - 128f) * 0.4f + 128f
+                val gray = r * 0.3f + g * 0.59f + b * 0.11f
+                r = gray * -2f + r * 3f
+                g = gray * -2f + g * 3f
+                b = gray * -2f + b * 3f
+                r = (r - 128f) * 1.7f + 128f
+                g = (g - 128f) * 1.7f + 128f
+                b = (b - 128f) * 1.7f + 128f
+                px[i * 4] = to255(r * 0.75f)
+                px[i * 4 + 1] = to255(g * 0.75f)
+                px[i * 4 + 2] = to255(b * 0.75f)
+                px[i * 4 + 3] = (p ushr 24) and 255
+            }
+            blur(px, TEX, TEX, 2, 4)
+            val out = IntArray(TEX * TEX) {
+                (px[it * 4 + 3] shl 24) or (px[it * 4] shl 16) or (px[it * 4 + 1] shl 8) or px[it * 4 + 2]
+            }
+            return Bitmap.createBitmap(out, TEX, TEX, Bitmap.Config.ARGB_8888)
+        }
+
+        private fun to255(v: Float): Int = v.roundToInt().coerceIn(0, 255)
+
+        /** Port of blurImage() from AMLL (img.ts): a box blur, repeated [quality] times. */
+        private fun blur(pixels: IntArray, width: Int, height: Int, radius: Int, quality: Int) {
+            val wm = width - 1
+            val hm = height - 1
+            val rad1x = radius + 1
+            val divx = radius + rad1x
+            val rad1y = radius + 1
+            val divy = radius + rad1y
+            val div2 = 1.0 / (divx * divy)
+            val n = width * height
+            val r = IntArray(n)
+            val g = IntArray(n)
+            val b = IntArray(n)
+            val a = IntArray(n)
+            val vmin = IntArray(max(width, height))
+            val vmax = IntArray(max(width, height))
+            repeat(quality) {
+                var yw = 0
+                var yi = 0
+                for (y in 0 until height) {
+                    var rsum = pixels[yw] * rad1x
+                    var gsum = pixels[yw + 1] * rad1x
+                    var bsum = pixels[yw + 2] * rad1x
+                    var asum = pixels[yw + 3] * rad1x
+                    for (i in 1..radius) {
+                        val p = yw + ((if (i > wm) wm else i) shl 2)
+                        rsum += pixels[p]
+                        gsum += pixels[p + 1]
+                        bsum += pixels[p + 2]
+                        asum += pixels[p + 3]
+                    }
+                    for (x in 0 until width) {
+                        r[yi] = rsum
+                        g[yi] = gsum
+                        b[yi] = bsum
+                        a[yi] = asum
+                        if (y == 0) {
+                            vmin[x] = min(x + rad1x, wm) shl 2
+                            vmax[x] = max(x - radius, 0) shl 2
+                        }
+                        val p1 = yw + vmin[x]
+                        val p2 = yw + vmax[x]
+                        rsum += pixels[p1] - pixels[p2]
+                        gsum += pixels[p1 + 1] - pixels[p2 + 1]
+                        bsum += pixels[p1 + 2] - pixels[p2 + 2]
+                        asum += pixels[p1 + 3] - pixels[p2 + 3]
+                        yi++
+                    }
+                    yw += width shl 2
+                }
+                for (x in 0 until width) {
+                    var yp = x
+                    var rsum = r[yp] * rad1y
+                    var gsum = g[yp] * rad1y
+                    var bsum = b[yp] * rad1y
+                    var asum = a[yp] * rad1y
+                    for (i in 1..radius) {
+                        yp += if (i > hm) 0 else width
+                        rsum += r[yp]
+                        gsum += g[yp]
+                        bsum += b[yp]
+                        asum += a[yp]
+                    }
+                    var yi2 = x shl 2
+                    for (y in 0 until height) {
+                        pixels[yi2] = (rsum * div2 + 0.5).toInt()
+                        pixels[yi2 + 1] = (gsum * div2 + 0.5).toInt()
+                        pixels[yi2 + 2] = (bsum * div2 + 0.5).toInt()
+                        pixels[yi2 + 3] = (asum * div2 + 0.5).toInt()
+                        if (x == 0) {
+                            vmin[y] = min(y + rad1y, hm) * width
+                            vmax[y] = max(y - radius, 0) * width
+                        }
+                        val p1 = x + vmin[y]
+                        val p2 = x + vmax[y]
+                        rsum += r[p1] - r[p2]
+                        gsum += g[p1] - g[p2]
+                        bsum += b[p1] - b[p2]
+                        asum += a[p1] - a[p2]
+                        yi2 += width shl 2
+                    }
+                }
+            }
+        }
+
         /** Size of the small cover texture, as in the original. */
         private const val TEX = 32
 

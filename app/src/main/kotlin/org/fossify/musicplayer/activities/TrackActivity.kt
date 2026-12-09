@@ -3,6 +3,7 @@ package org.fossify.musicplayer.activities
 import org.fossify.musicplayer.automix.AutomixLive
 import org.fossify.musicplayer.helpers.AutomixPlayerUi
 import org.fossify.musicplayer.helpers.ColorfulX
+import org.fossify.musicplayer.helpers.CxResolved
 import org.fossify.musicplayer.helpers.CxSettings
 import org.fossify.musicplayer.helpers.CxSongs
 import org.fossify.musicplayer.helpers.CxTheme
@@ -213,7 +214,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     /** Adds or removes the ColorfulX background behind the player, depending on the setting. */
     private fun refreshColorfulX() {
-        if (!config.colorfulXEnabled) {
+        if (!config.playerThemeOn) {
             stopColorFade()
             cxView?.stop()
             if (binding.root.background is ColorfulXDrawable) {
@@ -249,9 +250,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     private fun applyColorfulXPalette() {
         val view = cxView ?: return
-        val song = cxTrack?.let { CxSongs.get(this, CxSongs.key(it)) }
-        val extracted = cxCover?.let { ColorfulX.extractPalette(it, config.cxColorCount) }
-        val resolved = ColorfulX.resolve(this, extracted, song)
+        val resolved = resolveTheme(cxCover, cxTrack)
         view.setPalette(resolved.palette, blendColorSeconds())
         view.setMeshCover(cxCover)
         val shown = currentPlayerColors()
@@ -260,6 +259,16 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         cxSecond = resolved.theme.second
         applyPlayerColors()
         fadePlayerColors(shown, resolved.theme, view.lastChangeSeconds)
+    }
+
+    /** Palette and theme colors of a cover: from the Mesh settings when Mesh is on, otherwise from ColorfulX. */
+    private fun resolveTheme(cover: Bitmap?, track: Track?): CxResolved {
+        if (config.meshEnabled) {
+            return ColorfulX.resolveMesh(this, cover)
+        }
+        val song = track?.let { CxSongs.get(this, CxSongs.key(it)) }
+        val extracted = cover?.let { ColorfulX.extractPalette(it, config.cxColorCount) }
+        return ColorfulX.resolve(this, extracted, song)
     }
 
     private fun currentPlayerColors(): IntArray? {
@@ -366,7 +375,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     /** Starts fading the background to the next song's colors, before the song has switched. */
     private fun startColorBlend(drawable: Drawable, seconds: Float) {
-        if (!config.colorfulXEnabled) return
+        if (!config.playerThemeOn) return
         val view = cxView ?: return
         val track = blendNextTrack ?: return
         val bitmap = try {
@@ -374,8 +383,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         } catch (e: Exception) {
             return
         }
-        val song = CxSongs.get(this, CxSongs.key(track))
-        val resolved = ColorfulX.resolve(this, ColorfulX.extractPalette(bitmap, config.cxColorCount), song)
+        val resolved = resolveTheme(bitmap, track)
         view.setPalette(resolved.palette, seconds)
         view.setMeshCover(bitmap)
         fadePlayerColors(currentPlayerColors(), resolved.theme, view.lastChangeSeconds)
@@ -398,7 +406,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
 
     private fun onCoverReady(track: Track, drawable: Drawable?) {
         cxTrack = track
-        if (!config.colorfulXEnabled) {
+        if (!config.playerThemeOn) {
             cxCover = null
             return
         }
@@ -418,7 +426,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         super.onCreate(savedInstanceState)
         AnimTest.player = java.lang.ref.WeakReference(this)
         setContentView(binding.root)
-        if (config.colorfulXEnabled) {
+        if (config.playerThemeOn) {
             installColorfulX()
         }
         if (savedInstanceState == null) {
@@ -820,13 +828,23 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         ).plus(if (inPill) listOf<View>(binding.activityTrackPlayPause) else emptyList()).forEach {
             PlayerBlend.apply(it, false, false, 1f, 0)
         }
+        // Mesh has its own blend settings.
+        val mesh = cfg.meshEnabled
+        val blendPrimary = if (mesh) cfg.meshBlendPrimary else cfg.blendPrimary
+        val blendPrimaryDodge = if (mesh) cfg.meshBlendPrimaryDodge else cfg.blendPrimaryDodge
+        val blendPrimaryAlpha = if (mesh) cfg.meshBlendPrimaryAlpha else cfg.blendPrimaryAlpha
+        val blendPrimaryLevel = if (mesh) cfg.meshBlendPrimaryLevel else cfg.blendPrimaryLevel
+        val blendSecond = if (mesh) cfg.meshBlendSecond else cfg.blendSecond
+        val blendSecondDodge = if (mesh) cfg.meshBlendSecondDodge else cfg.blendSecondDodge
+        val blendSecondAlpha = if (mesh) cfg.meshBlendSecondAlpha else cfg.blendSecondAlpha
+        val blendSecondLevel = if (mesh) cfg.meshBlendSecondLevel else cfg.blendSecondLevel
         primary.forEach {
-            PlayerBlend.apply(it, cfg.blendPrimary, cfg.blendPrimaryDodge, cfg.blendPrimaryAlpha, cfg.blendPrimaryLevel)
+            PlayerBlend.apply(it, blendPrimary, blendPrimaryDodge, blendPrimaryAlpha, blendPrimaryLevel)
         }
         PlayerBlend.apply(
-            binding.activityTrackArtist, cfg.blendSecond, cfg.blendSecondDodge, cfg.blendSecondAlpha, cfg.blendSecondLevel
+            binding.activityTrackArtist, blendSecond, blendSecondDodge, blendSecondAlpha, blendSecondLevel
         )
-        if (cfg.blendSecond) {
+        if (blendSecond) {
             binding.activityTrackArtist.alpha = 1f
         }
     }
@@ -963,7 +981,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
                 activityTrackPlayPause.setViewHeight(playSize)
             }
             // With ColorfulX, Aiku takes its colors from the title text color (the eyes are see-through).
-            val aikuTitle = if (config.colorfulXEnabled) cxText ?: getProperTextColor() else null
+            val aikuTitle = if (config.playerThemeOn) cxText ?: getProperTextColor() else null
             if (aikuTitle != null) {
                 config.setAikuValue(AikuStyle.KEY_CX_TITLE, aikuTitle)
             }

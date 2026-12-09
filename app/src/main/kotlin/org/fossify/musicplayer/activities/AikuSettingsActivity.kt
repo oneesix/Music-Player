@@ -79,7 +79,7 @@ class AikuSettingsActivity : SimpleControllerActivity() {
 
     private fun refreshPreview(talk: Boolean) {
         val density = resources.displayMetrics.density
-        val titleColor = if (player && config.colorfulXEnabled) {
+        val titleColor = if (player && config.playerThemeOn) {
             getValue(AikuStyle.KEY_CX_TITLE, getProperTextColor())
         } else {
             null
@@ -257,7 +257,7 @@ class AikuSettingsActivity : SimpleControllerActivity() {
 
         addSection(R.string.ai_group_body)
         addChoice(AikuStyle.choice(AikuStyle.KEY_SHAPE))
-        if (player && config.colorfulXEnabled) {
+        if (player && config.playerThemeOn) {
             // ColorfulX in the player: the title text color is the base color.
             addDisabledRow(R.string.ai_center_color, R.string.ai_cx_center_note)
             addSlider(AikuStyle.slider(AikuStyle.KEY_CENTER_SHADE))
@@ -284,7 +284,7 @@ class AikuSettingsActivity : SimpleControllerActivity() {
 
         addSection(R.string.ai_group_eyes)
         addChoice(AikuStyle.choice(AikuStyle.KEY_EYES))
-        if (player && config.colorfulXEnabled) {
+        if (player && config.playerThemeOn) {
             addDisabledRow(R.string.ai_eye_color, R.string.ai_cx_eye_note)
         } else {
             addColor(AikuStyle.KEY_EYE_COLOR, R.string.ai_eye_color)

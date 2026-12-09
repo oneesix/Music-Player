@@ -135,19 +135,24 @@ class ThemeColorsActivity : SimpleControllerActivity() {
             }
         }
 
+        buildMesh()
+
         addSection(R.string.tc_cx_section)
         addSwitch(getString(R.string.tc_cx_use), cfg.colorfulXEnabled) {
             cfg.colorfulXEnabled = it
             build()
         }
         if (cfg.colorfulXEnabled) {
-            buildMesh()
             buildColorfulX()
         }
         updateTextColors(holder)
     }
 
-    /** Mesh (AMLL) background: on or off, which preset (or a random one for every cover), and how fast it flows. */
+    /**
+     * Mesh (AMLL) background. It works without ColorfulX and has its own settings: preset (or a random
+     * one for every cover), flow speed, the primary and second text colors, and the blend effects.
+     * The colors come from the cover of every song, as the mesh shows it.
+     */
     private fun buildMesh() {
         val cfg = config
         addSection(R.string.tc_mesh_section)
@@ -176,6 +181,60 @@ class ThemeColorsActivity : SimpleControllerActivity() {
             }
         }
         addSlider(getString(R.string.tc_mesh_flow), 0f, 4f, 0.1f, cfg.meshFlow, "%.1f") { cfg.meshFlow = it }
+
+        val resolved = ColorfulX.resolveMesh(this, cover)
+        addClickRow(
+            getString(R.string.tc_primary),
+            getString(if (cfg.meshPrimaryColor != null) R.string.tc_custom else R.string.tc_auto),
+            resolved.theme.primary
+        ) {
+            CxShadeDialog(
+                this, resolved.palette, cover,
+                { picked ->
+                    cfg.meshPrimaryColor = picked
+                    build()
+                },
+                {
+                    cfg.meshPrimaryColor = null
+                    build()
+                }
+            )
+        }
+        addClickRow(
+            getString(R.string.tc_second),
+            getString(if (cfg.meshSecondColor != null) R.string.tc_custom else R.string.tc_auto),
+            resolved.theme.second
+        ) {
+            CxShadeDialog(
+                this, resolved.palette, cover,
+                { picked ->
+                    cfg.meshSecondColor = picked
+                    build()
+                },
+                {
+                    cfg.meshSecondColor = null
+                    build()
+                }
+            )
+        }
+        addBlendGroup(
+            R.string.tc_blend_primary,
+            cfg.meshBlendPrimary, { cfg.meshBlendPrimary = it },
+            cfg.meshBlendPrimaryDodge, { cfg.meshBlendPrimaryDodge = it },
+            cfg.meshBlendPrimaryAlpha, { cfg.meshBlendPrimaryAlpha = it },
+            cfg.meshBlendPrimaryLevel, { cfg.meshBlendPrimaryLevel = it }
+        )
+        addBlendGroup(
+            R.string.tc_blend_second,
+            cfg.meshBlendSecond, { cfg.meshBlendSecond = it },
+            cfg.meshBlendSecondDodge, { cfg.meshBlendSecondDodge = it },
+            cfg.meshBlendSecondAlpha, { cfg.meshBlendSecondAlpha = it },
+            cfg.meshBlendSecondLevel, { cfg.meshBlendSecondLevel = it }
+        )
+        addButton(R.string.tc_mesh_reset) {
+            cfg.resetMesh()
+            build()
+        }
     }
 
     private fun buildColorfulX() {
