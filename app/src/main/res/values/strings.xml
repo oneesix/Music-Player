@@ -467,6 +467,13 @@
     <string name="tc_text">Text color (title)</string>
     <string name="tc_primary">Primary color (title, buttons, progress)</string>
     <string name="tc_second">Second text color (artist)</string>
+    <string name="tc_blend_primary">Blend effect: primary color</string>
+    <string name="tc_blend_second">Blend effect: second text color</string>
+    <string name="tc_blend_mode">Blend mode</string>
+    <string name="tc_blend_add">Additive</string>
+    <string name="tc_blend_dodge">Dodge</string>
+    <string name="tc_blend_alpha">Intensity (additive)</string>
+    <string name="tc_blend_level">Dodge strength</string>
     <string name="tc_auto">Auto</string>
     <string name="tc_custom">Custom</string>
     <string name="tc_palette_section">Colors in use (this song)</string>

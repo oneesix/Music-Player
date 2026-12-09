@@ -6,6 +6,7 @@ import org.fossify.musicplayer.helpers.ColorfulX
 import org.fossify.musicplayer.helpers.CxSettings
 import org.fossify.musicplayer.helpers.CxSongs
 import org.fossify.musicplayer.helpers.CxTheme
+import org.fossify.musicplayer.helpers.PlayerBlend
 import org.fossify.musicplayer.helpers.applySecondText
 import org.fossify.musicplayer.views.ColorfulXDrawable
 import org.fossify.musicplayer.views.ColorfulXView
@@ -781,8 +782,43 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         else -> Gravity.CENTER_HORIZONTAL
     }
 
+    /** Blends the primary color views and the artist with the background, as set in Theme & colors. */
+    private fun applyPlayerBlend() {
+        val cfg = config
+        val primary = listOf<View>(
+            binding.activityTrackTitle,
+            binding.activityTrackLike,
+            binding.activityTrackMore,
+            binding.activityTrackProgressbar,
+            binding.activityTrackProgressCurrent,
+            binding.activityTrackProgressMax,
+            binding.activityTrackSpeedIcon,
+            binding.activityTrackSpeed,
+            binding.activityTrackPrevious,
+            binding.activityTrackPlayPause,
+            binding.activityTrackNext,
+            binding.activityTrackVolumeLow,
+            binding.activityTrackVolume,
+            binding.activityTrackVolumeHigh,
+            binding.activityTrackLyricsToggle,
+            binding.activityTrackQueue,
+            binding.activityTrackToggleShuffle,
+            binding.activityTrackPlaybackSetting
+        )
+        primary.forEach {
+            PlayerBlend.apply(it, cfg.blendPrimary, cfg.blendPrimaryDodge, cfg.blendPrimaryAlpha, cfg.blendPrimaryLevel)
+        }
+        PlayerBlend.apply(
+            binding.activityTrackArtist, cfg.blendSecond, cfg.blendSecondDodge, cfg.blendSecondAlpha, cfg.blendSecondLevel
+        )
+        if (cfg.blendSecond) {
+            binding.activityTrackArtist.alpha = 1f
+        }
+    }
+
     private fun applyPlayerStyle() {
         lyricsWindow.suspend()
+        applyPlayerBlend()
         val s = PlayerStyle.values(this)
         val textColor = playerText()
         val side = dp(s["side_padding"])

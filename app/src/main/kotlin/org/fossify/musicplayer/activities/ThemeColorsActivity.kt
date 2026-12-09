@@ -281,6 +281,21 @@ class ThemeColorsActivity : SimpleControllerActivity() {
             }
         }
 
+        addBlendGroup(
+            R.string.tc_blend_primary,
+            cfg.blendPrimary, { cfg.blendPrimary = it },
+            cfg.blendPrimaryDodge, { cfg.blendPrimaryDodge = it },
+            cfg.blendPrimaryAlpha, { cfg.blendPrimaryAlpha = it },
+            cfg.blendPrimaryLevel, { cfg.blendPrimaryLevel = it }
+        )
+        addBlendGroup(
+            R.string.tc_blend_second,
+            cfg.blendSecond, { cfg.blendSecond = it },
+            cfg.blendSecondDodge, { cfg.blendSecondDodge = it },
+            cfg.blendSecondAlpha, { cfg.blendSecondAlpha = it },
+            cfg.blendSecondLevel, { cfg.blendSecondLevel = it }
+        )
+
         val song = currentSong()
         if (song != null && extracted != null && !cfg.cxSourcePreset) {
             addSection(R.string.tc_palette_section)
@@ -301,6 +316,39 @@ class ThemeColorsActivity : SimpleControllerActivity() {
             cfg.resetColorfulX()
             build()
         }
+    }
+
+    /** Switch, mode, intensity and dodge strength of one blend effect. The rest shows when it is on. */
+    private fun addBlendGroup(
+        label: Int,
+        on: Boolean, setOn: (Boolean) -> Unit,
+        dodge: Boolean, setDodge: (Boolean) -> Unit,
+        alpha: Float, setAlpha: (Float) -> Unit,
+        level: Int, setLevel: (Int) -> Unit
+    ) {
+        addSwitch(getString(label), on) {
+            setOn(it)
+            build()
+        }
+        if (!on) {
+            return
+        }
+        addClickRow(
+            getString(R.string.tc_blend_mode),
+            getString(if (dodge) R.string.tc_blend_dodge else R.string.tc_blend_add),
+            null
+        ) {
+            val items = arrayListOf(
+                RadioItem(0, getString(R.string.tc_blend_add)),
+                RadioItem(1, getString(R.string.tc_blend_dodge))
+            )
+            RadioGroupDialog(this, items, if (dodge) 1 else 0) {
+                setDodge((it as Int) == 1)
+                build()
+            }
+        }
+        addSlider(getString(R.string.tc_blend_alpha), 0.2f, 1f, 0.01f, alpha, "%.2f") { setAlpha(it) }
+        addSlider(getString(R.string.tc_blend_level), 100f, 238f, 1f, level.toFloat(), "%.0f") { setLevel(Math.round(it)) }
     }
 
     private fun addPaletteRow(extracted: List<Int>, shown: List<Int>, song: CxSong) {

@@ -303,6 +303,39 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getInt("second_text_color", 0xFFB45309.toInt())
         set(value) = prefs.edit().putInt("second_text_color", value).apply()
 
+    // Blend effect of the player's primary color (title, buttons, progress) and second text color (artist)
+    var blendPrimary: Boolean
+        get() = prefs.getBoolean("blend_primary", false)
+        set(value) = prefs.edit().putBoolean("blend_primary", value).apply()
+
+    var blendPrimaryDodge: Boolean
+        get() = prefs.getBoolean("blend_primary_dodge", false)
+        set(value) = prefs.edit().putBoolean("blend_primary_dodge", value).apply()
+
+    var blendPrimaryAlpha: Float
+        get() = prefs.getFloat("blend_primary_alpha", 0.78f)
+        set(value) = prefs.edit().putFloat("blend_primary_alpha", value).apply()
+
+    var blendPrimaryLevel: Int
+        get() = prefs.getInt("blend_primary_level", 170)
+        set(value) = prefs.edit().putInt("blend_primary_level", value).apply()
+
+    var blendSecond: Boolean
+        get() = prefs.getBoolean("blend_second", false)
+        set(value) = prefs.edit().putBoolean("blend_second", value).apply()
+
+    var blendSecondDodge: Boolean
+        get() = prefs.getBoolean("blend_second_dodge", false)
+        set(value) = prefs.edit().putBoolean("blend_second_dodge", value).apply()
+
+    var blendSecondAlpha: Float
+        get() = prefs.getFloat("blend_second_alpha", 0.5f)
+        set(value) = prefs.edit().putFloat("blend_second_alpha", value).apply()
+
+    var blendSecondLevel: Int
+        get() = prefs.getInt("blend_second_level", 170)
+        set(value) = prefs.edit().putInt("blend_second_level", value).apply()
+
     var playerTintIcons: Boolean
         get() = prefs.getBoolean("player_tint_custom_icons", true)
         set(value) = prefs.edit().putBoolean("player_tint_custom_icons", value).apply()
