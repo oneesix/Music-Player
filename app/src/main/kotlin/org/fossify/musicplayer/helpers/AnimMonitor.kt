@@ -37,6 +37,11 @@ object AnimMonitor {
         val layout = ArrayList<Float>()
         val draw = ArrayList<Float>()
         val gpu = ArrayList<Float>()
+        val wait = ArrayList<Float>()
+        val anim = ArrayList<Float>()
+        val sync = ArrayList<Float>()
+        val issue = ArrayList<Float>()
+        val swap = ArrayList<Float>()
     }
 
     private val buckets = ArrayList<Bucket>()
@@ -88,6 +93,11 @@ object AnimMonitor {
                 bucket.total.add(metrics.getMetric(FrameMetrics.TOTAL_DURATION) / 1e6f)
                 bucket.layout.add(metrics.getMetric(FrameMetrics.LAYOUT_MEASURE_DURATION) / 1e6f)
                 bucket.draw.add(metrics.getMetric(FrameMetrics.DRAW_DURATION) / 1e6f)
+                bucket.wait.add(metrics.getMetric(FrameMetrics.UNKNOWN_DELAY_DURATION) / 1e6f)
+                bucket.anim.add(metrics.getMetric(FrameMetrics.ANIMATION_DURATION) / 1e6f)
+                bucket.sync.add(metrics.getMetric(FrameMetrics.SYNC_DURATION) / 1e6f)
+                bucket.issue.add(metrics.getMetric(FrameMetrics.COMMAND_ISSUE_DURATION) / 1e6f)
+                bucket.swap.add(metrics.getMetric(FrameMetrics.SWAP_BUFFERS_DURATION) / 1e6f)
                 if (Build.VERSION.SDK_INT >= 31) {
                     bucket.gpu.add(metrics.getMetric(FrameMetrics.GPU_DURATION) / 1e6f)
                 }
@@ -271,6 +281,7 @@ object AnimMonitor {
                 out.append(", GPU time n/a (needs Android 12)")
             }
             out.append('\n')
+            out.append("  stages avg: wait ${f1(avg(b.wait))}, animation ${f1(avg(b.anim))}, sync ${f1(avg(b.sync))}, issue ${f1(avg(b.issue))}, swap ${f1(avg(b.swap))}, worst wait ${f1(b.wait.maxOrNull() ?: 0f)}\n")
         }
 
         out.append("\nSYSTEM LOG (once per second)\n")
