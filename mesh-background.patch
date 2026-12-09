@@ -1,0 +1,873 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt
+index 3392adc..c23ac5e 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt
+@@ -26,6 +26,7 @@ import org.fossify.musicplayer.extensions.toTrack
+ import org.fossify.musicplayer.helpers.ColorfulX
+ import org.fossify.musicplayer.helpers.CxSong
+ import org.fossify.musicplayer.helpers.CxSongs
++import org.fossify.musicplayer.helpers.MeshPresets
+ import org.fossify.musicplayer.models.Track
+ import org.fossify.musicplayer.playback.PlaybackService
+ 
+@@ -140,11 +141,43 @@ class ThemeColorsActivity : SimpleControllerActivity() {
+             build()
+         }
+         if (cfg.colorfulXEnabled) {
++            buildMesh()
+             buildColorfulX()
+         }
+         updateTextColors(holder)
+     }
+ 
++    /** Mesh (AMLL) background: on or off, which preset (or a random one for every cover), and how fast it flows. */
++    private fun buildMesh() {
++        val cfg = config
++        addSection(R.string.tc_mesh_section)
++        addSwitch(getString(R.string.tc_mesh_use), cfg.meshEnabled) {
++            cfg.meshEnabled = it
++            build()
++        }
++        if (!cfg.meshEnabled) {
++            return
++        }
++        val presets = MeshPresets.all
++        fun label(preset: Int) = if (preset in presets.indices) {
++            getString(R.string.tc_mesh_preset_n, preset + 1, presets[preset].width, presets[preset].height)
++        } else {
++            getString(R.string.tc_mesh_random)
++        }
++        addClickRow(getString(R.string.tc_mesh_preset), label(cfg.meshPreset), null) {
++            // Item 0 is "random", item N is preset N - 1.
++            val items = ArrayList<RadioItem>()
++            items.add(RadioItem(0, label(-1)))
++            presets.indices.forEach { items.add(RadioItem(it + 1, label(it))) }
++            val checked = if (cfg.meshPreset in presets.indices) cfg.meshPreset + 1 else 0
++            RadioGroupDialog(this, items, checked) {
++                cfg.meshPreset = (it as Int) - 1
++                build()
++            }
++        }
++        addSlider(getString(R.string.tc_mesh_flow), 0f, 4f, 0.1f, cfg.meshFlow, "%.1f") { cfg.meshFlow = it }
++    }
++
+     private fun buildColorfulX() {
+         val cfg = config
+         val t = track
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+index 1fec7bb..d20ca44 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+@@ -253,6 +253,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+         val extracted = cxCover?.let { ColorfulX.extractPalette(it, config.cxColorCount) }
+         val resolved = ColorfulX.resolve(this, extracted, song)
+         view.setPalette(resolved.palette, blendColorSeconds())
++        view.setMeshCover(cxCover)
+         val shown = currentPlayerColors()
+         cxText = resolved.theme.text
+         cxPrimary = resolved.theme.primary
+@@ -376,6 +377,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+         val song = CxSongs.get(this, CxSongs.key(track))
+         val resolved = ColorfulX.resolve(this, ColorfulX.extractPalette(bitmap, config.cxColorCount), song)
+         view.setPalette(resolved.palette, seconds)
++        view.setMeshCover(bitmap)
+         fadePlayerColors(currentPlayerColors(), resolved.theme, view.lastChangeSeconds)
+     }
+ 
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/ColorfulX.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/ColorfulX.kt
+index b2cee11..27f0266 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/ColorfulX.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/ColorfulX.kt
+@@ -41,7 +41,12 @@ class CxSettings(
+     /** 1 = clockwise, -1 = counter-clockwise. */
+     val direction: Int = 1,
+     val move: Float = 0.25f,
+-    val response: Float = 0.5f
++    val response: Float = 0.5f,
++    /** Draw the Mesh (AMLL) background instead of the color points. */
++    val meshOn: Boolean = false,
++    /** -1 = random preset for every cover. */
++    val meshPreset: Int = -1,
++    val meshFlow: Float = 1f
+ ) {
+     companion object {
+         fun from(config: Config) = CxSettings(
+@@ -59,7 +64,10 @@ class CxSettings(
+             radius = config.getCx("radius", 0.18f),
+             direction = config.cxDirection,
+             move = config.getCx("move", 0.25f),
+-            response = config.getCx("response", 0.5f)
++            response = config.getCx("response", 0.5f),
++            meshOn = config.meshEnabled,
++            meshPreset = config.meshPreset,
++            meshFlow = config.meshFlow
+         )
+     }
+ }
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+index d115032..6cdae30 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/Config.kt
+@@ -413,6 +413,20 @@ class Config(context: Context) : BaseConfig(context) {
+         get() = prefs.getString("cx_songs", "{}") ?: "{}"
+         set(value) = prefs.edit().putString("cx_songs", value).apply()
+ 
++    /** Mesh (AMLL) background instead of the ColorfulX one. Not touched by [resetColorfulX]. */
++    var meshEnabled: Boolean
++        get() = prefs.getBoolean("mesh_enabled", false)
++        set(value) = prefs.edit().putBoolean("mesh_enabled", value).apply()
++
++    /** -1 = a random preset for every cover, 0 and up = that one preset. */
++    var meshPreset: Int
++        get() = prefs.getInt("mesh_preset", -1)
++        set(value) = prefs.edit().putInt("mesh_preset", value).apply()
++
++    var meshFlow: Float
++        get() = prefs.getFloat("mesh_flow", 1f)
++        set(value) = prefs.edit().putFloat("mesh_flow", value).apply()
++
+     /** Resets the ColorfulX defaults. The enabled switch and the saved songs are kept. */
+     fun resetColorfulX() {
+         val editor = prefs.edit()
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/helpers/MeshPresets.kt b/app/src/main/kotlin/org/fossify/musicplayer/helpers/MeshPresets.kt
+new file mode 100644
+index 0000000..72f5ae7
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/helpers/MeshPresets.kt
+@@ -0,0 +1,157 @@
++package org.fossify.musicplayer.helpers
++
++/**
++ * Control point presets of the AMLL Mesh background (copied from cp-presets.ts of
++ * applemusic-like-lyrics). Each point is: x, y, uRot, vRot, uPower, vPower, in grid order
++ * (row by row). x and y are in -1..1, the rotations are in degrees.
++ */
++object MeshPresets {
++    class Preset(val width: Int, val height: Int, val points: FloatArray)
++
++    val all: List<Preset> = listOf(
++        Preset(5, 5, floatArrayOf(
++            -1f, -1f, 0f, 0f, 1f, 1f,
++            -0.5f, -1f, 0f, 0f, 1f, 1f,
++            0f, -1f, 0f, 0f, 1f, 1f,
++            0.5f, -1f, 0f, 0f, 1f, 1f,
++            1f, -1f, 0f, 0f, 1f, 1f,
++            -1f, -0.5f, 0f, 0f, 1f, 1f,
++            -0.5f, -0.5f, 0f, 0f, 1f, 1f,
++            -0.0052f, -0.6131f, 0f, 0f, 1f, 1f,
++            0.5884f, -0.3991f, 0f, 0f, 1f, 1f,
++            1f, -0.5f, 0f, 0f, 1f, 1f,
++            -1f, 0f, 0f, 0f, 1f, 1f,
++            -0.421f, -0.119f, 0f, 0f, 1f, 1f,
++            -0.102f, -0.0238f, 0f, -47f, 0.629f, 0.849f,
++            0.4028f, -0.0635f, 0f, 0f, 1f, 1f,
++            1f, 0f, 0f, 0f, 1f, 1f,
++            -1f, 0.5f, 0f, 0f, 1f, 1f,
++            0.068f, 0.5206f, -31f, -45f, 1f, 1f,
++            0.2145f, 0.2933f, 6f, -56f, 0.566f, 1.321f,
++            0.5f, 0.5f, 0f, 0f, 1f, 1f,
++            1f, 0.5f, 0f, 0f, 1f, 1f,
++            -1f, 1f, 0f, 0f, 1f, 1f,
++            -0.3138f, 1f, 0f, 0f, 1f, 1f,
++            0.2615f, 1f, 0f, 0f, 1f, 1f,
++            0.5f, 1f, 0f, 0f, 1f, 1f,
++            1f, 1f, 0f, 0f, 1f, 1f
++        )),
++        Preset(4, 4, floatArrayOf(
++            -1f, -1f, 0f, 0f, 1f, 1f,
++            -0.3333f, -1f, 0f, 0f, 1f, 1f,
++            0.3333f, -1f, 0f, 0f, 1f, 1f,
++            1f, -1f, 0f, 0f, 1f, 1f,
++            -1f, -0.045f, 0f, 0f, 1f, 1f,
++            -0.2406f, -0.2247f, 0f, 0f, 1f, 1f,
++            0.3348f, -0.0053f, 0f, 0f, 1f, 1f,
++            0.999f, -0.3383f, 8f, 0f, 0.566f, 1.792f,
++            -1f, 0.3333f, 0f, 0f, 1f, 1f,
++            -0.3425f, 0f, 0f, 0f, 1f, 1f,
++            0.3321f, 0.1982f, 0f, 0f, 1f, 1f,
++            1f, 0.0766f, 0f, 0f, 1f, 1f,
++            -1f, 1f, 0f, 0f, 1f, 1f,
++            -0.3333f, 1f, 0f, 0f, 1f, 1f,
++            0.3333f, 1f, 0f, 0f, 1f, 1f,
++            1f, 1f, 0f, 0f, 1f, 1f
++        )),
++        Preset(4, 4, floatArrayOf(
++            -1f, -1f, 0f, 0f, 1f, 2.075f,
++            -0.3333f, -1f, 0f, 0f, 1f, 1f,
++            0.3333f, -1f, 0f, 0f, 1f, 1f,
++            1f, -1f, 0f, 0f, 1f, 1f,
++            -1f, -0.4546f, 0f, 0f, 1f, 1f,
++            -0.3333f, -0.3333f, 0f, 0f, 1f, 1f,
++            0.0889f, -0.6026f, -32f, 45f, 1f, 1f,
++            1f, -0.3333f, 0f, 0f, 1f, 1f,
++            -1f, -0.074f, 1f, 0f, 1f, 0.094f,
++            -0.2719f, 0.0978f, 25f, -18f, 1.321f, 0f,
++            0.1988f, 0.4307f, 48f, -40f, 0.755f, 0.975f,
++            1f, 0.3333f, -37f, 0f, 1f, 1f,
++            -1f, 1f, 0f, 0f, 1f, 1f,
++            -0.3333f, 1f, 0f, 0f, 1f, 1f,
++            0.5126f, 1f, -20f, -18f, 0f, 1.604f,
++            1f, 1f, 0f, 0f, 1f, 1f
++        )),
++        Preset(5, 5, floatArrayOf(
++            -1f, -1f, 0f, 0f, 1f, 1f,
++            -0.4502f, -1f, 0f, 55f, 1f, 2.075f,
++            0.1953f, -1f, 0f, 0f, 1f, 1f,
++            0.458f, -1f, 0f, -25f, 1f, 1f,
++            1f, -1f, 0f, 0f, 1f, 1f,
++            -1f, -0.2514f, -16f, 0f, 2.327f, 0.943f,
++            -0.5586f, -0.6609f, 47f, 0f, 2.358f, 0.377f,
++            0.2324f, -0.5244f, -66f, -25f, 1.855f, 1.164f,
++            0.6855f, -0.3754f, 0f, 0f, 1f, 1f,
++            1f, -0.6699f, 0f, 0f, 1f, 1f,
++            -1f, 0.0359f, 0f, 0f, 1f, 1f,
++            -0.4922f, 0.0054f, 90f, 23f, 1f, 1.981f,
++            0.0215f, -0.1365f, 0f, 42f, 1f, 1f,
++            0.4766f, 0.0593f, -30f, 0f, 1.95f, 0.44f,
++            1f, 0.2514f, 0f, 0f, 1f, 1f,
++            -1f, 0.6968f, -68f, 0f, 1f, 0.786f,
++            -0.6904f, 0.5891f, -68f, 0f, 1f, 1f,
++            0.1846f, 0.3879f, 61f, 0f, 1f, 1f,
++            0.6055f, 0.4634f, -47f, -59f, 0.849f, 1.73f,
++            1f, 0.6214f, -33f, 0f, 0.377f, 1.604f,
++            -1f, 1f, 0f, 0f, 1f, 1f,
++            -0.5f, 1f, 0f, -73f, 1f, 1f,
++            -0.3271f, 1f, 0f, -24f, 0.314f, 2.704f,
++            0.5f, 1f, 0f, 0f, 1f, 1f,
++            1f, 1f, 0f, 0f, 1f, 1f
++        )),
++        Preset(5, 5, floatArrayOf(
++            -1f, -1f, 0f, 0f, 1f, 1f,
++            -0.6393f, -1f, 0f, 0f, 1f, 2.3884f,
++            0f, -1f, 0f, 0f, 1f, 1f,
++            0.5f, -1f, 0f, 0f, 1f, 1f,
++            1f, -1f, 0f, 0f, 1f, 1f,
++            -1f, -0.2301f, 0f, 0f, 1f, 1f,
++            -0.6934f, -0.331f, 0f, -0.7188f, 1f, 1.063f,
++            -0.0082f, -0.6814f, -0.2583f, 0f, 1.0964f, 1f,
++            0.5836f, -0.531f, 0.7029f, 0f, 1.5466f, 1f,
++            1f, -0.6407f, 0f, 0f, 1f, 1f,
++            -1f, 0.2973f, 0f, 0f, 1.8352f, 1f,
++            -0.4082f, 0.0602f, 0f, 0f, 1f, 1f,
++            -0.1803f, -0.3646f, -0.2998f, 0f, 1.1513f, 1f,
++            0.477f, -0.1027f, 0.8903f, -0.1882f, 1.0807f, 0.8551f,
++            1f, -0.2973f, 0f, 0f, 1f, 1f,
++            -1f, 0.7628f, 0f, 0f, 2.3868f, 1f,
++            -0.2525f, 0.4814f, -0.8406f, -1.6199f, 1.4093f, 1.2215f,
++            0.3607f, 0.2814f, -1.0713f, -0.0529f, 1.0025f, 0.7611f,
++            0.4885f, 0.623f, 0f, 0.8184f, 1f, 1.2876f,
++            1f, 0.5f, 0f, 0f, 1f, 1f,
++            -1f, 1f, 0f, 0f, 1f, 1f,
++            -0.4033f, 1f, 0f, 0f, 1f, 1f,
++            0.2672f, 1f, 0f, 0f, 1f, 1f,
++            0.5967f, 1f, 0f, 0f, 1f, 1f,
++            1f, 1f, 0f, 0f, 1f, 1f
++        )),
++        Preset(5, 5, floatArrayOf(
++            -1f, -1f, 0f, 0f, 1f, 1f,
++            -0.2197f, -1f, 0f, 0f, 1f, 1f,
++            0.0197f, -1f, 0f, 0f, 1f, 1f,
++            0.8033f, -1f, 0f, 0f, 1f, 1f,
++            1f, -1f, 0f, 0f, 1f, 1f,
++            -1f, -0.5451f, 0f, 0f, 1f, 1f,
++            -0.4885f, -0.4035f, -1.0246f, -0.2268f, 1.1936f, 0.8005f,
++            -0.1213f, -0.2867f, 0f, -0.6981f, 1f, 0.809f,
++            0.3246f, -0.5628f, 0f, -1.2188f, 1f, 1.044f,
++            1f, -0.3292f, 0f, 0f, 1f, 1f,
++            -1f, 0.1416f, 0f, 0f, 1f, 1f,
++            -0.341f, -0.0142f, 0f, -0.4004f, 1f, 1.1293f,
++            -0.0393f, -0.023f, 0.2915f, -0.373f, 1.044f, 0.9879f,
++            0.3148f, -0.0673f, -0.7853f, -0.8962f, 1.4709f, 1.0247f,
++            1f, 0.1912f, 0f, 0f, 1f, 1f,
++            -1f, 0.5f, 0f, 0f, 1f, 1f,
++            -0.2689f, 0.2743f, 0.3404f, -0.5248f, 1.0184f, 0.4391f,
++            0.0721f, 0.269f, 0.5302f, 0.1244f, 0.6723f, 0.3225f,
++            0.4148f, 0.3894f, -0.6977f, -0.6783f, 0.8094f, 0.9247f,
++            1f, 0.446f, 0f, 0f, 1f, 1f,
++            -1f, 1f, 0f, 0f, 1f, 1f,
++            -0.7311f, 1f, 0f, 0f, 1f, 1f,
++            0.323f, 1f, 0f, 0f, 1f, 1f,
++            0.6393f, 1f, 0f, 0f, 1f, 1f,
++            1f, 1f, 0f, 0f, 1f, 1f
++        ))
++    )
++}
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/ColorfulXView.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/ColorfulXView.kt
+index 0e1fbd6..9d1ccc5 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/ColorfulXView.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/ColorfulXView.kt
+@@ -162,6 +162,7 @@ class ColorfulXView(context: Context) : View(context) {
+ 
+     private var agsl: Any? = null
+     private val soft = SoftRenderer()
++    private val mesh = MeshBackground()
+ 
+     /** Called on every redraw request. Used when the view is drawn as a background by [ColorfulXDrawable]. */
+     var frameListener: (() -> Unit)? = null
+@@ -197,11 +198,19 @@ class ColorfulXView(context: Context) : View(context) {
+                 }
+             }
+             if (go && !settings.freeze) {
+-                // Nothing to draw when the speed is 0 and all color changes are finished.
+-                val busy = settings.speed > 0f || specks.any { it.on && it.prog.pos < 1.0 }
+-                if (busy) {
+-                    step(min(stepTime, cap))
+-                    invalidate()
++                if (settings.meshOn && mesh.ready) {
++                    // Mesh mode: only the texture turns, so only the mesh clock moves.
++                    if (settings.meshFlow > 0f || mesh.fading) {
++                        mesh.advance(min(stepTime, cap), settings.meshFlow)
++                        invalidate()
++                    }
++                } else {
++                    // Nothing to draw when the speed is 0 and all color changes are finished.
++                    val busy = settings.speed > 0f || specks.any { it.on && it.prog.pos < 1.0 }
++                    if (busy) {
++                        step(min(stepTime, cap))
++                        invalidate()
++                    }
+                 }
+             }
+             if (!settings.freeze) {
+@@ -222,6 +231,15 @@ class ColorfulXView(context: Context) : View(context) {
+             needsSnap = true
+         }
+         syncRect()
++        if (newSettings.meshOn) {
++            if (old.meshPreset != newSettings.meshPreset) {
++                mesh.rebuild(newSettings.meshPreset)
++            } else {
++                mesh.ensure(newSettings.meshPreset)
++            }
++        } else if (old.meshOn) {
++            mesh.clear()
++        }
+         if (running) {
+             start()
+         } else {
+@@ -229,6 +247,14 @@ class ColorfulXView(context: Context) : View(context) {
+         }
+     }
+ 
++    /** Gives the Mesh background the cover of the current song. Null falls back to the color points. */
++    fun setMeshCover(cover: Bitmap?) {
++        mesh.setCover(cover, settings.meshPreset, settings.meshOn)
++        if (settings.meshOn) {
++            invalidate()
++        }
++    }
++
+     /**
+      * Fades to [newColors]. With [durationSeconds] above 0 this one change takes that long
+      * (Automix uses it to end together with the cover art); otherwise the user's own
+@@ -467,6 +493,10 @@ class ColorfulXView(context: Context) : View(context) {
+         if (width <= 0 || height <= 0) {
+             return
+         }
++        if (settings.meshOn && mesh.ready) {
++            mesh.draw(canvas, width, height)
++            return
++        }
+         val active = specks.filter { it.on }
+         if (active.isEmpty()) {
+             return
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/MeshBackground.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/MeshBackground.kt
+new file mode 100644
+index 0000000..befd294
+--- /dev/null
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/MeshBackground.kt
+@@ -0,0 +1,477 @@
++package org.fossify.musicplayer.views
++
++import android.graphics.Bitmap
++import android.graphics.BitmapShader
++import android.graphics.Canvas
++import android.graphics.Color
++import android.graphics.Matrix
++import android.graphics.Paint
++import android.graphics.PorterDuff
++import android.graphics.PorterDuffXfermode
++import android.graphics.Shader
++import org.fossify.musicplayer.helpers.MeshPresets
++import java.util.Random
++import kotlin.math.PI
++import kotlin.math.cos
++import kotlin.math.hypot
++import kotlin.math.max
++import kotlin.math.min
++import kotlin.math.roundToInt
++import kotlin.math.sin
++
++/**
++ * Mesh gradient background, ported from the Mesh renderer of applemusic-like-lyrics (AMLL).
++ *
++ * The album cover is shrunk to 32x32, made more contrasty and saturated, and blurred. That small
++ * picture is stretched over a grid of Hermite patches built from a preset of control points, so the
++ * cover looks like folded cloth. The mesh itself stands still. The motion comes from the texture,
++ * which slowly turns inside the mesh. A vignette darkens the edges, and a new cover fades in
++ * over the old one in half a second.
++ *
++ * The original draws the mesh with WebGL. Here the turning texture and the vignette are baked into a
++ * small bitmap every frame, and the mesh is drawn with Canvas.drawBitmapMesh.
++ * Everything runs on the main thread.
++ */
++class MeshBackground {
++
++    private class State(val tex: Bitmap, val clip: FloatArray, val cols: Int, val rows: Int) {
++        val dest: Bitmap = Bitmap.createBitmap(DEST, DEST, Bitmap.Config.ARGB_8888)
++        val destCanvas = Canvas(dest)
++        val shader = BitmapShader(tex, Shader.TileMode.MIRROR, Shader.TileMode.MIRROR)
++        var screen = FloatArray(clip.size)
++        var screenW = 0
++        var screenH = 0
++        var alpha = 0f
++
++        /** Clip space (-1..1) to view pixels, with the same aspect handling as the original vertex shader. */
++        fun mapToScreen(w: Int, h: Int) {
++            val aspect = w.toFloat() / h.toFloat()
++            var i = 0
++            while (i < clip.size) {
++                var x = clip[i]
++                var y = clip[i + 1]
++                if (aspect > 1f) {
++                    y *= aspect
++                } else {
++                    x /= aspect
++                }
++                screen[i] = (x + 1f) * 0.5f * w
++                screen[i + 1] = (1f - y) * 0.5f * h
++                i += 2
++            }
++            screenW = w
++            screenH = h
++        }
++
++        fun release() {
++            tex.recycle()
++            dest.recycle()
++        }
++    }
++
++    private val states = ArrayList<State>()
++    private val random = Random()
++    private var source: Bitmap? = null
++    private var built: Bitmap? = null
++    private var builtPreset = Int.MIN_VALUE
++    private var timeMs = 0.0
++
++    private val texPaint = Paint(Paint.FILTER_BITMAP_FLAG)
++    private val meshPaint = Paint(Paint.FILTER_BITMAP_FLAG)
++    private val matrix = Matrix()
++    private val values = FloatArray(9)
++
++    /** True when a mesh is ready to draw. */
++    val ready: Boolean get() = states.isNotEmpty()
++
++    /** True while a new cover is still fading in. */
++    val fading: Boolean get() = states.size > 1 || (states.isNotEmpty() && states.last().alpha < 1.1f)
++
++    /** Remembers [cover] and, if [enabled], builds a mesh for it. The same cover and preset again does nothing. */
++    fun setCover(cover: Bitmap?, preset: Int, enabled: Boolean) {
++        source = cover
++        if (!enabled) {
++            return
++        }
++        if (cover != null && cover === built && preset == builtPreset && states.isNotEmpty()) {
++            return
++        }
++        rebuild(preset)
++    }
++
++    /** Builds a new mesh of the remembered cover and fades to it. [preset] -1 picks a random one. */
++    fun rebuild(preset: Int) {
++        val src = source
++        if (src == null || src.isRecycled) {
++            clear()
++            return
++        }
++        val presets = MeshPresets.all
++        val index = if (preset in presets.indices) preset else random.nextInt(presets.size)
++        val state = try {
++            makeState(src, presets[index])
++        } catch (e: Exception) {
++            return
++        }
++        // The first mesh appears at once. Later ones fade in over the old one.
++        state.alpha = if (states.isEmpty()) 1.1f else 0f
++        states.add(state)
++        while (states.size > 3) {
++            states.removeAt(0).release()
++        }
++        built = src
++        builtPreset = preset
++    }
++
++    /** Builds a mesh if there is a cover but no mesh yet. */
++    fun ensure(preset: Int) {
++        if (states.isEmpty() && source != null) {
++            rebuild(preset)
++        }
++    }
++
++    fun clear() {
++        states.forEach { it.release() }
++        states.clear()
++        built = null
++        builtPreset = Int.MIN_VALUE
++    }
++
++    /** Moves time on by [dt] seconds. [flow] is the flow speed (1 = original). */
++    fun advance(dt: Float, flow: Float) {
++        timeMs += dt * 1000.0 * flow
++        val last = states.lastOrNull() ?: return
++        if (last.alpha >= 1.1f) {
++            while (states.size > 1) {
++                states.removeAt(0).release()
++            }
++        } else {
++            last.alpha = min(1.1f, last.alpha + dt * 1000f / FADE_MS)
++        }
++    }
++
++    fun draw(canvas: Canvas, width: Int, height: Int) {
++        if (states.isEmpty() || width <= 0 || height <= 0) {
++            return
++        }
++        val angle = timeMs / 10000.0 * 2.0
++        val c = cos(angle).toFloat()
++        val s = sin(angle).toFloat()
++        for (state in states) {
++            if (state.screenW != width || state.screenH != height) {
++                state.mapToScreen(width, height)
++            }
++            renderTexture(state, c, s)
++            meshPaint.alpha = (ease(state.alpha.coerceIn(0f, 1f)) * 255f).roundToInt()
++            canvas.drawBitmapMesh(state.dest, state.cols, state.rows, state.screen, 0, null, 0, meshPaint)
++        }
++    }
++
++    private fun ease(x: Float): Float = (-(cos(PI * x) - 1.0) / 2.0).toFloat()
++
++    /**
++     * What the fragment shader does per pixel: turn the texture around (0.2, 0.2), sample it
++     * with mirrored edges, and darken the edges. Done once per frame on a small bitmap.
++     */
++    private fun renderTexture(state: State, c: Float, s: Float) {
++        val d = DEST.toFloat()
++        val a = d / TEX
++        values[0] = a * c
++        values[1] = a * s
++        values[2] = d * (-0.5f * (c + s) + 0.2f)
++        values[3] = -a * s
++        values[4] = a * c
++        values[5] = d * (-0.5f * (c - s) + 0.2f)
++        values[6] = 0f
++        values[7] = 0f
++        values[8] = 1f
++        matrix.setValues(values)
++        state.shader.setLocalMatrix(matrix)
++        texPaint.shader = state.shader
++        state.destCanvas.drawColor(Color.BLACK)
++        state.destCanvas.drawRect(0f, 0f, d, d, texPaint)
++        state.destCanvas.drawBitmap(vignette, 0f, 0f, multiplyPaint)
++    }
++
++    // ---------------------------------------------------------------- texture
++
++    private fun makeState(src: Bitmap, preset: MeshPresets.Preset): State {
++        val clip = buildClip(preset)
++        return State(makeTexture(src), clip, (preset.width - 1) * STEPS, (preset.height - 1) * STEPS)
++    }
++
++    /** 32x32, contrast 0.4, saturation 3, contrast 1.7, brightness 0.75, then a box blur of radius 2, 4 times. */
++    private fun makeTexture(src: Bitmap): Bitmap {
++        val small = Bitmap.createScaledBitmap(src, TEX, TEX, true)
++        val argb = IntArray(TEX * TEX)
++        small.getPixels(argb, 0, TEX, 0, 0, TEX, TEX)
++        val px = IntArray(TEX * TEX * 4)
++        for (i in argb.indices) {
++            val p = argb[i]
++            var r = ((p shr 16) and 255).toFloat()
++            var g = ((p shr 8) and 255).toFloat()
++            var b = (p and 255).toFloat()
++            r = (r - 128f) * 0.4f + 128f
++            g = (g - 128f) * 0.4f + 128f
++            b = (b - 128f) * 0.4f + 128f
++            val gray = r * 0.3f + g * 0.59f + b * 0.11f
++            r = gray * -2f + r * 3f
++            g = gray * -2f + g * 3f
++            b = gray * -2f + b * 3f
++            r = (r - 128f) * 1.7f + 128f
++            g = (g - 128f) * 1.7f + 128f
++            b = (b - 128f) * 1.7f + 128f
++            px[i * 4] = to255(r * 0.75f)
++            px[i * 4 + 1] = to255(g * 0.75f)
++            px[i * 4 + 2] = to255(b * 0.75f)
++            px[i * 4 + 3] = (p ushr 24) and 255
++        }
++        blur(px, TEX, TEX, 2, 4)
++        val out = IntArray(TEX * TEX) {
++            (px[it * 4 + 3] shl 24) or (px[it * 4] shl 16) or (px[it * 4 + 1] shl 8) or px[it * 4 + 2]
++        }
++        return Bitmap.createBitmap(out, TEX, TEX, Bitmap.Config.ARGB_8888)
++    }
++
++    private fun to255(v: Float): Int = v.roundToInt().coerceIn(0, 255)
++
++    /** Port of blurImage() from AMLL (img.ts): a box blur, repeated [quality] times. */
++    private fun blur(pixels: IntArray, width: Int, height: Int, radius: Int, quality: Int) {
++        val wm = width - 1
++        val hm = height - 1
++        val rad1x = radius + 1
++        val divx = radius + rad1x
++        val rad1y = radius + 1
++        val divy = radius + rad1y
++        val div2 = 1.0 / (divx * divy)
++        val n = width * height
++        val r = IntArray(n)
++        val g = IntArray(n)
++        val b = IntArray(n)
++        val a = IntArray(n)
++        val vmin = IntArray(max(width, height))
++        val vmax = IntArray(max(width, height))
++        repeat(quality) {
++            var yw = 0
++            var yi = 0
++            for (y in 0 until height) {
++                var rsum = pixels[yw] * rad1x
++                var gsum = pixels[yw + 1] * rad1x
++                var bsum = pixels[yw + 2] * rad1x
++                var asum = pixels[yw + 3] * rad1x
++                for (i in 1..radius) {
++                    val p = yw + ((if (i > wm) wm else i) shl 2)
++                    rsum += pixels[p]
++                    gsum += pixels[p + 1]
++                    bsum += pixels[p + 2]
++                    asum += pixels[p + 3]
++                }
++                for (x in 0 until width) {
++                    r[yi] = rsum
++                    g[yi] = gsum
++                    b[yi] = bsum
++                    a[yi] = asum
++                    if (y == 0) {
++                        vmin[x] = min(x + rad1x, wm) shl 2
++                        vmax[x] = max(x - radius, 0) shl 2
++                    }
++                    val p1 = yw + vmin[x]
++                    val p2 = yw + vmax[x]
++                    rsum += pixels[p1] - pixels[p2]
++                    gsum += pixels[p1 + 1] - pixels[p2 + 1]
++                    bsum += pixels[p1 + 2] - pixels[p2 + 2]
++                    asum += pixels[p1 + 3] - pixels[p2 + 3]
++                    yi++
++                }
++                yw += width shl 2
++            }
++            for (x in 0 until width) {
++                var yp = x
++                var rsum = r[yp] * rad1y
++                var gsum = g[yp] * rad1y
++                var bsum = b[yp] * rad1y
++                var asum = a[yp] * rad1y
++                for (i in 1..radius) {
++                    yp += if (i > hm) 0 else width
++                    rsum += r[yp]
++                    gsum += g[yp]
++                    bsum += b[yp]
++                    asum += a[yp]
++                }
++                var yi2 = x shl 2
++                for (y in 0 until height) {
++                    pixels[yi2] = (rsum * div2 + 0.5).toInt()
++                    pixels[yi2 + 1] = (gsum * div2 + 0.5).toInt()
++                    pixels[yi2 + 2] = (bsum * div2 + 0.5).toInt()
++                    pixels[yi2 + 3] = (asum * div2 + 0.5).toInt()
++                    if (x == 0) {
++                        vmin[y] = min(y + rad1y, hm) * width
++                        vmax[y] = max(y - radius, 0) * width
++                    }
++                    val p1 = x + vmin[y]
++                    val p2 = x + vmax[y]
++                    rsum += r[p1] - r[p2]
++                    gsum += g[p1] - g[p2]
++                    bsum += b[p1] - b[p2]
++                    asum += a[p1] - a[p2]
++                    yi2 += width shl 2
++                }
++            }
++        }
++    }
++
++    // ---------------------------------------------------------------- mesh
++
++    /**
++     * Port of BHPMesh.updateMesh(): every square of 4 control points becomes a bicubic Hermite
++     * patch, sampled STEPS times per side. Returns positions in clip space, in the grid order
++     * that drawBitmapMesh expects (column = texture x, row = texture y from the top).
++     */
++    private fun buildClip(p: MeshPresets.Preset): FloatArray {
++        val w = p.width
++        val h = p.height
++        val count = w * h
++        val lx = FloatArray(count)
++        val ly = FloatArray(count)
++        val utx = FloatArray(count)
++        val uty = FloatArray(count)
++        val vtx = FloatArray(count)
++        val vty = FloatArray(count)
++        val uPower = 2f / (w - 1)
++        val vPower = 2f / (h - 1)
++        for (i in 0 until count) {
++            val o = i * 6
++            lx[i] = p.points[o]
++            ly[i] = p.points[o + 1]
++            val ur = Math.toRadians(p.points[o + 2].toDouble())
++            val vr = Math.toRadians(p.points[o + 3].toDouble())
++            val us = uPower * p.points[o + 4]
++            val vs = vPower * p.points[o + 5]
++            utx[i] = (cos(ur) * us).toFloat()
++            uty[i] = (sin(ur) * us).toFloat()
++            vtx[i] = (-sin(vr) * vs).toFloat()
++            vty[i] = (cos(vr) * vs).toFloat()
++        }
++
++        val cols = (w - 1) * STEPS
++        val rows = (h - 1) * STEPS
++        val clip = FloatArray((cols + 1) * (rows + 1) * 2)
++        val powers = Array(STEPS + 1) {
++            val t = it.toFloat() / STEPS
++            floatArrayOf(t * t * t, t * t, t, 1f)
++        }
++
++        for (x in 0 until w - 1) {
++            for (y in 0 until h - 1) {
++                val i00 = x + y * w
++                val i01 = x + (y + 1) * w
++                val i10 = x + 1 + y * w
++                val i11 = x + 1 + (y + 1) * w
++                val ax = accumulate(coefficients(i00, i01, i10, i11, lx, utx, vtx))
++                val ay = accumulate(coefficients(i00, i01, i10, i11, ly, uty, vty))
++                for (u in 0..STEPS) {
++                    val ux = transform(ax, powers[u])
++                    val uy = transform(ay, powers[u])
++                    val row = rows - (y * STEPS + u)
++                    for (v in 0..STEPS) {
++                        val nv = powers[v]
++                        val px = nv[0] * ux[0] + nv[1] * ux[1] + nv[2] * ux[2] + nv[3] * ux[3]
++                        val py = nv[0] * uy[0] + nv[1] * uy[1] + nv[2] * uy[2] + nv[3] * uy[3]
++                        val idx = (row * (cols + 1) + (x * STEPS + v)) * 2
++                        clip[idx] = px
++                        clip[idx + 1] = py
++                    }
++                }
++            }
++        }
++        return clip
++    }
++
++    private fun coefficients(
++        i00: Int, i01: Int, i10: Int, i11: Int,
++        l: FloatArray, u: FloatArray, v: FloatArray
++    ) = floatArrayOf(
++        l[i00], l[i01], v[i00], v[i01],
++        l[i10], l[i11], v[i10], v[i11],
++        u[i00], u[i01], 0f, 0f,
++        u[i10], u[i11], 0f, 0f
++    )
++
++    // 4x4 matrices are stored column by column, like gl-matrix.
++    private fun multiply(a: FloatArray, b: FloatArray): FloatArray {
++        val o = FloatArray(16)
++        for (i in 0..3) {
++            for (j in 0..3) {
++                var sum = 0f
++                for (k in 0..3) {
++                    sum += a[k * 4 + i] * b[j * 4 + k]
++                }
++                o[j * 4 + i] = sum
++            }
++        }
++        return o
++    }
++
++    private fun transpose(a: FloatArray): FloatArray {
++        val o = FloatArray(16)
++        for (i in 0..3) {
++            for (j in 0..3) {
++                o[j * 4 + i] = a[i * 4 + j]
++            }
++        }
++        return o
++    }
++
++    /** H^T * M^T * H, as precomputeMatrix() does. */
++    private fun accumulate(m: FloatArray): FloatArray = multiply(HERMITE_T, multiply(transpose(m), HERMITE))
++
++    private fun transform(m: FloatArray, v: FloatArray) = FloatArray(4) {
++        m[it] * v[0] + m[4 + it] * v[1] + m[8 + it] * v[2] + m[12 + it] * v[3]
++    }
++
++    companion object {
++        /** Size of the small cover texture, as in the original. */
++        private const val TEX = 32
++
++        /** Size of the bitmap that holds the turned texture. */
++        private const val DEST = 64
++
++        /** Steps per patch side. The original uses 50. 24 looks the same and is lighter on phones. */
++        private const val STEPS = 24
++
++        private const val FADE_MS = 500f
++
++        private val HERMITE = floatArrayOf(
++            2f, -2f, 1f, 1f,
++            -3f, 3f, -2f, -1f,
++            0f, 0f, 1f, 0f,
++            1f, 0f, 0f, 0f
++        )
++
++        private val HERMITE_T = floatArrayOf(
++            2f, -3f, 0f, 1f,
++            -2f, 3f, 0f, 0f,
++            1f, -2f, 1f, 0f,
++            1f, -1f, 0f, 0f
++        )
++
++        private val multiplyPaint = Paint().apply {
++            xfermode = PorterDuffXfermode(PorterDuff.Mode.MULTIPLY)
++        }
++
++        /** mask = 0.6 + smoothstep(0.8, 0.3, distance to the center) * 0.4, as in the fragment shader. */
++        private val vignette: Bitmap by lazy {
++            val pixels = IntArray(DEST * DEST)
++            for (j in 0 until DEST) {
++                for (i in 0 until DEST) {
++                    val dist = hypot((i + 0.5f) / DEST - 0.5f, (j + 0.5f) / DEST - 0.5f)
++                    val t = ((dist - 0.8f) / (0.3f - 0.8f)).coerceIn(0f, 1f)
++                    val mask = 0.6f + t * t * (3f - 2f * t) * 0.4f
++                    val gray = (mask * 255f).roundToInt().coerceIn(0, 255)
++                    pixels[j * DEST + i] = Color.rgb(gray, gray, gray)
++                }
++            }
++            Bitmap.createBitmap(pixels, DEST, DEST, Bitmap.Config.ARGB_8888)
++        }
++    }
++}
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index e633996..e671d6a 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -430,6 +430,12 @@
+     <string name="tc_section_colors">Colors</string>
+     <string name="tc_cx_section">ColorfulX theme</string>
+     <string name="tc_cx_use">Use ColorfulX theme (player background)</string>
++    <string name="tc_mesh_section">Mesh background (AMLL)</string>
++    <string name="tc_mesh_use">Use Mesh instead of the ColorfulX points</string>
++    <string name="tc_mesh_preset">Mesh preset</string>
++    <string name="tc_mesh_random">Random (new one for every cover)</string>
++    <string name="tc_mesh_preset_n">Preset %1$d (%2$d×%3$d)</string>
++    <string name="tc_mesh_flow">Mesh flow speed</string>
+     <string name="tc_cx_song_only">Save changes for this song only</string>
+     <string name="tc_cx_source">Color source</string>
+     <string name="tc_cx_source_album">Album cover</string>
