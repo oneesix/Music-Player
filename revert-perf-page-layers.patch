@@ -1,0 +1,86 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+index 614f084..f485d37 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/MainActivity.kt
+@@ -343,7 +343,6 @@ class MainActivity : SimpleMusicActivity() {
+             roundTopCorners(it, if (underStrip || topBgOff) 0 else style.contentRadius)
+         }
+         pageHolderRadius = if (glass.extendsContent || topBgOff) 0 else style.contentRadius
+-        pageStack.holderRadiusPx = pageHolderRadius
+         pageStack.entries.forEach { stylePageHolder(it.holder) }
+ 
+         applyTopGlass(glass, style, areaHeight, statusInset)
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/views/PageStack.kt b/app/src/main/kotlin/org/fossify/musicplayer/views/PageStack.kt
+index da5bb85..258fcda 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/views/PageStack.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/views/PageStack.kt
+@@ -24,7 +24,6 @@ import androidx.compose.runtime.snapshotFlow
+ import androidx.compose.ui.Modifier
+ import androidx.compose.ui.graphics.BlurEffect
+ import androidx.compose.ui.graphics.Color
+-import androidx.compose.ui.graphics.CompositingStrategy
+ import androidx.compose.ui.graphics.GraphicsLayerScope
+ import androidx.compose.ui.graphics.TileMode
+ import androidx.compose.ui.graphics.graphicsLayer
+@@ -57,27 +56,7 @@ class PageStackModel {
+     /** The animation settings, or null when the window animation is off. */
+     var style by mutableStateOf<WindowAnimStyle?>(null)
+     var topMarginPx by mutableIntStateOf(0)
+-    var holderRadiusPx by mutableIntStateOf(0)
+     var backdropColor by mutableIntStateOf(0)
+-
+-    /**
+-     * True when a page above covers the whole screen, so the layer [layer] (-1 is the library) cannot be seen.
+-     * Drawing it (and blurring it) is a waste of GPU time. It is only decided when nothing of the layer can
+-     * show: no top margin, no round corners, no shrinking and a page that is fully open and not closing.
+-     */
+-    fun isCovered(layer: Int): Boolean {
+-        val s = style ?: return false
+-        if (topMarginPx != 0 || holderRadiusPx != 0 || s.keepCorners || s.backSize < 0.999f) {
+-            return false
+-        }
+-        for (i in (layer + 1) until entries.size) {
+-            val e = entries[i]
+-            if (!e.closing && e.progress.value >= 0.999f) {
+-                return true
+-            }
+-        }
+-        return false
+-    }
+ }
+ 
+ /** The spring of a page: the same one for sliding in and out, like SPICaMusic. */
+@@ -90,11 +69,6 @@ private fun pageSpring(s: WindowAnimStyle) = spring<Float>(
+ /** The window behind another one: it shrinks, shifts left and blurs while [p] goes from 0 to 1. */
+ private fun GraphicsLayerScope.applyBack(s: WindowAnimStyle, p: Float, frontScale: Float, frontShift: Float) {
+     val q = p.coerceIn(0f, 1f)
+-    // While the window moves or blurs, keep its content in one texture. The page (a real View list) is then
+-    // drawn once and not again on every frame; only the texture is moved and blurred, like the player does.
+-    if (q > 0f || kotlin.math.abs(frontScale - 1f) > 0.001f || kotlin.math.abs(frontShift) > 0.5f) {
+-        compositingStrategy = CompositingStrategy.Offscreen
+-    }
+     val scale = frontScale * (1f - (1f - s.backSize) * q)
+     scaleX = scale
+     scaleY = scale
+@@ -118,10 +92,6 @@ fun PageStack(model: PageStackModel, host: View) {
+             Modifier
+                 .fillMaxSize()
+                 .graphicsLayer {
+-                    if (model.isCovered(-1)) {
+-                        alpha = 0f
+-                        return@graphicsLayer
+-                    }
+                     val s = model.style
+                     val p = model.entries.firstOrNull()?.progress?.value ?: 0f
+                     if (s != null && p > 0f) {
+@@ -193,10 +163,6 @@ private fun PageLayer(model: PageStackModel, entry: PageEntry, index: Int) {
+             .padding(top = with(density) { model.topMarginPx.toDp() })
+             .graphicsLayer {
+                 val s = model.style ?: return@graphicsLayer
+-                if (model.isCovered(index)) {
+-                    alpha = 0f
+-                    return@graphicsLayer
+-                }
+                 val p = entry.progress.value
+                 val q = p.coerceAtLeast(0f)
+                 val full = p.coerceIn(0f, 1f)
