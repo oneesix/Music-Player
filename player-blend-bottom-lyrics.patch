@@ -1,0 +1,47 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+index 5918a33..4adb382 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/TrackActivity.kt
+@@ -785,26 +785,39 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
+     /** Blends the primary color views and the artist with the background, as set in Theme & colors. */
+     private fun applyPlayerBlend() {
+         val cfg = config
+-        val primary = listOf<View>(
++        // The bottom pills are blended as one group (fill and icons together): a blended view inside
++        // another layer would only blend with that layer, not with the background.
++        val primary = arrayListOf<View>(
+             binding.activityTrackTitle,
+             binding.activityTrackLike,
+             binding.activityTrackMore,
++            binding.activityTrackLyrics,
++            binding.activityTrackMixLabel,
+             binding.activityTrackProgressbar,
+             binding.activityTrackProgressCurrent,
+             binding.activityTrackProgressMax,
+             binding.activityTrackSpeedIcon,
+             binding.activityTrackSpeed,
+             binding.activityTrackPrevious,
+-            binding.activityTrackPlayPause,
+             binding.activityTrackNext,
+             binding.activityTrackVolumeLow,
+             binding.activityTrackVolume,
+             binding.activityTrackVolumeHigh,
++            binding.activityTrackPillNav,
++            binding.activityTrackPillMode
++        )
++        val inPill = binding.activityTrackPlayPause.parent === binding.activityTrackPillMode
++        if (!inPill) {
++            primary.add(binding.activityTrackPlayPause)
++        }
++        listOf<View>(
+             binding.activityTrackLyricsToggle,
+             binding.activityTrackQueue,
+             binding.activityTrackToggleShuffle,
+             binding.activityTrackPlaybackSetting
+-        )
++        ).plus(if (inPill) listOf<View>(binding.activityTrackPlayPause) else emptyList()).forEach {
++            PlayerBlend.apply(it, false, false, 1f, 0)
++        }
+         primary.forEach {
+             PlayerBlend.apply(it, cfg.blendPrimary, cfg.blendPrimaryDodge, cfg.blendPrimaryAlpha, cfg.blendPrimaryLevel)
+         }
