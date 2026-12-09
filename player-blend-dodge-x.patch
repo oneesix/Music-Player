@@ -1,0 +1,43 @@
+diff --git a/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt b/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt
+index 6e4adbc..3392adc 100644
+--- a/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt
++++ b/app/src/main/kotlin/org/fossify/musicplayer/activities/ThemeColorsActivity.kt
+@@ -348,7 +348,10 @@ class ThemeColorsActivity : SimpleControllerActivity() {
+             }
+         }
+         addSlider(getString(R.string.tc_blend_alpha), 0.2f, 1f, 0.01f, alpha, "%.2f") { setAlpha(it) }
+-        addSlider(getString(R.string.tc_blend_level), 100f, 238f, 1f, level.toFloat(), "%.0f") { setLevel(Math.round(it)) }
++        addSlider(
++            getString(R.string.tc_blend_level), 100f, 238f, 1f, level.toFloat(), "%.0f",
++            { String.format("%.1fx", 255f / (255f - it)) }
++        ) { setLevel(Math.round(it)) }
+     }
+ 
+     private fun addPaletteRow(extracted: List<Int>, shown: List<Int>, song: CxSong) {
+@@ -452,20 +455,23 @@ class ThemeColorsActivity : SimpleControllerActivity() {
+         holder.addView(row)
+     }
+ 
+-    private fun addSlider(label: String, min: Float, max: Float, step: Float, value: Float, format: String, onChange: (Float) -> Unit) {
++    private fun addSlider(
++        label: String, min: Float, max: Float, step: Float, value: Float, format: String,
++        show: ((Float) -> String)? = null, onChange: (Float) -> Unit
++    ) {
+         val row = ItemBarSettingBinding.inflate(layoutInflater, holder, false)
+         val steps = Math.round((max - min) / step)
+         row.barSettingLabel.text = label
+         row.barSettingSeekbar.max = steps
+         row.barSettingSeekbar.progress = Math.round((value - min) / step).coerceIn(0, steps)
+-        row.barSettingValue.text = String.format(format, value)
++        row.barSettingValue.text = show?.invoke(value) ?: String.format(format, value)
+         row.barSettingSeekbar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+             override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
+                 if (!fromUser) {
+                     return
+                 }
+                 val v = min + progress * step
+-                row.barSettingValue.text = String.format(format, v)
++                row.barSettingValue.text = show?.invoke(v) ?: String.format(format, v)
+                 onChange(v)
+             }
+ 
