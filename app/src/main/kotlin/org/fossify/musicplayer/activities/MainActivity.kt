@@ -343,6 +343,7 @@ class MainActivity : SimpleMusicActivity() {
             roundTopCorners(it, if (underStrip || topBgOff) 0 else style.contentRadius)
         }
         pageHolderRadius = if (glass.extendsContent || topBgOff) 0 else style.contentRadius
+        pageStack.holderRadiusPx = pageHolderRadius
         pageStack.entries.forEach { stylePageHolder(it.holder) }
 
         applyTopGlass(glass, style, areaHeight, statusInset)
