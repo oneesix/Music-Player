@@ -26,6 +26,7 @@ import org.fossify.musicplayer.extensions.toTrack
 import org.fossify.musicplayer.helpers.ColorfulX
 import org.fossify.musicplayer.helpers.CxSong
 import org.fossify.musicplayer.helpers.CxSongs
+import org.fossify.musicplayer.helpers.MeshPresets
 import org.fossify.musicplayer.models.Track
 import org.fossify.musicplayer.playback.PlaybackService
 
@@ -140,9 +141,41 @@ class ThemeColorsActivity : SimpleControllerActivity() {
             build()
         }
         if (cfg.colorfulXEnabled) {
+            buildMesh()
             buildColorfulX()
         }
         updateTextColors(holder)
+    }
+
+    /** Mesh (AMLL) background: on or off, which preset (or a random one for every cover), and how fast it flows. */
+    private fun buildMesh() {
+        val cfg = config
+        addSection(R.string.tc_mesh_section)
+        addSwitch(getString(R.string.tc_mesh_use), cfg.meshEnabled) {
+            cfg.meshEnabled = it
+            build()
+        }
+        if (!cfg.meshEnabled) {
+            return
+        }
+        val presets = MeshPresets.all
+        fun label(preset: Int) = if (preset in presets.indices) {
+            getString(R.string.tc_mesh_preset_n, preset + 1, presets[preset].width, presets[preset].height)
+        } else {
+            getString(R.string.tc_mesh_random)
+        }
+        addClickRow(getString(R.string.tc_mesh_preset), label(cfg.meshPreset), null) {
+            // Item 0 is "random", item N is preset N - 1.
+            val items = ArrayList<RadioItem>()
+            items.add(RadioItem(0, label(-1)))
+            presets.indices.forEach { items.add(RadioItem(it + 1, label(it))) }
+            val checked = if (cfg.meshPreset in presets.indices) cfg.meshPreset + 1 else 0
+            RadioGroupDialog(this, items, checked) {
+                cfg.meshPreset = (it as Int) - 1
+                build()
+            }
+        }
+        addSlider(getString(R.string.tc_mesh_flow), 0f, 4f, 0.1f, cfg.meshFlow, "%.1f") { cfg.meshFlow = it }
     }
 
     private fun buildColorfulX() {

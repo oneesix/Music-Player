@@ -162,6 +162,7 @@ class ColorfulXView(context: Context) : View(context) {
 
     private var agsl: Any? = null
     private val soft = SoftRenderer()
+    private val mesh = MeshBackground()
 
     /** Called on every redraw request. Used when the view is drawn as a background by [ColorfulXDrawable]. */
     var frameListener: (() -> Unit)? = null
@@ -197,11 +198,19 @@ class ColorfulXView(context: Context) : View(context) {
                 }
             }
             if (go && !settings.freeze) {
-                // Nothing to draw when the speed is 0 and all color changes are finished.
-                val busy = settings.speed > 0f || specks.any { it.on && it.prog.pos < 1.0 }
-                if (busy) {
-                    step(min(stepTime, cap))
-                    invalidate()
+                if (settings.meshOn && mesh.ready) {
+                    // Mesh mode: only the texture turns, so only the mesh clock moves.
+                    if (settings.meshFlow > 0f || mesh.fading) {
+                        mesh.advance(min(stepTime, cap), settings.meshFlow)
+                        invalidate()
+                    }
+                } else {
+                    // Nothing to draw when the speed is 0 and all color changes are finished.
+                    val busy = settings.speed > 0f || specks.any { it.on && it.prog.pos < 1.0 }
+                    if (busy) {
+                        step(min(stepTime, cap))
+                        invalidate()
+                    }
                 }
             }
             if (!settings.freeze) {
@@ -222,9 +231,26 @@ class ColorfulXView(context: Context) : View(context) {
             needsSnap = true
         }
         syncRect()
+        if (newSettings.meshOn) {
+            if (old.meshPreset != newSettings.meshPreset) {
+                mesh.rebuild(newSettings.meshPreset)
+            } else {
+                mesh.ensure(newSettings.meshPreset)
+            }
+        } else if (old.meshOn) {
+            mesh.clear()
+        }
         if (running) {
             start()
         } else {
+            invalidate()
+        }
+    }
+
+    /** Gives the Mesh background the cover of the current song. Null falls back to the color points. */
+    fun setMeshCover(cover: Bitmap?) {
+        mesh.setCover(cover, settings.meshPreset, settings.meshOn)
+        if (settings.meshOn) {
             invalidate()
         }
     }
@@ -465,6 +491,10 @@ class ColorfulXView(context: Context) : View(context) {
 
     override fun onDraw(canvas: Canvas) {
         if (width <= 0 || height <= 0) {
+            return
+        }
+        if (settings.meshOn && mesh.ready) {
+            mesh.draw(canvas, width, height)
             return
         }
         val active = specks.filter { it.on }

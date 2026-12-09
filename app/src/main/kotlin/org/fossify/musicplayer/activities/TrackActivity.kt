@@ -253,6 +253,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         val extracted = cxCover?.let { ColorfulX.extractPalette(it, config.cxColorCount) }
         val resolved = ColorfulX.resolve(this, extracted, song)
         view.setPalette(resolved.palette, blendColorSeconds())
+        view.setMeshCover(cxCover)
         val shown = currentPlayerColors()
         cxText = resolved.theme.text
         cxPrimary = resolved.theme.primary
@@ -376,6 +377,7 @@ class TrackActivity : SimpleControllerActivity(), PlaybackSpeedListener {
         val song = CxSongs.get(this, CxSongs.key(track))
         val resolved = ColorfulX.resolve(this, ColorfulX.extractPalette(bitmap, config.cxColorCount), song)
         view.setPalette(resolved.palette, seconds)
+        view.setMeshCover(bitmap)
         fadePlayerColors(currentPlayerColors(), resolved.theme, view.lastChangeSeconds)
     }
 

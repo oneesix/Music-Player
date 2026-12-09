@@ -41,7 +41,12 @@ class CxSettings(
     /** 1 = clockwise, -1 = counter-clockwise. */
     val direction: Int = 1,
     val move: Float = 0.25f,
-    val response: Float = 0.5f
+    val response: Float = 0.5f,
+    /** Draw the Mesh (AMLL) background instead of the color points. */
+    val meshOn: Boolean = false,
+    /** -1 = random preset for every cover. */
+    val meshPreset: Int = -1,
+    val meshFlow: Float = 1f
 ) {
     companion object {
         fun from(config: Config) = CxSettings(
@@ -59,7 +64,10 @@ class CxSettings(
             radius = config.getCx("radius", 0.18f),
             direction = config.cxDirection,
             move = config.getCx("move", 0.25f),
-            response = config.getCx("response", 0.5f)
+            response = config.getCx("response", 0.5f),
+            meshOn = config.meshEnabled,
+            meshPreset = config.meshPreset,
+            meshFlow = config.meshFlow
         )
     }
 }

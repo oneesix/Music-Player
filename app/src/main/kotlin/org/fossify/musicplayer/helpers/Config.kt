@@ -413,6 +413,20 @@ class Config(context: Context) : BaseConfig(context) {
         get() = prefs.getString("cx_songs", "{}") ?: "{}"
         set(value) = prefs.edit().putString("cx_songs", value).apply()
 
+    /** Mesh (AMLL) background instead of the ColorfulX one. Not touched by [resetColorfulX]. */
+    var meshEnabled: Boolean
+        get() = prefs.getBoolean("mesh_enabled", false)
+        set(value) = prefs.edit().putBoolean("mesh_enabled", value).apply()
+
+    /** -1 = a random preset for every cover, 0 and up = that one preset. */
+    var meshPreset: Int
+        get() = prefs.getInt("mesh_preset", -1)
+        set(value) = prefs.edit().putInt("mesh_preset", value).apply()
+
+    var meshFlow: Float
+        get() = prefs.getFloat("mesh_flow", 1f)
+        set(value) = prefs.edit().putFloat("mesh_flow", value).apply()
+
     /** Resets the ColorfulX defaults. The enabled switch and the saved songs are kept. */
     fun resetColorfulX() {
         val editor = prefs.edit()

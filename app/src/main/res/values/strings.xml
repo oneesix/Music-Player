@@ -430,6 +430,12 @@
     <string name="tc_section_colors">Colors</string>
     <string name="tc_cx_section">ColorfulX theme</string>
     <string name="tc_cx_use">Use ColorfulX theme (player background)</string>
+    <string name="tc_mesh_section">Mesh background (AMLL)</string>
+    <string name="tc_mesh_use">Use Mesh instead of the ColorfulX points</string>
+    <string name="tc_mesh_preset">Mesh preset</string>
+    <string name="tc_mesh_random">Random (new one for every cover)</string>
+    <string name="tc_mesh_preset_n">Preset %1$d (%2$d×%3$d)</string>
+    <string name="tc_mesh_flow">Mesh flow speed</string>
     <string name="tc_cx_song_only">Save changes for this song only</string>
     <string name="tc_cx_source">Color source</string>
     <string name="tc_cx_source_album">Album cover</string>
