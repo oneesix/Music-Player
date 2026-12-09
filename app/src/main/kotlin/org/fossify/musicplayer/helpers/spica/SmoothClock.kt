@@ -82,7 +82,8 @@ class SmoothClock {
         const val SAME_FRAME_NANOS = 4_000_000L
         const val MAX_FRAME_MS = 100.0
         const val SNAP_MS = 250.0
-        const val PULL = 0.2
+        // Gentle: the real player position moves in small steps, a strong pull would pass them on.
+        const val PULL = 0.06
         const val PENDING_NANOS = 1_000_000_000L
         const val ARRIVED_MS = 500L
     }
